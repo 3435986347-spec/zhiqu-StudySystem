@@ -92,7 +92,7 @@ test('判断不了（答非所问、调用出错）：当不是，不压，照�
 
 test('新目标的第一轮也问；以前的目标从「目标：…开始做。」里认，不拿正要开工的新目标当「之前的事」', async () => {
   const ctx = ctxWith([{ text: '{"new_task": true}' }, { text: SUMMARY },
-    { calls: [{ name: 'goal_update', args: { status: 'achieved', summary: '好', evidence: '跑过' } }] }, { text: '好' }, { text: '{"achieved": true, "missing": ""}' }], { goal: '做黎曼猜想的 3D 讲解网站' });
+    { calls: [{ name: 'goal_update', args: { status: 'achieved', summary: '好', evidence: 'npm test 通过，0 报错' } }] }, { text: '好' }, { text: '{"achieved": true, "missing": ""}' }], { goal: '做黎曼猜想的 3D 讲解网站' });
   ctx.messages.push({ role: 'user', content: '目标：做 3D 鹈鹕骑车网页\n开始做。' });
   for (let i = 0; i < 3; i++) ctx.messages.push({ role: 'assistant', content: `第 ${i + 1} 步 ${'字'.repeat(10_000)}` });
   assert.equal(await runGoal(ctx), 'achieved');

@@ -9,7 +9,7 @@ import { LocalTools } from '../src/tools/local.js';
 import { fakeApi, fakeUi, tmpdir } from './helpers.js';
 
 const INCIDENT = '做一个对话和工具 agent，网页版，要求对话能看到每一步的工具调用和思考过程';
-const DISPLAY = '流式思考；时间线能看到每一步工具调用；mock 可以演示';
+const DISPLAY = '流式思考；时间线能看到每一步工具调用；mock 可以演示；npm test 通过，0 报错';
 const LINES = [
   '不能只放在浏览器本地',
   '不能由网页请求覆盖',
@@ -110,7 +110,7 @@ test('模型写「不做持久化、密钥放浏览器」盖不掉底线；写�
 test('核对那一次请求里，展示层标准后面跟着四条底线', async () => {
   const ctx = ctxWith([
     { calls: [{ name: 'goal_update', args: { status: 'progress', summary: '定了', criteria: DISPLAY } }] },
-    { calls: [{ name: 'goal_update', args: { status: 'achieved', summary: '好了', evidence: '时间线看过、mock 演示过' } }] },
+    { calls: [{ name: 'goal_update', args: { status: 'achieved', summary: '好了', evidence: 'npm test 通过，0 报错' } }] },
     { text: '做完了' },
     { text: '{"achieved": true, "missing": ""}' },
   ], INCIDENT);

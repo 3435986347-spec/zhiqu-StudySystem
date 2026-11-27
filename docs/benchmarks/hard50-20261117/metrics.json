@@ -1,0 +1,149 @@
+{
+  "model": "deepseek-flash",
+  "label": "deepseek-flash-hard",
+  "at": "2026-11-17T08:18:19.720Z",
+  "runs": 3,
+  "tasks": 50,
+  "pass": 137,
+  "stable": 42,
+  "cost_cny": 23.154,
+  "prompt_tokens": 75946623,
+  "cached_tokens": 73870464,
+  "completion_tokens": 1409034,
+  "failed": [
+    {
+      "task": "semver-range",
+      "passes": 1,
+      "runs": 3,
+      "errors": [
+        {
+          "run": 1,
+          "seconds": 28,
+          "rounds": 13,
+          "error": null
+        },
+        {
+          "run": 3,
+          "seconds": 20,
+          "rounds": 9,
+          "error": null
+        }
+      ]
+    },
+    {
+      "task": "stream-median",
+      "passes": 2,
+      "runs": 3,
+      "errors": [
+        {
+          "run": 1,
+          "seconds": 159,
+          "rounds": 120,
+          "error": null
+        }
+      ]
+    },
+    {
+      "task": "glob-match",
+      "passes": 2,
+      "runs": 3,
+      "errors": [
+        {
+          "run": 3,
+          "seconds": 315,
+          "rounds": 18,
+          "error": null
+        }
+      ]
+    },
+    {
+      "task": "unified-diff",
+      "passes": 2,
+      "runs": 3,
+      "errors": [
+        {
+          "run": 1,
+          "seconds": 91,
+          "rounds": 51,
+          "error": null
+        }
+      ]
+    },
+    {
+      "task": "log-compaction",
+      "passes": 0,
+      "runs": 3,
+      "errors": [
+        {
+          "run": 1,
+          "seconds": 17,
+          "rounds": 7,
+          "error": null
+        },
+        {
+          "run": 2,
+          "seconds": 19,
+          "rounds": 7,
+          "error": null
+        },
+        {
+          "run": 3,
+          "seconds": 18,
+          "rounds": 7,
+          "error": null
+        }
+      ]
+    },
+    {
+      "task": "metrics-exposition",
+      "passes": 2,
+      "runs": 3,
+      "errors": [
+        {
+          "run": 1,
+          "seconds": 17,
+          "rounds": 8,
+          "error": null
+        }
+      ]
+    },
+    {
+      "task": "dep-resolver",
+      "passes": 2,
+      "runs": 3,
+      "errors": [
+        {
+          "run": 1,
+          "seconds": 263,
+          "rounds": 120,
+          "error": null
+        }
+      ]
+    },
+    {
+      "task": "piece-table-editor",
+      "passes": 0,
+      "runs": 3,
+      "errors": [
+        {
+          "run": 1,
+          "seconds": 350,
+          "rounds": 120,
+          "error": null
+        },
+        {
+          "run": 2,
+          "seconds": 1200,
+          "rounds": 26,
+          "error": null
+        },
+        {
+          "run": 3,
+          "seconds": 103,
+          "rounds": 44,
+          "error": null
+        }
+      ]
+    }
+  ]
+}

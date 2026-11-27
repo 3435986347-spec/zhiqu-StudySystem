@@ -170,3 +170,19 @@ key 放在单独的文件里，不进 setup.json、不进结果。直连 OpenAI 
 ```bash
 node tools/benchmarks/ruler/ruler.mjs --cli zhiqu-cli --setup setup.json --window 32000 --tasks long-shop,inventory,user-cache --runs 3 --label now --out ruler.jsonl
 ```
+
+## Hard 50：coding agent 的困难任务集（第一百五十轮）
+
+`hard50/` 是一套 50 道题的本地评测，跑真实 `zhiqu-cli` agent（生产系统提示、本地工具、直连模型），
+每题一个小仓库 + issue + 隐藏测试 + 参考答案。8 道是多文件系统题（复式记账、piece table 编辑器、
+DAG 调度、日志压缩、限流服务、依赖回溯、指标暴露、ETL 命令行），带随机化测试和性能门槛。
+
+```bash
+node tools/benchmarks/hard50/verify.mjs        # 对照组，不调模型
+node tools/benchmarks/hard50/run.mjs --cli zhiqu-cli --setup setup.json \
+  --runs 3 --concurrency 3 --out /private/tmp/zhiqu-hard50/run.jsonl
+```
+
+`--runs 3`：三遍全过才算稳定通过。**不设金额上限**，只按 `setup.json` 的 price 记账。
+说明见 [hard50/README.md](hard50/README.md)；2026-11-17 的结果在
+[docs/benchmarks/hard50-20261117](../../docs/benchmarks/hard50-20261117/summary.md)。

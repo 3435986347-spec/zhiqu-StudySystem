@@ -251,7 +251,7 @@ test('带图被拒（模型不收图）：去掉图再问一次，照样拿到�
 });
 
 test('没有截图的目标：核对员照旧只拿文字', async () => {
-  const ctx = goalCtx(fakeApi([{ calls: [{ name: 'goal_update', args: { status: 'achieved', summary: '好', evidence: '跑过' } }] }, { text: '好' }, { text: '{"achieved": true, "missing": ""}' }]));
+  const ctx = goalCtx(fakeApi([{ calls: [{ name: 'goal_update', args: { status: 'achieved', summary: '好', evidence: '脚本运行正常，0 报错' } }] }, { text: '好' }, { text: '{"achieved": true, "missing": ""}' }]));
   ctx.messages = [];
   ctx.goal = newGoal('做个脚本');
   assert.equal(await runGoal(ctx), 'achieved');
