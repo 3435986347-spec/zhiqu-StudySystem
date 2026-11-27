@@ -135,3 +135,12 @@ test('接到真的会话记录上：假的 OpenAI 兼容服务器 + 直连 + 3.2
   assert.ok(Math.abs(r.metrics.hitRate - 0.6) < 1e-9);
   assert.ok(r.metrics.cost > 0);
 });
+
+test('守卫事件（第一百九十五轮）：按 kind 计数；summarize 把各遍加起来，没有的 kind 不出现', () => {
+  const g = (kind) => ({ type: 'guard', kind });
+  const m = sessionMetrics([g('bad_json'), step(tc('read_file', { path: 'a.js' })), g('edit_failed'), g('edit_failed'), g('repeat_warn')]);
+  assert.deepEqual(m.guards, { bad_json: 1, edit_failed: 2, repeat_warn: 1 });
+  assert.deepEqual(sessionMetrics([step(tc('read_file', { path: 'a.js' }))]).guards, {});
+  const s = summarize([{ pass: true, metrics: m }, { pass: false, metrics: sessionMetrics([g('edit_failed')]) }, { pass: false }]);
+  assert.deepEqual(s.guards, { bad_json: 1, edit_failed: 3, repeat_warn: 1 });
+});

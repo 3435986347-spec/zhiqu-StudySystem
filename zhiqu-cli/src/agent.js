@@ -403,6 +403,16 @@ function record(ctx, message, origin = null) {
   if (ctx.store && ctx.session) ctx.store.append(ctx.session.id, origin ? { type: 'message', message, origin } : { type: 'message', message });
 }
 
+/**
+ * 守卫事件（第一百九十五轮，docs/harness-upgrade-plan.md E0）：harness 拦下或提醒模型的那一刻记一条 { type: 'guard', kind }。
+ * 只进会话记录，不进 ctx.messages（不影响前缀缓存，也不改模型看到的东西）；加载会话时不认这个类型，照常跳过。
+ * 评测从记录里数畸形参数、编辑失败、重复调用 —— 不再拿正则匹配写给模型的中文提醒。记不上不挡这一轮。
+ */
+export function guard(ctx, kind, extra = {}) {
+  if (!ctx || !ctx.store || !ctx.session) return;
+  try { ctx.store.append(ctx.session.id, { type: 'guard', kind, ...extra }); } catch { /* 记不上不能把这一轮弄挂 */ }
+}
+
 export function parseArgs(raw) {
   if (raw == null || raw === '') return { ok: true, value: {} };
   try {
@@ -860,6 +870,7 @@ export const SPIN_LIMIT = 3;
 function failed(ctx, key, content, reminder) {
   const n = (ctx.spin.get(key) || 0) + 1;
   ctx.spin.set(key, n);
+  if (n === SPIN_LIMIT) guard(ctx, 'spin', { key: String(key).slice(0, 120) });
   return n >= SPIN_LIMIT ? `${content}\n\n【提醒】${reminder(n)}` : content;
 }
 
@@ -1022,9 +1033,14 @@ async function runTool(ctx, call, offered, signal) {
   const hush = quiet(ctx) && (QUIET_TOOLS.has(name) || !offered.get(name));
   const ui = hush ? hushedUi(ctx.ui) : ctx.ui;
   const kind = offered.get(name);
-  if (!kind) { stepNote(ctx, { ok: false, summary: '没有这个工具 / 这一档不给' }); return refuseUnoffered({ ...ctx, ui }, name, offered); }
+  if (!kind) {
+    guard(ctx, existingToolNames(ctx).has(name) ? 'unoffered_tool' : 'unknown_tool', { tool: name });
+    stepNote(ctx, { ok: false, summary: '没有这个工具 / 这一档不给' });
+    return refuseUnoffered({ ...ctx, ui }, name, offered);
+  }
   const parsed = parseArgs(call.function.arguments);
   if (!parsed.ok) {
+    guard(ctx, 'bad_json', { tool: name });
     ui.step(`${name}（参数不对）`);
     ui.result(parsed.error, false);
     stepNote(ctx, { ok: false, summary: `参数不对：${parsed.error}` });
@@ -1105,8 +1121,10 @@ async function runTool(ctx, call, offered, signal) {
     if (name === 'write_file' || name === 'edit_file') {
       const spinKey = `write:${String(args.path || '')}`;
       const prep = name === 'edit_file' ? local.prepareEdit(args) : local.prepareWrite(args);
+      if (prep.error) guard(ctx, 'edit_failed', { tool: name });
       if (prep.error) { ui.result(prep.error, false); stepNote(ctx, { ok: false, summary: prep.error }); return failed(ctx, spinKey, prep.error, (prep.unchanged ? sameEditReminder : writeReminder)(args.path)); }
       const held = churnBlock(ctx, prep);
+      if (held) guard(ctx, 'churn_block', { tool: name });
       if (held) { ui.result(held, false); stepNote(ctx, { ok: false, summary: held }); return held; }
       if (prep.newDirectories.length) ui.note(`    （会连同新建目录 ${prep.newDirectories.join('、')}）`);
       if (!(await confirmWrite(ctx, prep))) {
@@ -1129,8 +1147,10 @@ async function runTool(ctx, call, offered, signal) {
       const spinKey = `patch:${String(args.patch || '').slice(0, 300)}`;
       const shown = patchFiles(args.patch).join('、') || '补丁';
       const prep = local.preparePatch(args);
+      if (prep.error) guard(ctx, 'patch_failed', { tool: name });
       if (prep.error) { ui.result(prep.error, false); stepNote(ctx, { ok: false, summary: prep.error }); return failed(ctx, spinKey, prep.error, (prep.unchanged ? sameEditReminder : writeReminder)(shown)); }
       const heldPatch = (prep.writes || []).map((w) => churnBlock(ctx, w)).find(Boolean);
+      if (heldPatch) guard(ctx, 'churn_block', { tool: name });
       if (heldPatch) { ui.result(heldPatch, false); stepNote(ctx, { ok: false, summary: heldPatch }); return heldPatch; }
       if (!(await confirmPatch(ctx, prep))) {
         ui.result('用户没有同意，没改', false);
@@ -1813,11 +1833,13 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
       let shed = 0;
       while (shed < 8 && needsCompaction(systemText(ctx), ctx.messages, window) && shedLargest(ctx.messages) > 0) shed++;
       if (shed) {
+        guard(ctx, 'compact_shed', { count: shed });
         ctx.ui.note(`· 压缩之后还是放不下：把最大的 ${shed} 条内容从上下文里拿掉了（需要的话模型会重新读 / 重新跑）`);
       }
       recordRewrite(ctx, beforeShed);
       compactStreak++;
       if (compactStreak >= COMPACT_STREAK_STOP) {
+        guard(ctx, 'compact_stop', { window });
         stalled = true;
         finalText = `已经停下：连着 ${compactStreak} 轮都在压缩对话，还是放不下（上下文窗口 ${window} token）。可以 /compact 手动压一次、换个窗口更大的模型，或者开一段新会话接着做。`;
         ctx.ui.warn(finalText);
@@ -1871,6 +1893,8 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
     if (res.finishReason === 'length') {
       // 被截断不是「说完了」：截断的工具调用不执行，告诉模型为什么、该怎么改
       const broken = calls.filter((c) => !parseArgs(c.function.arguments).ok);
+      for (const c of broken) guard(ctx, 'truncated', { tool: c.function && c.function.name });
+      if (!calls.length) guard(ctx, looping ? 'loop_text' : 'truncated_text');
       for (const c of broken) c.function.arguments = truncatedArgs(c.function.arguments);
       record(ctx, message);
       if (calls.length) {
@@ -1951,6 +1975,7 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
       let content;
       if (made.refused) {
         ctx.repeat.count += 1;
+        guard(ctx, 'repeat_refuse', { tool: call.function.name, count: ctx.repeat.count });
         ctx.ui.note(`· ${call.function.name} 和前面一模一样，没有执行（连续第 ${ctx.repeat.count} 次）`);
         content = repeatRefusal(ctx.repeat.count);
       } else {
@@ -1958,6 +1983,7 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
         const result = comparableResult(content);
         const count = again && ctx.repeat.result === result ? ctx.repeat.count + 1 : 1;
         ctx.repeat = { key, result, count };
+        if (count >= REPEAT_WARN) guard(ctx, 'repeat_warn', { tool: call.function && call.function.name, count });
         if (count >= REPEAT_WARN && !content.includes('\n\n【提醒】')) reminders.push(repeatReminder(count));
       }
       if (i === 0 && thought > LONG_THINKING) reminders.push(thinkingReminder(thought));
@@ -2017,6 +2043,7 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
     }
     // 用户这时候补了话：先别停，下一次带着它问（倒入时 repeat 清零）
     if (ctx.repeat && ctx.repeat.count >= REPEAT_STOP && !(inbox && inbox.size())) {
+      guard(ctx, 'repeat_stop', { count: ctx.repeat.count });
       stalled = true;
       finalText = `已经停下：模型连续 ${ctx.repeat.count} 次发同一个调用（${ctx.repeat.key.split('\n')[0]}），结果一直没变。说说接下来想怎么做，或者换个模型试试。`;
       ctx.ui.warn(finalText);

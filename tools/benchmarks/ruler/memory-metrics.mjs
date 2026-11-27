@@ -8,6 +8,7 @@
 //   - 重复读取：同一个文件同一段（path + offset + limit）在上一次写它之后又读了一遍。占全部读取的比例。
 //   - 清单倒退：某一项标过 completed，后来的清单里它又不是 completed（或不见了、又以 pending 回来）。
 //   - 命中率：usage 事件里 cached / prompt（没报 cached 的那几次不算进分母）。
+//   - 守卫：guard 事件按 kind 计数（坏 JSON、没有的工具、编辑 / 补丁失败、重复调用、截断……，第一百九十五轮）。
 //   - 花费：按每百万 token 的价（命中 / 未命中 / 输出）算，价钱由调用方给。
 
 export const WRITE_TOOLS = new Set(['write_file', 'edit_file', 'apply_patch', 'delete_file']);
@@ -31,6 +32,7 @@ const norm = (p) => String(p || '').replace(/^\.\//, '');
 
 export function sessionMetrics(events, { price = null } = {}) {
   let steps = 0;
+  const guards = {};   // 守卫事件按 kind 计数（第一百九十五轮）
   let pendingCompactAt = null;
   const stepsToAct = [];
   let reads = 0;
@@ -56,6 +58,8 @@ export function sessionMetrics(events, { price = null } = {}) {
       prompt += e.prompt || 0;
       completion += e.completion || 0;
       if (e.cached != null) { cachedBase += e.prompt || 0; cached += e.cached; }
+    } else if (e.type === 'guard' && e.kind) {
+      guards[e.kind] = (guards[e.kind] || 0) + 1;
     } else if (e.type === 'todos' && Array.isArray(e.todos)) {
       const now = new Map(e.todos.map((t) => [String(t.content || '').trim(), t.status]));
       for (const item of done) {
@@ -94,7 +98,7 @@ export function sessionMetrics(events, { price = null } = {}) {
     reads, repeatedReads: repeated, repeatedShare: reads ? repeated / reads : 0,
     todoRegressions: regressions, regressed,
     calls, prompt, completion, cached, hitRate: cachedBase ? cached / cachedBase : null,
-    cost,
+    cost, guards,
   };
 }
 
@@ -117,5 +121,9 @@ export function summarize(rows) {
     todoRegressions: rows.reduce((n, r) => n + (r.metrics ? r.metrics.todoRegressions : 0), 0),
     hitRate: median(rows.map((r) => r.metrics && r.metrics.hitRate)),
     cost: rows.reduce((n, r) => n + (r.metrics && r.metrics.cost || 0), 0),
+    guards: rows.reduce((acc, r) => {
+      for (const [k, v] of Object.entries((r.metrics && r.metrics.guards) || {})) acc[k] = (acc[k] || 0) + v;
+      return acc;
+    }, {}),
   };
 }
