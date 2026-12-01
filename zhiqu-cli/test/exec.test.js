@@ -43,10 +43,10 @@ test('输出正好等于上限：不算截断；多一个字节：截断、标�
   write(root, 'out.js', 'process.stdout.write("x".repeat(Number(process.argv[2]))); process.exitCode = 3;');
   const exact = await runProcess({ binary: node, args: ['out.js', '1000'], cwd: root, timeoutMs: 10_000, outputLimit: 1000 });
   assert.equal(exact.truncated, false);
-  assert.ok(!exact.output.includes('已截断'));
+  assert.ok(!exact.output.includes('【输出超过'));
   const over = await runProcess({ binary: node, args: ['out.js', '2000000'], cwd: root, timeoutMs: 10_000, outputLimit: 1000 });
   assert.equal(over.truncated, true);
-  assert.match(over.output, /已截断/);
+  assert.match(over.output, /【输出超过 1000 字节，只留了开头 \d+ 和结尾 \d+ 字节】/);   // 第二百一十二轮起留头留尾，标注换了说法
   assert.equal(over.exitCode, 3, '到上限就不读的话，子进程卡在 write 上，会被报成超时');
   assert.equal(over.timedOut, false);
 });

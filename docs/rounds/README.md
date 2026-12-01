@@ -222,3 +222,4 @@
 | [第二百零九轮](round-209.md) | edit_file 有限容错：引号归一化、整块统一缩进偏移（new_string 跟着调），都要唯一命中，结果里写明；其余照旧拒 | `edit-lenient.test.js` 19 条，扰动 16 处；一致性用例表没改、照样全过；全量 891 / 1 / 22 |
 | [第二百一十轮](round-210.md) | goal 宣告达成要 harness 亲眼见过：验收里的检查命令真跑过、退出码 0（按命令名 + 关键参数比，认 cargo / go / make / gradlew / dotnet），截图类要 preview_page 真截过 | `observed-evidence.test.js` 13 条，扰动 17 处；6 条老判据的口供证据换成 harness 见过；全量 904 / 1 / 22 |
 | [第二百一十一轮](round-211.md) | 验证跟语言走：收尾检查认 pytest / go test（按包）/ cargo test --test，只跑这次改到的、不跑整仓、路径要安全；系统提示改成用项目已有的测试框架 | `evidence-langs.test.js` 8 条（含沙箱里真跑 pytest），扰动 10 处；全量 912 / 1 / 22 |
+| [第二百一十二轮](round-212.md) | 命令输出留头 16KB、尾 48KB（环形缓冲，不切半个字），工具输出头三成尾七成：测试失败汇总、traceback 在末尾也看得到 | `output-head-tail.test.js` 9 条，扰动 7 处（3 处样本碰巧对齐、补了才红）；全量 921 / 1 / 22 |

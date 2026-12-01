@@ -64,12 +64,20 @@ export function toolOutputCap(window) {
   return Math.max(2_000, Math.min(100_000, Math.floor((window || 64_000) * 0.35)));
 }
 
+/**
+ * 超过这个模型一次能看的量：留头三成、尾七成（第二百一十二轮，H1）。原来只留前 cap 个字，末尾的报错、汇总看不到。
+ * 按 Unicode 字符切（不切开代理对）。
+ */
 export function capToolOutput(text, window) {
   const cap = toolOutputCap(window);
   const s = String(text);
   if (s.length <= cap) return s;
-  return `${s.slice(0, cap)}\n…（这段输出有 ${s.length} 字，超过了这个模型一次能看的量，只给了前 ${cap} 字。`
-    + '需要后面的内容就分段取：read_file 用 offset / limit，搜索缩小范围，命令输出重定向不了就换个更窄的命令）';
+  const chars = Array.from(s);
+  if (chars.length <= cap) return s;
+  const head = Math.floor(cap * 0.3);
+  const tail = cap - head;
+  return `${chars.slice(0, head).join('')}\n…（中间省略了 ${chars.length - head - tail} 字：这段输出有 ${chars.length} 字，超过了这个模型一次能看的量，只给了开头和结尾。`
+    + `需要中间的内容就分段取：read_file 用 offset / limit，搜索缩小范围，命令输出重定向到文件再分段读）…\n${chars.slice(-tail).join('')}`;
 }
 export const DEFAULT_MAX_TOKENS = 16_384;
 const MAX_CONTINUATIONS = 2;

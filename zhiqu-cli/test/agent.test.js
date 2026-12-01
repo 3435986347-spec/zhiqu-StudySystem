@@ -163,7 +163,7 @@ test('其它工具的大段输出（命令、MCP…）仍按窗口截断并说�
   const { capToolOutput } = await import('../src/agent.js');
   const out = capToolOutput('长'.repeat(30_000), 8000);
   assert.ok(out.length < 3100);
-  assert.match(out, /只给了前 2800 字/);
+  assert.match(out, /中间省略了 \d+ 字.*只给了开头和结尾/s);   // 第二百一十二轮起留头留尾（头三成、尾七成），一共还是 2800 字
 });
 
 test('远程工具带上这段会话的 id；网页存档一个请求写消息；过程不再拼进正文（第一百二十八轮起每一步单独给，见 steps.test.js）', async () => {

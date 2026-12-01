@@ -14,6 +14,11 @@ import path from 'node:path';
 import { monotonic } from '../clock.js';
 
 export const DEFAULT_OUTPUT_LIMIT = 64 * 1024;
+/**
+ * 超了上限留头留尾（第二百一十二轮，H1）：原来收满 64KB 后面的全丢 —— 测试的失败汇总、traceback、编译错误几乎都在末尾。
+ * 头 16KB、其余给尾巴；尾巴是环形缓冲，一直滚动，内存不随输出长。上限小于 64KB 时按同样的比例分。
+ */
+export const OUTPUT_HEAD = 16 * 1024;
 const STDERR_KEEP_BYTES = 16 * 1024;
 
 /** 在父进程的 PATH 里找命令（用父进程的 PATH 去「找」，不等于把它「传下去」）。 */
@@ -97,6 +102,23 @@ export function childEnv(binary, cwd, platform = process.platform) {
 /** 主进程退出后等它留下的后台进程把输出写完的时间（第二百零七轮） */
 export const DRAIN_MS = 300;
 
+/** 去掉末尾不完整的 UTF-8 字符 */
+function trimUtf8End(buf) {
+  let i = buf.length;
+  let back = 0;
+  while (i > 0 && back < 4 && (buf[i - 1] & 0xc0) === 0x80) { i--; back++; }
+  if (i === 0) return buf;
+  const lead = buf[i - 1];
+  const need = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
+  return need > back + 1 ? buf.subarray(0, i - 1) : buf;
+}
+/** 去掉开头的续字节（上一个字的后半截） */
+function trimUtf8Start(buf) {
+  let i = 0;
+  while (i < buf.length && i < 4 && (buf[i] & 0xc0) === 0x80) i++;
+  return buf.subarray(i);
+}
+
 export function runProcess({ binary, args, cwd, env, timeoutMs, outputLimit = DEFAULT_OUTPUT_LIMIT, signal, onOutput, separateStderr = false, cleanupDir }) {
   return new Promise((resolve) => {
     const cleanup = () => { if (cleanupDir) try { fs.rmSync(cleanupDir, { recursive: true, force: true }); } catch { /* 临时目录稍后会再清 */ } };
@@ -113,17 +135,31 @@ export function runProcess({ binary, args, cwd, env, timeoutMs, outputLimit = DE
       resolve({ exitCode: -1, output: `启动失败：${e.message}`, truncated: false, timedOut: false, aborted: false, millis: 0 });
       return;
     }
-    const chunks = [];
+    const headLimit = Math.min(OUTPUT_HEAD, Math.floor(outputLimit / 4));
+    const tailLimit = outputLimit - headLimit;
+    const chunks = [];          // 头
     let size = 0;
+    let tail = [];              // 尾（环形：超了就从前面扔）
+    let tailSize = 0;
+    let dropped = 0;            // 中间扔掉的字节
     let truncated = false;
     const take = (buf) => {
-      if (size >= outputLimit) { truncated = true; return; }      // 继续排空，但丢弃
-      const room = outputLimit - size;
-      const piece = buf.length > room ? buf.subarray(0, room) : buf;
-      if (buf.length > room) truncated = true;
-      chunks.push(piece);
-      size += piece.length;
-      if (onOutput) onOutput(piece.toString('utf8'));
+      if (onOutput) onOutput(buf.toString('utf8'));   // 终端照样实时看到（只截给模型的那份）
+      if (size < headLimit) {
+        const room = headLimit - size;
+        chunks.push(buf.length > room ? buf.subarray(0, room) : buf);
+        size += Math.min(room, buf.length);
+        if (buf.length <= room) return;
+        buf = buf.subarray(room);
+      }
+      // 头满了：剩下的进尾巴，继续排空（到上限就不读的话，子进程卡在 write 上，会被报成超时）
+      tail.push(buf);
+      tailSize += buf.length;
+      while (tailSize > tailLimit) {
+        const over = tailSize - tailLimit;
+        if (tail[0].length <= over) { tailSize -= tail[0].length; dropped += tail[0].length; tail.shift(); } else { tail[0] = tail[0].subarray(over); tailSize -= over; dropped += over; }
+        truncated = true;
+      }
     };
     child.stdout.on('data', take);
     const errors = [];
@@ -155,8 +191,15 @@ export function runProcess({ binary, args, cwd, env, timeoutMs, outputLimit = DE
       cleanup();
       clearTimeout(timer);
       if (signal) signal.removeEventListener('abort', onAbort);
-      let output = Buffer.concat(chunks).toString('utf8');
-      if (truncated) output += `\n【输出超过 ${outputLimit} 字节，已截断】`;
+      let output;
+      if (!truncated) output = Buffer.concat([...chunks, ...tail]).toString('utf8');
+      else {
+        // 切口上可能是半个 UTF-8 字：头去掉末尾不完整的字节、尾去掉开头的续字节，不留乱码
+        const head = trimUtf8End(Buffer.concat(chunks));
+        const end = trimUtf8Start(Buffer.concat(tail));
+        output = `${head.toString('utf8')}\n…（中间省略了 ${dropped} 字节；要看全文就把输出重定向到文件再分段读）…\n${end.toString('utf8')}`
+          + `\n【输出超过 ${outputLimit} 字节，只留了开头 ${head.length} 和结尾 ${end.length} 字节】`;
+      }
       if (timedOut) output += `\n【超时：超过 ${timeoutMs}ms，已强制结束】`;
       if (aborted) output += '\n【用户中断了这条命令】';
       resolve({ exitCode: code == null ? -1 : code, signal: sig, output, stderr: Buffer.concat(errors).toString('utf8'), truncated, timedOut, aborted, millis: Math.round(monotonic() - started) });
