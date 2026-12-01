@@ -1,14 +1,49 @@
 // zhiqu exec（第一百一十三轮，Codex 同级第 6 步）：给脚本和 CI 用的非交互模式。
 //   stdout 只有最终结论（--json 时是事件流），进度走 stderr。默认只读，--mode auto 才能写，没有人能回答确认。
-//   退出码：0 成功，1 失败，2 用法不对，130 被中断。
+//   退出码：0 成功，1 失败，2 用法不对，3 轮数用完，4 金额 / 超时上限，130 被中断。
 import fs from 'node:fs';
 import path from 'node:path';
 import { archiveTurn, runTurn } from './agent.js';
-import { normalizeMode } from './config.js';
+import { loadUserConfig, normalizeMode } from './config.js';
+import { monotonic } from './clock.js';
 import { extractJson, validate } from './tools/jsonschema.js';
 
 export const SCHEMA_RETRIES = 2;
 const STDIN_LIMIT = 16 * 1024 * 1024;
+
+export class ExecLimitError extends Error {
+  constructor(message, reason) {
+    super(message);
+    this.name = 'ExecLimitError';
+    this.reason = reason;
+  }
+}
+
+export function parseTimeout(value) {
+  const m = /^\s*(\d+(?:\.\d*)?|\.\d+)\s*(ms|s|m|h)?\s*$/i.exec(String(value || ''));
+  if (!m) return null;
+  const scale = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 }[(m[2] || 's').toLowerCase()];
+  const ms = Number(m[1]) * scale;
+  return Number.isFinite(ms) && ms > 0 && ms <= 2_147_483_647 ? ms : null;
+}
+
+export function execPrice(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const price = {};
+  for (const key of ['hit', 'miss', 'output']) {
+    const n = Number(value[key]);
+    if (!Number.isFinite(n) || n < 0) return null;
+    price[key] = n;
+  }
+  return price;
+}
+
+export function usageCost(usage, price) {
+  const prompt = Math.max(0, Number(usage && usage.prompt) || 0);
+  const completion = Math.max(0, Number(usage && usage.completion) || 0);
+  const cached = Math.min(prompt, Math.max(0, Number(usage && usage.cached) || 0));
+  return (cached * price.hit + (prompt - cached) * price.miss + completion * price.output) / 1e6;
+}
 
 /**
  * 读 stdin。没有提示时读到结束；有提示时 stdin 只是可能带的材料，firstByteMs 内没来东西就当没有
@@ -47,6 +82,21 @@ export function readStdin(stdin, { firstByteMs = null } = {}) {
 export async function prepareExec(flags, { stdin = process.stdin } = {}) {
   const args = flags._.slice(1);
   const out = { ...flags, exec: true };
+  if (flags.timeout != null) {
+    const ms = parseTimeout(flags.timeout);
+    if (!ms) return { error: `--timeout 要是正的时长（如 200ms、30s、10m、1h；裸数字按秒），收到 ${flags.timeout}` };
+    out.timeoutMs = ms;
+    out.deadline = monotonic() + ms;
+  }
+  if (flags.maxCost != null) {
+    const maxCost = Number(flags.maxCost);
+    if (!String(flags.maxCost).trim() || !Number.isFinite(maxCost) || maxCost < 0) return { error: `--max-cost 要是非负的人民币金额，收到 ${flags.maxCost}` };
+    const user = loadUserConfig();
+    const price = execPrice(user && user.price);
+    if (!price) return { error: '--max-cost 需要用户级 ~/.zhiqu/config.json 里的 price: {hit, miss, output}（每百万 token 的人民币价格）；项目配置不能替用户定价，网关也没有统一单价' };
+    out.maxCost = maxCost;
+    out.price = price;
+  }
   if (args[0] === 'resume') {
     args.shift();
     if (flags.last) out.continue = true;
@@ -141,15 +191,29 @@ export async function shot(ctx, flags, out, name, body) {
     process.stderr.write(`zhiqu ${name}：${message}\n`);
     return code;
   };
+  const aborted = () => {
+    const reason = controller.signal.reason;
+    if (reason instanceof ExecLimitError && reason.reason === 'timeout') return fail(reason.message, 4, { reason: 'timeout' });
+    return fail('被中断了', 130);
+  };
+  let timer = null;
+  if (flags.deadline != null) {
+    const expire = () => controller.abort(new ExecLimitError(`超过 --timeout ${flags.timeout}，已停止`, 'timeout'));
+    const left = flags.deadline - monotonic();
+    if (left <= 0) expire();
+    else timer = setTimeout(expire, left);
+  }
   if (emit) emit('thread.started', { thread_id: ctx.session.id });
   else process.stderr.write(`会话 ${ctx.session.id}（接着做：zhiqu exec resume ${ctx.session.id} "…"）\n`);
   try {
     if (emit) emit('turn.started');
-    return await body({ signal: controller.signal, emit, fail, before: { ...ctx.usage } });
+    return await body({ signal: controller.signal, emit, fail, aborted, before: { ...ctx.usage } });
   } catch (e) {
-    if (controller.signal.aborted || (e && e.name === 'AbortError')) return fail('被中断了', 130);
+    if (controller.signal.aborted || (e && e.name === 'AbortError')) return aborted();
+    if (e instanceof ExecLimitError) return fail(e.message, 4, { reason: e.reason });
     return fail(e && e.message ? e.message : String(e));
   } finally {
+    if (timer) clearTimeout(timer);
     process.off('SIGINT', abort);
     process.off('SIGTERM', abort);
   }
@@ -157,11 +221,11 @@ export async function shot(ctx, flags, out, name, body) {
 
 /** 跑一次。返回退出码 */
 export function execShot(ctx, flags, { out = process.stdout } = {}) {
-  return shot(ctx, flags, out, 'exec', async ({ signal, emit, fail, before }) => {
+  return shot(ctx, flags, out, 'exec', async ({ signal, emit, fail, aborted, before }) => {
     const prompt = flags.print + (flags.schema !== undefined ? schemaInstruction(flags.schema) : '');
     let result = await runTurn(ctx, prompt, { signal });
     let final = result.finalText;
-    if (signal.aborted) return fail('被中断了', 130);
+    if (signal.aborted) return aborted();
     if (result.stalled) return fail(result.finalText);
     // 轮数用完不是成功（第一百九十七轮，H6）：用完之前那句可能是被推回去的（清单没做完说「做完了」），不能当结论。
     // 退出码 3 和 --goal 的 exhausted 一样；会话照样存档，resume 接得上
@@ -171,7 +235,7 @@ export function execShot(ctx, flags, { out = process.stdout } = {}) {
     }
     if (flags.schema !== undefined) {
       const checked = await rewriteUntilValid(ctx, flags.schema, result, { signal });
-      if (checked.aborted) return fail('被中断了', 130);
+      if (checked.aborted) return aborted();
       if (checked.stalled) return fail(checked.stalled);
       if (checked.problems) return fail(`回答不符合 --output-schema（试了 ${checked.attempts} 次）：${checked.problems.slice(0, 3).join('；')}`);
       ({ result } = checked);

@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "tasks": [
+    "ledger-engine",
+    "piece-table-editor",
+    "dag-scheduler",
+    "log-compaction",
+    "cluster-limiter",
+    "dep-resolver",
+    "metrics-exposition",
+    "csv-etl-cli",
+    "stream-median",
+    "mvcc-transactions",
+    "event-window-join",
+    "content-build-cache",
+    "checkpoint-frame-reader"
+  ],
+  "holdout": [
+    "atomic-json-patch",
+    "persistent-task-queue"
+  ]
+}

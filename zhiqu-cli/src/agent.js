@@ -17,6 +17,7 @@ import { formatBytes, termSafe } from './render/term.js';
 import { localSchemas, previewSchema, READ_TOOLS, shellSchemas } from './tools/local.js';
 import { rssMb } from './exitlog.js';
 import { evidencePlan } from './evidence.js';
+import { autorunNote, autorunReason } from './autorun.js';
 import { changeLine, diffSnapshots, dropUnchanged, editNudge, firstDiffLine, hashFiles, inlineEdit, mentionedFiles, NOOP_REPLACE, NUDGE_EVERY, readTexts, snapshot, usesReplace } from './tools/shell-writes.js';
 import { draftSchemas } from './tools/drafts.js';
 import { patchFiles } from './tools/patch.js';
@@ -408,6 +409,22 @@ export function shellWriteNotes(ctx, command, diff, exitCode) {
   return `${line ? `\n${line}` : ''}${missed ? '\n原文没对上，文件没变。' : ''}${notes.map((n) => `\n\n【提醒】${n}`).join('')}`;
 }
 
+function autorunShellChanges(root, diff, beforeTexts) {
+  if (!diff) return [];
+  const created = new Set(diff.created);
+  const out = [];
+  for (const rel of [...diff.modified, ...diff.created]) {
+    let after = '';
+    try {
+      const abs = path.join(root, rel);
+      if (fs.statSync(abs).size <= 256 * 1024) after = fs.readFileSync(abs, 'utf8');
+    } catch { continue; }
+    const why = autorunReason(rel, created.has(rel) ? null : beforeTexts.get(rel), after);
+    if (why) out.push({ rel, why });
+  }
+  return out;
+}
+
 function record(ctx, message, origin = null) {
   if (ctx.emit && message.role === 'assistant' && message.content) ctx.emit('completed', { id: ctx.nextItemId(), type: 'agent_message', text: message.content });
   ctx.messages.push(message);
@@ -480,6 +497,7 @@ async function callModel(ctx, tools, signal, opts = {}) {
 }
 
 async function callModelOnce(ctx, tools, signal, { render = true, maxTokens = DEFAULT_MAX_TOKENS, messages, effort } = {}) {
+  if (ctx.modelGuard) ctx.modelGuard();
   const ui = ctx.ui;
   // 安静模式：不边收边打（收完才知道这是结论还是调工具前的思考 —— 见 runTurn），状态行是「思考中」
   const hush = render && quiet(ctx);
@@ -589,6 +607,7 @@ async function callModelOnce(ctx, tools, signal, { render = true, maxTokens = DE
   }
   if (ctx.onUsage && done.usage) ctx.onUsage(done.usage);
   noteUsage(ctx, done.usage, sent);
+  if (ctx.modelGuard) ctx.modelGuard();
   // 这一次想了多久（第一百二十七轮：网页回答里「思考 N 秒」那一步）—— 从第一个思考字到第一个正文 / 工具调用
   stopThinking();
   return { ...done, text, maxTokens: done.maxTokens || maxTokens, thought: { chars: thought, ms: thinkingMs, text: thinkingText } };
@@ -670,9 +689,29 @@ export function cacheNote(prompt, cached) {
 
 // ── 工具 ────────────────────────────────────────────────────────────────
 
+/**
+ * 以后会被执行的文件（第二百一十四轮，M11）：ask 档单独问，「本会话都允许写文件」不算数、这一问也没有「本会话都允许」。
+ * 返回 null（不是这类文件，照常走）/ true / false。auto 档不问（用户 2026-11-07 定的 auto 不问），结果里另外标出来
+ */
+async function confirmAutorun(ctx, items) {
+  const risky = items.filter((x) => x.why);
+  if (!risky.length) return null;
+  if (ctx.mode === 'auto') {
+    for (const x of risky) ctx.ui.warn(autorunNote(x.rel, x.why));
+    return null;
+  }
+  for (const x of risky) ctx.ui.warn(autorunNote(x.rel, x.why));
+  const pick = await ctx.ui.choose(`${risky.map((x) => x.rel).join('、')}：这一次写进去吗？`, [
+    { key: 'y', label: '写这一次' }, { key: 'n', label: '不写' },
+  ], 'n');
+  return pick === 'y';
+}
+
 async function confirmWrite(ctx, prep) {
   const ui = ctx.ui;
   const lines = hunks(prep.oldText, prep.newText, 3);
+  const auto = await confirmAutorun(ctx, [{ rel: prep.rel, why: autorunReason(prep.rel, prep.oldText, prep.newText) }]);
+  if (auto !== null) { ui.diff(lines, 400); return auto; }
   if (ctx.mode === 'auto' || ctx.allow.write) {
     ui.diff(lines, 16);
     return true;
@@ -707,7 +746,9 @@ async function confirmRun(ctx, prep) {
 /** 所有文件的 diff 摆出来，问一次。带删除的：「本会话都允许写文件」不算，和 delete_file 一样要问 */
 async function confirmPatch(ctx, prep) {
   const ui = ctx.ui;
-  const noAsk = ctx.mode === 'auto' || (ctx.allow.write && (!prep.deletes.length || ctx.allow.delete));
+  const auto = await confirmAutorun(ctx, prep.writes.map((w) => ({ rel: w.rel, why: autorunReason(w.rel, w.creating ? null : w.oldText, w.newText) })));
+  if (auto === false) return false;
+  const noAsk = ctx.mode === 'auto' || ((ctx.allow.write || auto === true) && (!prep.deletes.length || ctx.allow.delete));
   for (const w of prep.writes) {
     ui.note(`    ${w.movedFrom ? `${w.movedFrom} → ` : ''}${w.rel}${w.creating && !w.movedFrom ? '（新建）' : ''}`);
     ui.diff(hunks(w.oldText, w.newText, 3), noAsk ? 16 : 400);
@@ -1274,7 +1315,8 @@ async function runTool(ctx, call, offered, signal) {
         summary: `+${r.added} -${r.removed}${isDraft(local) ? '（草稿）' : ''}${r.syntax ? '，语法错误' : ''}`, ok: !r.syntax, detail: writeDetail(prep, r) }));
       ui.result(ui.paint.green(`✓ ${r.content.split('（')[0]}  +${r.added} -${r.removed}`));
       if (r.syntax) ui.result(`语法错误：${r.syntax.split('\n')[0]}`, false);
-      return withChurn(r.content, [workOf(ctx).edited(prep.rel, { creating: Boolean(prep.creating), added: r.added, removed: r.removed, line: firstChangedLine(prep.oldText, prep.newText) })]);
+      const why = autorunReason(prep.rel, prep.creating ? null : prep.oldText, prep.newText);
+      return withChurn(why ? `${r.content}\n${autorunNote(prep.rel, why)}` : r.content, [workOf(ctx).edited(prep.rel, { creating: Boolean(prep.creating), added: r.added, removed: r.removed, line: firstChangedLine(prep.oldText, prep.newText) })]);
     }
     if (name === 'apply_patch') {
       const spinKey = `patch:${String(args.patch || '').slice(0, 300)}`;
@@ -1297,7 +1339,9 @@ async function runTool(ctx, call, offered, signal) {
       stepNote(ctx, () => ({ summary: `${r.summary}${isDraft(local) ? '（草稿）' : ''}${r.syntax ? '，语法错误' : ''}`, ok: !r.syntax, detail: patchDetail(prep) }));
       ui.result(ui.paint.green(`✓ ${r.summary}`));
       if (r.syntax) ui.result(`语法错误：${r.syntax.split('\n')[0]}`, false);
-      return withChurn(r.content, prep.writes.map((w) => {
+      const autorun = prep.writes.map((w) => ({ rel: w.rel, why: autorunReason(w.rel, w.creating ? null : w.oldText, w.newText) })).filter((x) => x.why);
+      const content = autorun.length ? `${r.content}\n${autorun.map((x) => autorunNote(x.rel, x.why)).join('\n')}` : r.content;
+      return withChurn(content, prep.writes.map((w) => {
         const st = diffStat(w.oldText || '', w.newText || '');
         return workOf(ctx).edited(w.rel, { creating: Boolean(w.creating), added: st.added, removed: st.removed, line: firstChangedLine(w.oldText, w.newText) });
       }));
@@ -1362,6 +1406,7 @@ async function runTool(ctx, call, offered, signal) {
       const onOutput = (s) => { tail = (tail + s).slice(-4000); };
       // 命令前后各拍一次工作区的快照（第一百六十九轮）：比出这条命令改了哪些文件
       const before = local.root ? snapshot(local.root) : null;
+      const autorunBefore = before ? readTexts(local.root, [...before.keys()].filter((rel) => /(?:^|\/)package\.json$/.test(rel))) : new Map();
       // 内联脚本改文件：它提到的文件再记一份内容哈希 —— 原样写回去的不算改了（替换没对上时就是这样）
       const mentioned = before && inlineEdit(prep.command) ? mentionedFiles(local.root, prep.cwdRel, prep.command) : [];
       const beforeTexts = mentioned.length ? readTexts(local.root, mentioned) : null;
@@ -1386,6 +1431,9 @@ async function runTool(ctx, call, offered, signal) {
       for (const l of shownOutput(r.output.split('\n').filter((x) => x.trim()))) ui.line(`    ${ui.paint.dim(termSafe(l.length > 200 ? `${l.slice(0, 200)}…` : l, { singleLine: true }))}`);
       const diff = before ? await dropUnchanged(local.root, diffSnapshots(before, snapshot(local.root)), hashes) : null;
       const writes = shellWriteNotes(ctx, prep.command, diff, r.exitCode);
+      const autorun = autorunShellChanges(local.root, diff, autorunBefore);
+      for (const x of autorun) ui.warn(autorunNote(x.rel, x.why));
+      const autorunText = autorun.length ? `\n${autorun.map((x) => autorunNote(x.rel, x.why)).join('\n')}` : '';
       const missed = writes.includes('\n原文没对上，文件没变。');
       let churn = '';
       if (diff && inlineEdit(prep.command) && !missed) {
@@ -1398,7 +1446,7 @@ async function runTool(ctx, call, offered, signal) {
         }
         churn = withChurn('', warns);
       }
-      const content = r.content + writes + churn;
+      const content = r.content + writes + autorunText + churn;
       if (missed) {
         ui.result('替换没改到文件', false);
         stepNote(ctx, { ok: false, summary: '替换没改到文件', detail: runDetail(prep, r) });
@@ -1908,6 +1956,13 @@ export async function switchTask(ctx, text, signal) {
 }
 
 async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given = null, boundary = !origin } = {}) {
+  if (ctx.snapshots && !ctx.subagent && (!origin || origin === 'goal')) {
+    const saved = ctx.snapshots.capture();
+    if (saved.error && !ctx.snapshotWarned) {
+      ctx.snapshotWarned = true;
+      ctx.ui.warn(saved.error);
+    }
+  }
   ctx.steps = [];
   // 网页存档的步骤每一轮（主 agent）重开一份：上一轮被 Ctrl+C 打断 / 模型出错时 archiveTurn 没跑，
   // 步骤会留在数组里，被下一轮的成功存档一起发上去 —— 网页上下一轮的回答上方会多出上一轮的步骤。

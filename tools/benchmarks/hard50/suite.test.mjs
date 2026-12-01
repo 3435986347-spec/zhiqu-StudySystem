@@ -12,10 +12,10 @@ import { prepareWorkspace, runHidden, runVisible } from '../ruler/ruler.mjs';
 const tasks = loadSuite();
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hard50-test-'));
 
-test('Hard 50 有 50 道题，名字唯一，每题都有说明、公开 / 隐藏测试和参考答案', () => {
-  assert.equal(tasks.length, 50);
+test('Hard 50 有 50 道基础题和 6 道判别题，名字唯一，每题都有说明、公开 / 隐藏测试和参考答案', () => {
+  assert.equal(tasks.length, 56);
   const names = new Set(tasks.map((t) => t.name));
-  assert.equal(names.size, 50);
+  assert.equal(names.size, 56);
   for (const t of tasks) {
     assert.ok(t.issue.trim().length > 80, `${t.name} 的说明太短`);
     assert.ok(Object.keys(t.files).length > 0, `${t.name} 没有仓库文件`);

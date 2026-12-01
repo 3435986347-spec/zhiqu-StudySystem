@@ -69,7 +69,7 @@ zhiqu -p "帮我写个贪吃蛇"    只跑这一句，打印回答后退出
 zhiqu -c                    接着上一段会话
 zhiqu --resume [id]         挑一段会话接着做
 zhiqu --goal "目标"          一直做到目标达成并核对通过
-zhiqu exec "要做的事"        给脚本和 CI 用：stdout 只有结论，默认只读（要写给 --mode auto）；--json、--output-schema、-o；退出码 0 有结论 / 1 失败 / 2 参数不对或档位不允许 / 3 轮数用完（没有结论，`exec resume` 接着做）/ 130 被中断
+zhiqu exec "要做的事"        给脚本和 CI 用：stdout 只有结论，默认只读（要写给 --mode auto）；--json、--output-schema、-o；退出码 0 有结论 / 1 失败 / 2 参数不对或档位不允许 / 3 轮数用完 / 4 金额或超时上限 / 130 被中断
 zhiqu review [说明]          只读地审查改动，按 P0–P3 列出真问题
 zhiqu login [--server URL]  登录（浏览器里确认）；--token zqp_… 用网页里签的个人访问令牌；登录完说一句有没有新版本
 zhiqu model                 看模型走服务器网关还是直连；`set` 配直连、`off` 切回服务器（见下面）
@@ -81,14 +81,17 @@ zhiqu mcp                   当 MCP 服务器，见下面
 常用选项：`--mode plan|ask|auto`、`--model <id>`、`--effort instant|medium|high|extra|max`（思考档位）、
 `--sandbox-network on|local|off`（沙箱里的命令能不能联网，默认 on；`local` 只能连本机，`off` 全断）。完整的用 `zhiqu help` 看。
 
-会话里输入 `/` 会弹出命令菜单：`/goal`、`/mode`、`/model`、`/window`、`/ps`、`/stop`、`/resume`、`/new`、`/compact`、
+CI 可以加 `zhiqu exec "…" --timeout 30s --max-cost 0.5`（也认 `200ms`、`10m`、`1h`，裸数字按秒）。金额开关需要用户级 `~/.zhiqu/config.json` 配 `{"price":{"hit":0.3,"miss":9,"output":27}}`，三个数是每百万 token 的缓存命中、未命中、输出人民币价格；换成你实际模型的价格。没有价格会拒绝启动，项目配置不能替用户定价。达到上限退出 4，JSON 的 `reason` 是 `max_cost` / `timeout`。金额按返回的 token 用量和所配单价估算，不是供应商账单硬上限：在途请求完成后才结算，所以可能略超；主 agent、压缩和子 agent 都计入。
+
+会话里输入 `/` 会弹出命令菜单：`/goal`、`/mode`、`/model`、`/window`、`/ps`、`/stop`、`/resume`、`/new`、`/undo`、`/compact`、
 `/init`、`/review`、`/agents`、`/skills`、`/mcp`、`/system`、`/verbose`、`/usage`、`/help`、`/exit`。↑↓ 选、回车执行、Tab 补全、Esc 关掉。
+每轮开工前会把可追踪的文件存进 `.zhiqu/snapshots` 的独立 Git 仓库；`/undo` 回到上一轮开始前，连续输入就继续往回。它只恢复文件、不撤会话，也不碰项目自己的 `.git`；本来被 Git 忽略、没进快照的文件不动。
 命令里的离散清单也能直接选：`/model` 用 ↑↓ 选模型、←→ 选思考强度，Enter 一次应用；`/mode`、`/resume`、`/agents`、`/stop`、`/memory` 用 ↑↓ 和 Enter。
 停止任务或删除笔记会再确认；Esc 不改变任何设置。`/model <id>`、`/effort <档位>` 等旧参数仍兼容，但 `/effort` 不再单列在菜单里。
 
 本地工具：`list_files`、`read_file`、`search`（正则、按文件类型过滤、跳过 `.gitignore` 的）、`write_file`、`edit_file`、
 `apply_patch`（一次改多个文件，全成或全不成）、`delete_file`（挪进 `.zhiqu/trash/`，能恢复）、`shell`（在系统沙箱里；
-可以放到后台，用 `/ps`、`/stop` 管）。
+可以放到后台，用 `/ps`、`/stop` 管）。系统里有 `rg` 时，单行 ASCII 字面搜索会批量交给 ripgrep；没有、执行失败或遇到不能保持一致的编码时退回内置扫描。JavaScript 正则、非 ASCII 查询和网页草稿始终走内置扫描，结果排版不变。
 
 **子 agent**：说「派两个 agent 分头查」这类话时，它能派子 agent 在单独的上下文里并行做事，做完只交回一段结论 —— explorer 只读（读、搜、跑只读命令），worker 和主 agent 同一档；子 agent 不能再派子 agent。子 agent 也能起后台命令，但只管得了自己起的，它停下之前这些命令会先停掉（要一直跑的 dev server 让主 agent 起）。同时最多 3 个、一句话最多 8 个、一句话里子 agent 一共最多花 200 万 token（到了就全停）。`/agents` 看派过的、选中后看结论（`/agents <编号>` 仍可直接打开）。`~/.zhiqu/config.json` 里 `"agents": false` 关掉，或者 `"agents": { "maxConcurrent": 2 }` 这样调（项目里的 `.zhiqu/settings.json` 调不了，克隆下来的仓库不能替你多花钱）。行尾加 `\` 换行接着输入；Ctrl+C 打断正在做的事；它干活时可以接着打字：回车是**补充给这一轮**（模型跑完当前这条命令、或者这次思考说完就读到，不用等整轮结束；读到时输出里有一行「↳ 补充：…」），Tab 是排到下一轮；这一轮结束时还没读到的自动作为下一句发出，Ctrl+C 停下时连同排队的一起放回输入框。
 
@@ -161,6 +164,8 @@ zhiqu --goal "修好所有失败的测试" --mode auto < /dev/null   无人值�
 **MCP**：`.zhiqu/mcp.json` 里 `mcpServers` 下每项要么是 `{"command", "args", "env"}`（stdio），要么是
 `{"url", "headers"}`（HTTP）；值里可以写 `${环境变量}`。工具名会加前缀 `mcp__服务__工具`；每个工具第一次用都会问你
 （`auto` 也问）；返回的内容一律当作数据，不当作指令。
+
+MCP 工具名清洗或截断后撞车时，会加稳定短后缀并在启动时说明，不会先到先得地调错工具。stdio 单行最多 1 MiB；服务器退出后下一次调用会先重连，但已经发出的调用不会自动重放（避免副作用执行两遍）。
 
 **长对话**：用到模型上下文窗口的约 80% 时自动把较早的对话压成摘要（目标、决定、改过的文件、待办），也可以 `/compact`。
 窗口大小在网页「设置 → AI 模型」里按模型设置。

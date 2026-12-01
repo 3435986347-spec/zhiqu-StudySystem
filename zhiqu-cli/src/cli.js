@@ -35,9 +35,10 @@ import { projectMemory } from './memory.js';
 import { otherSessions } from './recall.js';
 import { exitReason, installExitRecorder, lastExit } from './exitlog.js';
 import { SessionStore } from './session.js';
+import { WorkspaceSnapshots } from './snapshots.js';
 import { discoverSkills, skillsBlock } from './skills.js';
 import { LocalTools } from './tools/local.js';
-import { execShot, prepareExec } from './execmode.js';
+import { execShot, ExecLimitError, prepareExec, usageCost } from './execmode.js';
 import { parseReviewWords, prepareReview, reportNothing, reviewInSession, reviewShot, reviewSpec } from './review.js';
 import { detectSandbox } from './tools/sandbox.js';
 import { Ui, briefInput } from './ui.js';
@@ -86,6 +87,8 @@ export function parseArgs(argv) {
     else if (a === '--sandbox-network') flags.sandboxNetwork = next();
     else if (a === '--json') flags.json = true;
     else if (a === '--output-schema') flags.outputSchema = next();
+    else if (a === '--max-cost') flags.maxCost = next();
+    else if (a === '--timeout') flags.timeout = next();
     else if (a === '-o' || a === '--output') flags.output = next();
     else if (a === '--ephemeral') flags.ephemeral = true;
     else if (a === '--last') flags.last = true;
@@ -125,11 +128,13 @@ const HELP = `zhiqu ${VERSION} —— 知趣·象限的命令行 coding agent
   zhiqu exec "要做的事"        给脚本和 CI 用：stdout 只有结论，进度走 stderr，默认只读（要写给 --mode auto）
     --json                    stdout 是事件流，一行一个 JSON
     --output-schema <文件>    结论要符合这个 JSON Schema，不符合就让模型重写，还不行退出码 1
+    --max-cost <元>           按用户级 price 记账，达到金额上限就停（退出码 4）
+    --timeout <时长>          总时长上限，如 200ms / 30s / 10m / 1h（退出码 4）
     -o, --output <文件>       把结论也写进文件
     --ephemeral               不留会话
     zhiqu exec resume --last "接着做" / zhiqu exec resume <id> "接着做"（不继承上次的档位）
     提示也可以从管道来；参数和管道都有时，管道里的当材料附在后面
-    退出码：0 成功，1 失败，2 用法不对，130 被中断
+    退出码：0 成功，1 失败，2 用法不对，3 轮数用完，4 金额 / 超时上限，130 被中断
   zhiqu review [说明]          只读地审查改动，按 P0–P3 列出真问题（默认看没提交的；没有改动就不叫模型）
     --uncommitted / --base <分支> / --commit <提交>   看哪段（只能给一个）
     --json、--ephemeral 同 exec；-o <文件> 写 JSON（findings、summary、partial、skipped）
@@ -163,6 +168,10 @@ export async function main(argv) {
   const cmd = flags._[0];
   if (flags.help || cmd === 'help') { process.stdout.write(`${HELP}\n`); return 0; }
   const cwd = process.cwd();
+  if ((flags.maxCost != null || flags.timeout != null) && cmd !== 'exec') {
+    process.stderr.write('zhiqu：--max-cost 和 --timeout 只能给 exec 使用\n');
+    return 2;
+  }
   if (cmd === 'exec') {
     const prepared = await prepareExec(flags);
     if (prepared.error) { process.stderr.write(`zhiqu exec：${prepared.error}\n`); return 2; }
@@ -543,6 +552,7 @@ async function runAgent(cwd, flags) {
     modelClient: settings.direct ? new DirectModel(settings.direct) : null,
     local: new LocalTools({ root, extensions: settings.extensions, commands: settings.allowedCommands, execTimeoutMs: settings.execTimeoutMs,
       sandbox: detectSandbox(), sandboxNetwork: settings.sandboxNetwork, sandboxSockets: settings.sandboxSockets }),
+    snapshots: new WorkspaceSnapshots(root),
     exec: Boolean(flags.exec), execReadOnly: Boolean(flags.execReadOnly), archiveDisabled: Boolean(flags.ephemeral) || Boolean(settings.direct),
     decide: !flags.exec && ui.interactive ? (questions, opts) => ui.decide(questions, opts) : null,
     store: flags.ephemeral ? null : new SessionStore(root), allow: { write: false, run: false, delete: false, tasks: false, mcp: new Set() },
@@ -550,6 +560,13 @@ async function runAgent(cwd, flags) {
     // 子 agent（第一百二十三轮）：~/.zhiqu/config.json 的 agents 是 false 时关掉
     agents: settings.agents.enabled ? new SubAgents({ runTurn, limits: settings.agents }) : null,
   };
+  if (flags.maxCost != null) {
+    ctx.modelGuard = () => {
+      const cost = usageCost(ctx.usage, flags.price);
+      if (cost + 1e-12 < flags.maxCost) return;
+      throw new ExecLimitError(`本次 exec 已记账花费约 ¥${cost.toFixed(6)}，达到 --max-cost ¥${flags.maxCost} 上限，已停止`, 'max_cost');
+    };
+  }
   // 存到网站上的那一份按一步一条记（第一百二十八轮）：和网页代码模式同一种形状，网页上一步一行、点开看输出 / diff。
   // 终端的显示不受影响（stepLog 只是旁边记一笔）；同一步先 running 后收尾，按 id 留最后那条
   if (!ctx.archiveDisabled) {
@@ -1033,6 +1050,14 @@ export async function slash(ctx, text) {
       ctx.request = null;
       ui.line('已开一段新会话');
       return null;
+    case '/undo': {
+      const r = ctx.snapshots ? ctx.snapshots.undo() : { error: '这里没有文件快照' };
+      if (r.error) { ui.error(r.error); return null; }
+      ctx.changedFiles = new Set();
+      if (ctx.local && ctx.local.known) ctx.local.known.clear();
+      ui.line(`已回到上一轮开始前的快照 ${r.commit.slice(0, 8)}（只恢复文件，会话记录保留；没进快照的忽略文件不动）`);
+      return null;
+    }
     case '/resume': case '/sessions': {
       // 两段（第一百四十七轮）：这个文件夹里的会话记录（带工具调用）；服务器上应用里的对话、这里还没有记录的（只有文字）
       const shown = ctx.store.list().filter((s) => s.id !== ctx.session.id).slice(0, 20);

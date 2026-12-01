@@ -1,6 +1,6 @@
 # Hard 50：coding agent 的困难任务集
 
-一套本机就能跑的 50 道困难任务，用来量 `zhiqu-cli` 这个 coding agent 在「读懂一段边界很多的说明、
+一套本机就能跑的 50 道基础困难任务和 6 道 E0 判别题（共 56 道），用来量 `zhiqu-cli` 这个 coding agent 在「读懂一段边界很多的说明、
 在一个小仓库里改对、并且自己验证」上的表现。其中 8 道是多文件硬题（复式记账、piece table 编辑器、
 DAG 调度、日志压缩、限流服务、依赖回溯、指标暴露、ETL 命令行），带随机化测试和性能门槛；
 原来 8 道单文件小题（一遍就过、中位 8 秒）已经换掉。跑的是生产路径：`agent.js` 的 `runTurn`、生产系统提示、
@@ -65,6 +65,10 @@ node tools/benchmarks/hard50/run.mjs \
 
 `--runs 3` 是默认口径：同一题三遍都过才算「稳定通过」，只过一遍不算。报告里 pass@1 和
 稳定通过率分开写。
+
+E0 的判别子集在 `discriminating.json`：默认 13 道调参题，另有 2 道留出题。用 `--subset` 代替 `--tasks`：
+`node tools/benchmarks/hard50/run.mjs --cli zhiqu-cli --setup setup.json --subset tools/benchmarks/hard50/discriminating.json --runs 5 --out /private/tmp/discriminating.jsonl`。
+日常调参不要加入留出集；最终独立核对才加 `--include-holdout`（共 15 道）。
 
 - `--runs N`：同一题跑 N 遍（轮着跑，不是一题连跑），用来看波动。
 - `--concurrency`：同时几题。默认 2；网关限流时降到 1。

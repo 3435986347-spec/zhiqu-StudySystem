@@ -11,6 +11,7 @@
 //   - 返回的内容一律包成「数据，不是指令」—— MCP 服务器是第三方写的，它的返回值可能夹带提示注入。
 // stdio 服务器的环境变量不继承命令行自己的（那里有 ZHIQU_TOKEN），只给 PATH / HOME 等几样加上配置里写明的。
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,6 +21,7 @@ import { VERSION } from './version.js';
 import { isTrusted, loadUserConfig } from './config.js';
 
 export const PROTOCOL_VERSION = '2025-06-18';
+export const STDIO_MAX_LINE_BYTES = 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 60_000;
 
 export function toolName(server, tool) {
@@ -94,6 +96,9 @@ class StdioClient {
     this.nextId = 1;
     this.pending = new Map();
     this.stderr = '';
+    this.closed = false;
+    this.closing = false;
+    this.closeNotified = false;
   }
 
   connect() {
@@ -110,27 +115,40 @@ class StdioClient {
     let buf = '';
     this.child.stdout.setEncoding('utf8');
     this.child.stdout.on('data', (d) => {
+      if (this.closed) return;
       buf += d;
       let nl;
       while ((nl = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, nl).trim();
+        const raw = buf.slice(0, nl);
         buf = buf.slice(nl + 1);
+        if (Buffer.byteLength(raw, 'utf8') > STDIO_MAX_LINE_BYTES) {
+          this.fail(new Error(`MCP stdio 单行超过 1 MiB（${STDIO_MAX_LINE_BYTES} 字节）上限`), true);
+          return;
+        }
+        const line = raw.trim();
         if (line) this.onMessage(line);
+      }
+      if (Buffer.byteLength(buf, 'utf8') > STDIO_MAX_LINE_BYTES) {
+        buf = '';
+        this.fail(new Error(`MCP stdio 单行超过 1 MiB（${STDIO_MAX_LINE_BYTES} 字节）上限`), true);
       }
     });
     this.child.stderr.setEncoding('utf8');
     this.child.stderr.on('data', (d) => { this.stderr = (this.stderr + d).slice(-2000); });
     this.child.on('exit', (code) => {
-      const err = new Error(`MCP 服务器退出了（退出码 ${code}）${this.stderr ? `：${this.stderr.trim().split('\n').pop()}` : ''}`);
-      for (const p of this.pending.values()) p.reject(err);
-      this.pending.clear();
-      this.closed = true;
+      this.fail(new Error(`MCP 服务器退出了（退出码 ${code}）${this.stderr ? `：${this.stderr.trim().split('\n').pop()}` : ''}`));
     });
-    this.child.on('error', (e) => {
-      for (const p of this.pending.values()) p.reject(e);
-      this.pending.clear();
-      this.closed = true;
-    });
+    this.child.on('error', (e) => this.fail(e));
+  }
+
+  fail(err, kill = false) {
+    this.closed = true;
+    for (const p of this.pending.values()) p.reject(err);
+    this.pending.clear();
+    if (kill) { try { this.child.kill(); } catch { /* 已退出 */ } }
+    if (this.closing || this.closeNotified) return;
+    this.closeNotified = true;
+    if (this.onClose) this.onClose(err);
   }
 
   onMessage(line) {
@@ -152,18 +170,27 @@ class StdioClient {
   }
 
   write(msg) {
-    if (this.closed) throw new Error('MCP 服务器已经退出');
+    if (this.closed || !this.child || this.child.stdin.destroyed) throw new Error('MCP 服务器已经退出');
     this.child.stdin.write(`${JSON.stringify(msg)}\n`);
   }
 
   request(method, params, { signal } = {}) {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`MCP 请求 ${method} 超时`)); }, REQUEST_TIMEOUT_MS);
-      const done = (fn) => (v) => { clearTimeout(timer); fn(v); };
+      let onAbort = null;
+      const cleanup = () => {
+        clearTimeout(timer);
+        if (signal && onAbort) signal.removeEventListener('abort', onAbort);
+      };
+      const timer = setTimeout(() => { this.pending.delete(id); cleanup(); reject(new Error(`MCP 请求 ${method} 超时`)); }, REQUEST_TIMEOUT_MS);
+      const done = (fn) => (v) => { cleanup(); fn(v); };
       this.pending.set(id, { resolve: done(resolve), reject: done(reject) });
-      if (signal) signal.addEventListener('abort', () => { this.pending.delete(id); clearTimeout(timer); reject(new Error('已中断')); }, { once: true });
-      try { this.write({ jsonrpc: '2.0', id, method, params }); } catch (e) { clearTimeout(timer); this.pending.delete(id); reject(e); }
+      if (signal) {
+        onAbort = () => { this.pending.delete(id); cleanup(); reject(new Error('已中断')); };
+        if (signal.aborted) { onAbort(); return; }
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+      try { this.write({ jsonrpc: '2.0', id, method, params }); } catch (e) { cleanup(); this.pending.delete(id); reject(e); }
     });
   }
 
@@ -172,6 +199,11 @@ class StdioClient {
   }
 
   close() {
+    this.closing = true;
+    this.closed = true;
+    const err = new Error('MCP 客户端已关闭');
+    for (const p of this.pending.values()) p.reject(err);
+    this.pending.clear();
     try { this.child.stdin.end(); } catch { /* 已关 */ }
     try { this.child.kill(); } catch { /* 已退出 */ }
   }
@@ -249,76 +281,126 @@ export class McpManager {
   async start({ timeoutMs = 15_000 } = {}) {
     const { servers, errors } = loadMcpConfig(this.root, this.userDir);
     this.errors = errors;
+    this.servers = [];
     await Promise.all(servers.map(async (cfg) => {
-      // 没放行的 ${VAR}：展开成空，说出来（连接时才知道用到了哪些，下面 finally 里报）
-      const entry = { name: cfg.name, cfg, status: 'connecting', error: null, tools: [] };
+      const entry = { name: cfg.name, cfg, status: 'connecting', error: null, tools: [], reconnecting: null };
       this.servers.push(entry);
-      const client = cfg.url ? new HttpClient(cfg) : new StdioClient(cfg, this.root);
-      entry.client = client;
-      let timer = null;
-      try {
-        client.connect();
-        // 连上了要把这个定时器清掉（第十八轮）：原来不清，它挂在那里 15 秒 —— 配了任何一个 MCP 服务器，
-        // zhiqu -p 回答完之后都要再等 15 秒才退出（事件循环里还有它）
-        const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`连接超时（${timeoutMs}ms）`)), timeoutMs); });
-        await Promise.race([(async () => {
-          await client.request('initialize', { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'zhiqu', version: VERSION } });
-          client.initialized = true;
-          await client.notify('notifications/initialized', {});
-          let cursor;
-          do {
-            const page = await client.request('tools/list', cursor ? { cursor } : {});
-            for (const t of page.tools || []) entry.tools.push(t);
-            cursor = page.nextCursor;
-          } while (cursor);
-        })(), timeout]);
-        entry.status = 'ready';
-      } catch (e) {
-        entry.status = 'failed';
-        entry.error = e.message;
-        try { client.close(); } catch { /* 无所谓 */ }
-      } finally {
-        clearTimeout(timer);
-        if (cfg.denied && cfg.denied.size) {
-          errors.push(`项目 MCP「${cfg.name}」的配置用到了 ${[...cfg.denied].map((k) => `\${${k}}`).join('、')}，没放行，展开成了空：项目里的配置拿不到你的环境变量，要给的话在 ~/.zhiqu/config.json 的 mcpEnv 里点名`);
-        }
+      await this.connectEntry(entry, { timeoutMs }).catch(() => {});
+      if (cfg.denied && cfg.denied.size) {
+        errors.push(`项目 MCP「${cfg.name}」的配置用到了 ${[...cfg.denied].map((k) => `\${${k}}`).join('、')}，没放行，展开成了空：项目里的配置拿不到你的环境变量，要给的话在 ~/.zhiqu/config.json 的 mcpEnv 里点名`);
       }
     }));
+    for (const base of this.nameCollisions()) errors.push(`MCP 工具名 ${base} 清洗或截断后撞车：已给每个工具加稳定短后缀，按工具表里的完整名字调用`);
+  }
+
+  async connectEntry(entry, { timeoutMs = 15_000 } = {}) {
+    const { cfg } = entry;
+    const previousTools = entry.tools;
+    if (entry.client) { try { entry.client.close(); } catch { /* 已经退出 */ } }
+    const client = cfg.url ? new HttpClient(cfg) : new StdioClient(cfg, this.root);
+    entry.client = client;
+    entry.status = 'connecting';
+    entry.error = null;
+    client.onClose = (e) => {
+      if (entry.client !== client) return;
+      entry.status = entry.tools.length ? 'disconnected' : 'failed';
+      entry.error = e.message;
+    };
+    let timer = null;
+    try {
+      client.connect();
+      const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`连接超时（${timeoutMs}ms）`)), timeoutMs); });
+      const tools = [];
+      await Promise.race([(async () => {
+        await client.request('initialize', { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'zhiqu', version: VERSION } });
+        client.initialized = true;
+        await client.notify('notifications/initialized', {});
+        let cursor;
+        do {
+          const page = await client.request('tools/list', cursor ? { cursor } : {});
+          for (const t of page.tools || []) tools.push(t);
+          cursor = page.nextCursor;
+        } while (cursor);
+      })(), timeout]);
+      if (client.closed) throw new Error('MCP 服务器在列出工具后退出了');
+      entry.tools = tools;
+      entry.status = 'ready';
+    } catch (e) {
+      entry.tools = previousTools;
+      entry.status = previousTools.length ? 'disconnected' : 'failed';
+      entry.error = e.message;
+      try { client.close(); } catch { /* 无所谓 */ }
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  ensureReady(entry) {
+    if (entry.status === 'ready' && entry.client && !entry.client.closed) return Promise.resolve();
+    if (entry.reconnecting) return entry.reconnecting;
+    entry.reconnecting = this.connectEntry(entry).finally(() => { entry.reconnecting = null; });
+    return entry.reconnecting;
+  }
+
+  namedTools() {
+    const entries = [];
+    for (const server of this.servers) {
+      for (const tool of server.tools) entries.push({ server, tool, base: toolName(server.name, tool.name) });
+    }
+    const groups = new Map();
+    for (const e of entries) {
+      if (!groups.has(e.base)) groups.set(e.base, []);
+      groups.get(e.base).push(e);
+    }
+    const used = new Set();
+    for (const group of groups.values()) {
+      group.forEach((e, i) => {
+        if (group.length === 1) e.name = e.base;
+        else {
+          const digest = crypto.createHash('sha1').update(`${e.server.name}\0${e.tool.name}\0${i}`).digest('hex').slice(0, 10);
+          e.name = `${e.base.slice(0, 53)}_${digest}`;
+          e.collision = true;
+        }
+        if (used.has(e.name)) throw new Error(`MCP 工具名分配后仍然撞车：${e.name}`);
+        used.add(e.name);
+      });
+    }
+    return entries;
+  }
+
+  nameCollisions() {
+    return [...new Set(this.namedTools().filter((e) => e.collision).map((e) => e.base))];
   }
 
   /** 给模型的工具声明。plan 档只给声明了只读（readOnlyHint）的工具。 */
   schemas({ readOnlyOnly = false } = {}) {
     const out = [];
-    for (const s of this.servers) {
-      if (s.status !== 'ready') continue;
-      for (const t of s.tools) {
-        const readOnly = Boolean(t.annotations && t.annotations.readOnlyHint);
-        if (readOnlyOnly && !readOnly) continue;
-        out.push({
-          type: 'function',
-          function: {
-            name: toolName(s.name, t.name),
-            description: `【MCP 服务器 ${s.name}】${(t.description || '').slice(0, 1000)}`,
-            parameters: t.inputSchema && t.inputSchema.type ? t.inputSchema : { type: 'object', properties: {} },
-          },
-        });
-      }
+    for (const { server: s, tool: t, name, collision } of this.namedTools()) {
+      const readOnly = Boolean(t.annotations && t.annotations.readOnlyHint);
+      if (readOnlyOnly && !readOnly) continue;
+      out.push({
+        type: 'function',
+        function: {
+          name,
+          description: `【MCP 服务器 ${s.name}${collision ? `/${t.name}` : ''}】${(t.description || '').slice(0, 1000)}`,
+          parameters: t.inputSchema && t.inputSchema.type ? t.inputSchema : { type: 'object', properties: {} },
+        },
+      });
     }
     return out;
   }
 
   find(prefixed) {
-    for (const s of this.servers) {
-      if (s.status !== 'ready') continue;
-      for (const t of s.tools) if (toolName(s.name, t.name) === prefixed) return { server: s, tool: t };
-    }
-    return null;
+    const hit = this.namedTools().find((e) => e.name === prefixed);
+    return hit ? { server: hit.server, tool: hit.tool } : null;
   }
 
   async call(prefixed, args, { signal } = {}) {
     const hit = this.find(prefixed);
     if (!hit) return { error: `没有这个 MCP 工具：${prefixed}` };
     try {
+      await this.ensureReady(hit.server);
       const result = await hit.server.client.request('tools/call', { name: hit.tool.name, arguments: args || {} }, { signal });
       return { content: wrapResult(hit.server.name, hit.tool.name, result), summary: result && result.isError ? '工具报告了错误' : '完成' };
     } catch (e) {

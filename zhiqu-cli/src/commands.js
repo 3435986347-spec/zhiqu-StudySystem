@@ -13,6 +13,7 @@ export const SLASH_COMMANDS = [
   { name: '/stop', args: '<id|all>', desc: '停掉后台命令（连子进程）' },
   { name: '/resume', desc: '↑↓ 选择这个工作区的会话或应用里的对话，Enter 接着做' },
   { name: '/new', desc: '开一段新会话' },
+  { name: '/undo', desc: '回到上一轮开始前的文件（不撤会话，不碰项目自己的 Git）' },
   { name: '/compact', desc: '现在就把较早的对话压成摘要' },
   { name: '/init', desc: '读项目，写一份 ZHIQU.md 初稿' },
   { name: '/review', args: '[--base 分支|--commit 提交] [说明]', desc: '只读地审查改动，按 P0–P3 列出真问题（默认看没提交的），结论留在会话里，能接着说「修第 1 条」' },

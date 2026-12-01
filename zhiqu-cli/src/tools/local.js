@@ -13,6 +13,7 @@ import vm from 'node:vm';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { WorkspaceGuard, Reason, describe, DEFAULT_EXTENSIONS, DEFAULT_MAX_FILE_BYTES } from './guard.js';
+import { autorunReason } from '../autorun.js';
 import { findChrome, forContext, isWebKitHelper, normalizeActions, portsFromJobs, previewAddress, PreviewSession, screenshotPage } from './preview.js';
 import { checkLocalCommand, describeRefusal, LOCAL_DEFAULT_COMMANDS, ExecRefusal, gitLaunch } from './execrules.js';
 import { planLaunch, resolveOnPath, runProcess } from './exec.js';
@@ -22,6 +23,7 @@ import { applyEdit, describeEditError, lenientNote } from './edit.js';
 import { applyHunks, describePatchError, parsePatch } from './patch.js';
 import { syntaxProblem } from './syntax.js';
 import { compileGlob, isIgnored, rulesAt, rulesIn } from './globs.js';
+import { searchWithRipgrep } from './rg-search.js';
 import { stat as diffStat } from '../render/diff.js';
 import { formatBytes } from '../render/term.js';
 import { monotonic } from '../clock.js';
@@ -342,7 +344,7 @@ const lineCount = (s) => (s === '' ? 0 : s.split('\n').length - (s.endsWith('\n'
 
 export class LocalTools {
   /** sandbox：detectSandbox() 的结果；没给（null）就没有 shell，退回白名单的 run_command。sandboxNetwork 只由用户级配置和命令行参数定 */
-  constructor({ root, extensions, maxFileBytes, commands, execTimeoutMs = 120_000, sandbox = null, sandboxNetwork = 'off', sandboxSockets = [], home } = {}) {
+  constructor({ root, extensions, maxFileBytes, commands, execTimeoutMs = 120_000, sandbox = null, sandboxNetwork = 'off', sandboxSockets = [], home, rg } = {}) {
     this.sandbox = sandbox;
     this.sandboxNetwork = sandboxNetwork;
     this.sandboxSockets = sandboxSockets;
@@ -359,6 +361,7 @@ export class LocalTools {
     this.givenRoot = path.resolve(root);   // 给的那个写法（macOS 上 /tmp 和 /private/tmp 是同一处）：判绝对路径在不在工作区里两种都认
     this.commands = commands || LOCAL_DEFAULT_COMMANDS;
     this.execTimeoutMs = execTimeoutMs;
+    this.rg = rg === undefined ? resolveOnPath('rg') : rg;
     /** rel → { hash, full }：这段会话里读过 / 写过的文件，以及当时的内容指纹。 */
     this.known = new Map();
     // 最后写它的是谁（第二百零五轮，M10）：rel → { who, hash }。主 agent 和子 agent 共用同一份（子 agent 的 LocalTools 是原型链上的一层），
@@ -616,7 +619,7 @@ export class LocalTools {
     };
   }
 
-  search(args = {}) {
+  search(args = {}, { forceJs = false } = {}) {
     args = this.inWorkspace(args, 'path');
     const query = args.query == null ? '' : String(args.query);
     if (!query) return { error: '没有给出要搜索的文字' };
@@ -640,6 +643,7 @@ export class LocalTools {
     // 上下文行和只列文件名（第二百零四轮，M9；默认都关）：命中先按 { file, lineNo, line } 记，最后再排版
     const around = Math.max(0, Math.min(5, Math.trunc(Number(args.context) || 0)));
     const filesOnly = Boolean(args.files_only);
+    const rgFiles = !forceJs && !regex && !this.overlay && this.rg && /^[\x00-\x7F]+$/.test(query) && !/[\0\r\n]/.test(query) ? [] : null;
     const hits = [];
     let files = 0;
     let truncated = null;
@@ -648,13 +652,13 @@ export class LocalTools {
     const skipped = { huge: [], binary: [], denied: 0, ignored: 0 };
     const started = monotonic();
     const buf = Buffer.alloc(CHUNK_BYTES);      // 一次搜索共用一块（原来每个文件新分配 1MB，五万个文件就是五十 GB 的分配）
-    const record = (file, lineNo, line) => {
+    const record = (file, lineNo, line, count = 1) => {
       // files_only：上限按文件数算，同一个文件的命中只计数（第二百零四轮暴力测试：一个文件 200 处就占满了上限，后面的文件看不到）
       if (filesOnly) {
         const last = hits[hits.length - 1];
-        if (last && last.file === file) { last.count += 1; return true; }
+        if (last && last.file === file) { last.count += count; return true; }
         if (hits.length >= SEARCH_MAX_HITS) { truncated = `有命中的文件太多，只列出了前 ${SEARCH_MAX_HITS} 个`; return false; }
-        hits.push({ file, lineNo, line, count: 1 });
+        hits.push({ file, lineNo, line, count });
         return true;
       }
       if (hits.length >= SEARCH_MAX_HITS) { truncated = `命中太多，只列出了前 ${SEARCH_MAX_HITS} 条`; return false; }
@@ -681,6 +685,7 @@ export class LocalTools {
       onLines(file, 1, lines);
     };
     const scan = (file) => {
+      if (rgFiles) { rgFiles.push(file); return; }
       if (this.overlay && this.overlay.has(file)) { scanDraft(file); return; }
       let fd;
       try { fd = fs.openSync(file, 'r'); } catch (e) { if (unreadable(e)) skipped.denied += 1; return; }
@@ -744,6 +749,12 @@ export class LocalTools {
       for (const abs of this.overlay.keys()) {
         if (!truncated && !fs.existsSync(abs) && (abs + path.sep).startsWith(dir.path + path.sep) && (!glob || glob(relOf(abs)))) scanDraft(abs);
       }
+    }
+    if (rgFiles) {
+      const fast = searchWithRipgrep({ rg: this.rg, files: rgFiles, query, ignoreCase: ic, filesOnly,
+        timeoutMs: Math.max(1, SEARCH_TIME_BUDGET_MS - (monotonic() - started)) });
+      if (!fast) return this.search(args, { forceJs: true });
+      for (const h of fast.hits) if (!record(h.file, h.lineNo, h.line, h.count || 1)) break;
     }
     const body = hits.length ? this.formatHits(hits, { around, filesOnly }) : '（没有找到）';
     const notes = [];
@@ -893,7 +904,7 @@ export class LocalTools {
 
   /** 要改的这个文件：路径、保护目录、大小、编码。write_file、edit_file、apply_patch 同一套 */
   changeTarget(given) {
-    const w = this.guard.resolveWritable(given);
+    const w = this.guard.resolveWritable(given, { allowExtension: Boolean(autorunReason(given, null, 'x')) });
     if (w.reason !== Reason.OK) return { error: describe(w.reason, given, this.guard.maxFileBytes) };
     const rel = this.guard.display(w.path);
     const guarded = this.protectedDir(w.path);

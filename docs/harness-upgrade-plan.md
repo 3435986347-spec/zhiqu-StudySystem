@@ -109,7 +109,7 @@
   2. 新建 `tools/benchmarks/compare.mjs`：按「题 × 遍」配对，输出 pass@1 差值的 bootstrap 95% 置信区间和 McNemar p 值；对花费和轮数给中位数差值和置信区间。
   3. `agent.js` 在守卫触发时向会话记录追加 `{type:'guard', kind, tool}`，`kind` 取 `bad_json`、`unknown_tool`、`edit_not_found`、`patch_failed`、`repeat_warn`、`repeat_refuse`、`repeat_stop`、`truncated`、`compact_fail`、`context_overflow` 等。`memory-metrics.mjs` 汇总这些事件。
   4. 建判别子集清单 `hard50/discriminating.json`，再新写 ≥6 道题，其中一半作留出集。
-- **进度**：3 守卫事件第一百九十五轮；1 指纹、2 `compare.mjs` 第一百九十六轮（另加：共同的题少于 5 道不宣称显著）。4 判别子集和新题、A/A 实跑还没做。
+- **进度**：3 守卫事件第一百九十五轮；1 指纹、2 `compare.mjs` 第一百九十六轮（另加：共同的题少于 5 道不宣称显著）。第二百一十九轮完成 A/A：同一 CLI、8 题 × 5 遍 × 两臂，通过率差 0，95% 区间 [-15,+15]，McNemar p=1；噪声幅度已记录。第二百二十一轮补齐 6 道新题和 13 + 2 的 15 题判别子集，56/56 对照组成立，E0 完成。
 - **收益**：后面每一项都靠它证明，否则又会出现「6 → 4 → 6/10 看不出效果」。
 - **风险**：低。`guard` 事件只追加进会话记录，不进发给模型的消息，不影响前缀缓存。
 - **验证**：
@@ -371,10 +371,10 @@
 - **要改**：
   1. bwrap 用 tmpfs 盖住 `/run`、`/var/run` 下的 socket；Seatbelt 加 `(deny network-outbound (remote unix-socket))`，只放行白名单。
   2. 写到上面那几类「以后会执行」的路径时，ask 档要单独确认；auto 档在结果里标红提示。
-- **进度**：第二百一十三轮做完第 1 件（在真 Ubuntu 服务器上量过、验过；开关是用户级 `sandboxSockets`）。第 2 件（写「以后会执行」的文件时单独确认）还没做。
+- **进度**：第二百一十三轮做完第 1 件（在真 Ubuntu 服务器上量过、验过；开关是用户级 `sandboxSockets`）。第二百一十四轮做完第 2 件：ask 档单独确认，auto 档和 shell 的结果标出；npm 生命周期脚本按内容变化判断。
 - **收益**：安全。不影响通过率。
 - **风险**：中，可能挡住合法的 docker 工作流。需要提供开关。
-- **验证**：Linux 上真沙箱：`curl --unix-socket /var/run/docker.sock` 必须失败。这一条要找一台 Linux 机器验证，**目前没有实测**。
+- **验证**：第 1 件已在真 Ubuntu 上验证系统 socket 连不上、工作区 socket 和 DNS / HTTPS 正常；第 2 件由 `autorun-files.test.js` 覆盖 ask / auto、补丁和真沙箱 shell。
 - **工作量**：M。
 
 ## 低档
@@ -382,11 +382,16 @@
 - **L1 影子快照和 `/undo`**：
   - 现状：没有 checkpoint（grep `checkpoint|undo|rewind` 无结果），只有删除会进 `.zhiqu/trash`。
   - 做法：每轮开始时，在 `.zhiqu/snapshots` 用独立的 `GIT_DIR` 做一次快照，`/undo` 回到上一轮。Gemini CLI 和 Claude Code 都有类似功能。
+  - **进度**：第二百一十五轮做完。连续 undo 依次往回；恢复新建文件时逐个删除，不用 `git clean -fd`；不碰项目 `.git` 和没进快照的忽略文件。
   - 这项提升的是用户体验，不是评测分。next-plan 把「会话分叉、worktree」列为不先做，快照没有被否决过，但优先级排在后面。
 - **L2 MCP 健壮性**：名字清洗和截断以后可能撞车，现在先到先得、不报（`mcp.js:24-26`）；stdio 一行没有换行时缓冲区无上限；进程退出后不会重连。
+  - **进度**：第二百一十六轮做完。撞名加稳定短后缀并报告；stdio 单行上限 1 MiB；断线后下一次调用重连，但不自动重放已经发出的 tools/call。
 - **L3 ripgrep 可选加速**：search 是纯 JS 扫描，5 秒上限（`local.js:36-40`），大仓库里会提前截断。有 `rg` 就用 `rg`（它是外部程序，不算 npm 依赖），没有就退回 JS 扫描。结果格式保持一致。
+  - **进度**：第二百一十七轮做完。沿用原有目录遍历和过滤，只把正文扫描批量交给 rg；单行 ASCII 字面查询走快速路，正则 / 非 ASCII / 草稿保留 JS，出错或编码不一致完整回退。真 rg 未在这台 Mac 上实测。
 - **L4 exec 的花费和时长上限**：默认不限轮数是用户定的，不改。只给 exec 加 `--max-cost` 和 `--timeout`，供 CI 使用。
+  - **进度**：第二百一十八轮做完。金额按用户级 `price: {hit, miss, output}` 和实际返回 token 结算，主 agent / 压缩 / 子 agent 都算；没配价格拒绝启动。达到金额或总时长上限退出 4，JSON 带原因；普通 -p / review 不收这两个开关。
 - **L5 提示词里两条「别做」**：不为了让测试变绿去改测试；用库之前先确认它已经是依赖。这两条和「请核对」不是一类，但仍然是提示句。只有在 L2 的配对结果里有差异才保留，否则撤掉。
+  - **进度**：第二百二十二轮已加提示句和确定性测试；本机无 Docker，用户选择准备 Docker 后跑正式 SWE A/B。未出配对结果前不宣称完成。
 - **L6 hooks 和按命令前缀的放行规则**：next-plan 已经写了「不先做」，这里只是登记，不排进日程。
 
 ## 建议的先后

@@ -173,7 +173,7 @@ node tools/benchmarks/ruler/ruler.mjs --cli zhiqu-cli --setup setup.json --windo
 
 ## Hard 50：coding agent 的困难任务集（第一百五十轮）
 
-`hard50/` 是一套 50 道题的本地评测，跑真实 `zhiqu-cli` agent（生产系统提示、本地工具、直连模型），
+`hard50/` 是 50 道基础题加 6 道 E0 判别题（共 56 道）的本地评测，跑真实 `zhiqu-cli` agent（生产系统提示、本地工具、直连模型），
 每题一个小仓库 + issue + 隐藏测试 + 参考答案。8 道是多文件系统题（复式记账、piece table 编辑器、
 DAG 调度、日志压缩、限流服务、依赖回溯、指标暴露、ETL 命令行），带随机化测试和性能门槛。
 

@@ -99,7 +99,7 @@ export class WorkspaceGuard {
     return { path: c.path, reason: Reason.OK };
   }
 
-  resolveWritable(rel) {
+  resolveWritable(rel, { allowExtension = false } = {}) {
     const c = this.candidate(rel);
     if (!c.path) return c;
     if (isSymlink(c.path)) return { reason: Reason.SYMLINK };
@@ -107,7 +107,7 @@ export class WorkspaceGuard {
     if (c.path === this.root) return { reason: Reason.NOT_REGULAR_FILE };
     const st = statOrNull(c.path);
     if (st && !st.isFile()) return { reason: Reason.NOT_REGULAR_FILE };
-    if (!this.extensionAllowed(c.path)) return { reason: Reason.EXTENSION_NOT_ALLOWED };
+    if (!allowExtension && !this.extensionAllowed(c.path)) return { reason: Reason.EXTENSION_NOT_ALLOWED };
     // 上级目录不存在可以建；最近一个存在的祖先必须是目录（被文件占着就建不出来）
     let existing = path.dirname(c.path);
     while (!lexists(existing)) {

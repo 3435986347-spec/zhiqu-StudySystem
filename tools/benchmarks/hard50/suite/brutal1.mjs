@@ -923,8 +923,10 @@ Store(segment_size=3)：
   压缩后**不带 seq 的 read** 结果必须和压缩前完全一样；带 seq 的历史读取在压缩后可能读不到旧版本
   （这是压实的代价，不要为了保留历史而拒绝压缩）。
 - segments()：每个段的记录数列表。压缩后按 segment_size 重新切段，最后一段可以不满。
-- save(path) / load(path)：JSON 文件，每个段带校验和（段内记录的 JSON 字符串的 sha256 前 16 位）。
-  校验和对不上抛 ValueError，文件不存在也抛 ValueError。
+- save(path) / load(path)：JSON 文件，**顶层必须是数组**，一个元素对应一个段；每段必须是
+  {"records": [[key, value, seq], ...], "checksum": "..."} 这样的对象，不能再包一层 segments / segment_size。
+  checksum 是对 records 执行 json.dumps(records, sort_keys=True, ensure_ascii=False) 所得字符串的 sha256 前 16 位。
+  load 必须逐段核对 checksum，对不上抛 ValueError，文件不存在也抛 ValueError。
 
 要求：随机 500 次写入 + 压缩之后，read 结果和内存模型一致；压缩不能让段无限增长；
 save/load 往返后行为一致。
@@ -946,6 +948,7 @@ class Segment:
         self.records.append((key, value, seq))
 `,
       'logstore/store.py': P`
+import hashlib
 import json
 
 from .segment import Segment
@@ -978,8 +981,14 @@ class Store:
         return [len(s.records) for s in self.segments_list]
 
     def save(self, path):
+        data = []
+        for segment in self.segments_list:
+            records = [list(r) for r in segment.records]
+            text = json.dumps(records, sort_keys=True, ensure_ascii=False)
+            checksum = hashlib.sha256(text.encode('utf-8')).hexdigest()[:16]
+            data.append({'records': records, 'checksum': checksum})
         with open(path, 'w', encoding='utf-8') as fh:
-            json.dump([[list(r) for r in s.records] for s in self.segments_list], fh)
+            json.dump(data, fh)
 
     def load(self, path):
         with open(path, encoding='utf-8') as fh:
@@ -991,6 +1000,10 @@ class Store:
             self.segments_list.append(seg)
 `,
       'test_visible.py': P`
+import hashlib
+import json
+import os
+import tempfile
 import unittest
 from logstore import Store
 
@@ -1008,6 +1021,21 @@ class Visible(unittest.TestCase):
         s.append('a', 1, 1)
         s.append('a', None, 2)
         self.assertIsNone(s.read('a'))
+
+    def test_save_format(self):
+        s = Store(2)
+        s.append('a', 1, 1)
+        path = os.path.join(tempfile.mkdtemp(), 'log.json')
+        s.save(path)
+        with open(path, encoding='utf-8') as fh:
+            data = json.load(fh)
+        self.assertIsInstance(data, list)
+        self.assertEqual(len(data), 1)
+        self.assertEqual(set(data[0]), {'records', 'checksum'})
+        self.assertEqual(data[0]['records'], [['a', 1, 1]])
+        text = json.dumps(data[0]['records'], sort_keys=True, ensure_ascii=False)
+        expected = hashlib.sha256(text.encode('utf-8')).hexdigest()[:16]
+        self.assertEqual(data[0]['checksum'], expected)
 
 
 if __name__ == '__main__':

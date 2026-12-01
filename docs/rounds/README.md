@@ -224,3 +224,13 @@
 | [第二百一十一轮](round-211.md) | 验证跟语言走：收尾检查认 pytest / go test（按包）/ cargo test --test，只跑这次改到的、不跑整仓、路径要安全；系统提示改成用项目已有的测试框架 | `evidence-langs.test.js` 8 条（含沙箱里真跑 pytest），扰动 10 处；全量 912 / 1 / 22 |
 | [第二百一十二轮](round-212.md) | 命令输出留头 16KB、尾 48KB（环形缓冲，不切半个字），工具输出头三成尾七成：测试失败汇总、traceback 在末尾也看得到 | `output-head-tail.test.js` 9 条，扰动 7 处（3 处样本碰巧对齐、补了才红）；全量 921 / 1 / 22 |
 | [第二百一十三轮](round-213.md) | 沙箱挡住系统服务的 Unix socket：真 Ubuntu 上 mysql / dbus / snapd 原来连得上（只读挂载挡不住 connect），bwrap 盖住 /run、Seatbelt 联网只放 IP；用户级 sandboxSockets 放行 | `sandbox-sockets.test.js` 5 条，服务器上沙箱三个文件全过；顺带修了 `sandbox.test.js` 在 Linux 上一直红的 4 条 |
+| [第二百一十四轮](round-214.md) | 写以后会被执行的文件时 ask 档单独确认；auto 档和 shell 的结果标出；npm 生命周期脚本按内容变化判断 | `autorun-files.test.js` 8 条先红后绿；相关 52 条通过 |
+| [第二百一十五轮](round-215.md) | 每轮开工前在 `.zhiqu/snapshots` 的独立 Git 仓库存快照；`/undo` 连续往回，不碰项目 `.git` 和忽略文件 | `snapshots.test.js` 5 条先红后绿；主循环 / exec / 菜单回归 70 条通过 |
+| [第二百一十六轮](round-216.md) | MCP 撞名加稳定后缀；stdio 单行限 1 MiB；断线后下一次调用重连，不重放已发出的调用 | `mcp-robustness.test.js` 3 条真子进程先红后绿；相关 26 条通过 |
+| [第二百一十七轮](round-217.md) | 有 rg 时批量扫描单行 ASCII 字面查询；沿用原过滤和排版，正则 / 非 ASCII / 草稿走 JS，异常完整回退 | `search-rg.test.js` 4 条对照 + 既有 31 条通过；本机无真 rg，未宣称提速数值 |
+| [第二百一十八轮](round-218.md) | exec 加 `--max-cost` / `--timeout`：用户级 price 按实际 token 结算，达到上限退出 4，JSON 带原因 | `exec-limits.test.js` 5 条先红后绿；exec / review / 子 agent 等 113 条通过 |
+| [第二百一十九轮](round-219.md) | A/A 实跑：同一 CLI、8 道多文件题 ×5×2，量出噪声宽度并收口 M11 / L1–L4 | 两臂均 30/40；差 0，95% [-15,+15]，p=1；合计 ¥15.143；全量 951 过 / 22 跳 / 1 已知 Chrome 环境失败 |
+| [第二百二十轮](round-220.md) | log-compaction 题面和公开测试明确顶层 JSON 数组与 `{records, checksum}`，起始 save 同步但保留 load 不完整 | 旧 A1 新公开断言先红；对照组过；新 A/B 各 5/5，原 KeyError 消失（单题不宣称显著） |
+| [第二百二十一轮](round-221.md) | E0 补 6 道多文件新题，组成 13 道调参 + 2 道留出的 15 题判别子集；`run.mjs --subset` 真正可用 | 子集元数据测试过；56/56 对照组成立；沿用 A/A 差 0、95% [-15,+15]、p=1 |
+| [第二百二十二轮](round-222.md) | L5 两条提示句及确定性测试；正式 SWE A/B 等可用 Docker，未提前宣称完成 | 提示断言先红后绿；全量 952 过 / 22 跳 / 1 已知 Chrome 环境失败；配对结果待补 |
+| [第二百二十三轮](round-223.md) | 命令行 0.2.11 → 0.3.0，汇总 M11 / L1–L4、A/A、E0 和 L5 待验状态，提交并推送 | 发布检查与 pack dry-run；L5 SWE A/B 仍待 Docker，不宣称已验证；npm publish 未执行 |

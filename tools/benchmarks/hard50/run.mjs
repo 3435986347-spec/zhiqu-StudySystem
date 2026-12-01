@@ -11,13 +11,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadSuite } from './suite/index.mjs';
 import { materialize } from './materialize.mjs';
+import { subsetNames } from './subset.mjs';
 import { runEpisode, setupHash } from '../ruler/ruler.mjs';
 
 const argv = process.argv.slice(2);
 const opt = { runs: 1, concurrency: 2, maxRounds: 120, timeoutMin: 20, cli: 'zhiqu-cli', label: 'hard50' };
 for (let i = 0; i < argv.length; i += 2) {
+  if (argv[i] === '--include-holdout') { opt.includeHoldout = true; i -= 1; continue; }
   const key = { '--cli': 'cli', '--setup': 'setup', '--server': 'server', '--runs': 'runs', '--concurrency': 'concurrency',
-    '--max-rounds': 'maxRounds', '--timeout-min': 'timeoutMin', '--tasks': 'tasks', '--out': 'out', '--label': 'label' }[argv[i]];
+    '--max-rounds': 'maxRounds', '--timeout-min': 'timeoutMin', '--tasks': 'tasks', '--subset': 'subset', '--out': 'out', '--label': 'label' }[argv[i]];
   if (!key || argv[i + 1] == null) throw new Error(`不认识的参数：${argv[i]}`);
   opt[key] = ['runs', 'concurrency', 'maxRounds', 'timeoutMin'].includes(key) ? Number(argv[i + 1]) : argv[i + 1];
 }
@@ -30,9 +32,11 @@ const direct = setup.direct
   : null;
 if (!direct && !opt.server) throw new Error('setup.json 里没有 direct 就要给 --server');
 
-const only = opt.tasks ? opt.tasks.split(',') : null;
+if (opt.tasks && opt.subset) throw new Error('--tasks 和 --subset 只能给一个');
+const only = opt.tasks ? opt.tasks.split(',') : opt.subset ? subsetNames(opt.subset, { includeHoldout: Boolean(opt.includeHoldout) }) : null;
 const tasks = loadSuite().filter((t) => !only || only.includes(t.name));
 if (!tasks.length) throw new Error('没有题目');
+if (only && tasks.length !== only.length) throw new Error(`子集里有不存在的题名：${only.filter((name) => !tasks.some((t) => t.name === name)).join('、')}`);
 
 // 题目落盘一次，路径固定，便于事后看现场；--tasks 变了也只是多几个目录
 const taskRoot = path.join(path.dirname(path.resolve(opt.out)), 'tasks');
