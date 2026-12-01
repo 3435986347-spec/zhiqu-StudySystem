@@ -5,6 +5,7 @@
 //     同一个文件改几处叠在一份草稿上。收尾时交给后端成一份 CODE_DRAFT，用户看过 diff、确认了才写进磁盘（「AI 写的东西一律先成草稿」）。
 //   - 没有 delete_file（网页从来没给过删除）。多一个 discard_draft：撤回这一轮自己生成的草稿（第一百五十六轮）。
 //   - 跑命令交回后端的 WorkspaceExecutor：服务器上执行命令只有那一处（行内代码开关、超时、输出上限、不继承环境变量都在它里面）。
+import { lenientNote } from './edit.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { LocalTools, READ_TOOLS, shellOutcome, shellSeconds } from './local.js';
@@ -66,7 +67,7 @@ export class DraftTools extends LocalTools {
     this.known.set(prep.rel, { hash: sha(buf), full: true });
     const { added, removed } = diffStat(prep.oldText, prep.newText);
     const what = { create: '新建', overwrite: '整份重写', append: '追加', replace: '修改' }[prep.kind];
-    const times = prep.replaced > 1 ? `，替换了 ${prep.replaced} 处` : '';
+    const times = (prep.replaced > 1 ? `，替换了 ${prep.replaced} 处` : '') + lenientNote(prep.lenient);
     const syntax = syntaxProblem(prep.abs, prep.rel, prep.newText);
     const warn = syntax ? `\n⚠ 写进去的内容有语法错误 —— 先修好它再做别的：\n${syntax}` : '';
     return {

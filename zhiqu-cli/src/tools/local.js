@@ -18,7 +18,7 @@ import { checkLocalCommand, describeRefusal, LOCAL_DEFAULT_COMMANDS, ExecRefusal
 import { planLaunch, resolveOnPath, runProcess } from './exec.js';
 import { browserInSandbox, describeBoundary, looksBlocked, plainLaunch, sandboxedLaunch, WORKSPACE_WRITE } from './sandbox.js';
 import { describeJob, MAX_WAIT_SECONDS, ShellJobs, START_WAIT_MS } from './jobs.js';
-import { applyEdit, describeEditError } from './edit.js';
+import { applyEdit, describeEditError, lenientNote } from './edit.js';
 import { applyHunks, describePatchError, parsePatch } from './patch.js';
 import { syntaxProblem } from './syntax.js';
 import { compileGlob, isIgnored, rulesAt, rulesIn } from './globs.js';
@@ -970,6 +970,7 @@ export class LocalTools {
     let newText;
     let kind;
     let replaced = 0;
+    let lenient = null;
     if (replacing) {
       if (!exists) return { error: `edit_file 只能改已存在的文件：${rel} 不存在。新建文件用 write_file。` };
       // 规矩在 edit.js（用例表 conformance/text-edit.json）
@@ -977,6 +978,7 @@ export class LocalTools {
       if (r.error) return { error: describeEditError(r.error, rel), unchanged: r.error.kind === 'no_change' };
       newText = r.text;
       replaced = r.replaced;
+      lenient = r.lenient || null;
       kind = 'replace';
     } else {
       if (args.content == null) return { error: 'write_file 要给 content：整份写入的内容（append=true 时是要追加的内容）。改一段用 edit_file。' };
@@ -988,7 +990,7 @@ export class LocalTools {
       return { error: `写完之后 ${rel} 会有 ${bytes} 字节，超过 ${this.guard.maxFileBytes} 字节的上限。请拆成几个文件。` };
     }
     return {
-      rel, abs: w.path, kind, replaced, creating: !exists, oldText: currentText, newText, baseline: current ? sha(current) : null,
+      rel, abs: w.path, kind, replaced, lenient, creating: !exists, oldText: currentText, newText, baseline: current ? sha(current) : null,
       newDirectories: exists ? [] : this.guard.missingParents(args.path),
     };
   }
@@ -1012,7 +1014,7 @@ export class LocalTools {
     const lines = lineCount(prep.newText);
     const what = { create: '已新建', overwrite: '已重写', append: '已追加到', replace: '已修改' }[prep.kind];
     const dirs = prep.newDirectories.length ? `，连同新建目录 ${prep.newDirectories.join('、')}` : '';
-    const times = prep.replaced > 1 ? `，替换了 ${prep.replaced} 处` : '';
+    const times = (prep.replaced > 1 ? `，替换了 ${prep.replaced} 处` : '') + lenientNote(prep.lenient);
     // 写完立刻查语法（JSON / JS）：写坏了当场说，不等它接着写别的、跑起来才发现（见 syntax.js）
     const syntax = syntaxProblem(prep.abs, prep.rel, prep.newText);
     const warn = syntax ? `\n⚠ 写进去的内容有语法错误 —— 先修好它再做别的：\n${syntax}` : '';

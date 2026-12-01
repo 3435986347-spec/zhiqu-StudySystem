@@ -10,6 +10,9 @@
 //   - 没给 new_string 不等于「换成空」，拒绝；要删一段得明写 new_string: ""。新旧一模一样也拒（第八十六轮）——
 //     仓库评测里模型把替换后的文字放进了 content、没给 new_string，原来当成换成空，一声不响删了 32 行、回「已修改 +0 -32」；
 //     新旧一样时回「已修改 +0 -0」，模型以为改上了。
+//   - 有限容错（第二百零九轮，M3）：精确匹配不到时只在两种情况下自动套用，都要**唯一命中**、都不用于 replace_all：
+//     ① 引号归一化（‘’“”「」『』和直引号互换）；② 整块统一缩进偏移（每个非空行多 / 少同样的 N 个空格或 N 个 Tab，new_string 跟着调）。
+//     套用了就带回 lenient，工具在结果里写明。行内空白不同、只有某一行缩进不同、空格 Tab 混用、多处命中，照旧拒绝。
 
 // 两边一样的空白集合：写死，不用 \s —— JS 的 \s 与 Java 的 \s 范围不同，一致性用例会分叉
 const WS = /[ \t\n\r\f\v\u00a0\u3000]+/g;
@@ -43,6 +46,76 @@ export function hintFor(text, needle) {
   return near >= 0 ? { kind: 'first_line', at: near + 1, current: show(near, near + want.length + 2) } : null;
 }
 
+// ── 有限容错（第二百零九轮）──────────────────────────────────────────────
+
+/** 引号归一化：弯引号、中文引号都当成直引号比。一个字符换一个字符，下标不变 */
+const QUOTES = { '‘': "'", '’': "'", '‚': "'", '′': "'", '“': '"', '”': '"', '„': '"', '″': '"', '「': '"', '」': '"', '『': '"', '』': '"' };
+const plainQuotes = (s) => s.replace(/[‘’‚′“”„″「」『』]/g, (c) => QUOTES[c]);
+
+function byQuotes(hay, needle) {
+  const h = plainQuotes(hay);
+  const n = plainQuotes(needle);
+  if (n === needle && h === hay) return null;   // 两边都没有弯引号：不是这种情况
+  const at = occurrences(h, n);
+  if (at.length !== 1) return null;
+  return { start: at[0], end: at[0] + needle.length, from: lineAt(hay, at[0]), to: lineAt(hay, at[0] + needle.length - 1) };
+}
+
+const indentOf = (l) => /^[ \t]*/.exec(l)[0];
+
+/**
+ * 整块统一缩进偏移：old 的每个非空行和原文对应行比，缩进只差同样的一截（都是空格或都是 Tab），其余一字不差。
+ * 返回 { start, end, from, to, delta, unit }：delta > 0 是原文比 old 深。只认一处命中；空格 / Tab 混用不猜。
+ */
+function byIndent(hay, needle) {
+  const want = needle.split('\n');
+  while (want.length && !want[0].trim()) want.shift();
+  while (want.length && !want[want.length - 1].trim()) want.pop();
+  if (!want.length) return null;
+  const lines = hay.split('\n');
+  const hits = [];
+  for (let i = 0; i + want.length <= lines.length && hits.length < 2; i++) {
+    let delta = null;
+    let unit = null;
+    let ok = true;
+    for (let k = 0; k < want.length && ok; k++) {
+      const w = want[k];
+      const l = lines[i + k];
+      if (!w.trim()) { ok = !l.trim(); continue; }
+      const wi = indentOf(w);
+      const li = indentOf(l);
+      if (w.slice(wi.length) !== l.slice(li.length)) { ok = false; break; }
+      const longer = li.length >= wi.length ? li : wi;
+      const shorter = li.length >= wi.length ? wi : li;
+      if (!longer.startsWith(shorter)) { ok = false; break; }   // 前面那一截要一样（不把空格换成 Tab）
+      const extra = longer.slice(shorter.length);
+      if (extra && !/^( +|\t+)$/.test(extra)) { ok = false; break; }
+      const d = (li.length - wi.length);
+      const u = extra ? extra[0] : unit;
+      if (delta == null) { delta = d; unit = u; } else if (d !== delta || (u && unit && u !== unit)) ok = false;
+      if (u && !unit) unit = u;
+    }
+    if (ok && delta) hits.push({ i, delta, unit });
+  }
+  if (hits.length !== 1) return null;
+  const { i, delta, unit } = hits[0];
+  const start = lines.slice(0, i).join('\n').length + (i ? 1 : 0);
+  const end = start + lines.slice(i, i + want.length).join('\n').length;
+  return { start, end, from: i + 1, to: i + want.length, delta, unit: unit || ' ' };
+}
+
+/** new_string 按同样的偏移调：深了就每个非空行前面补，浅了就削（削到 0 为止，不变负） */
+function shiftIndent(text, delta, unit) {
+  return text.split('\n').map((l) => {
+    if (!l.trim()) return l;
+    if (delta > 0) return unit.repeat(delta) + l;
+    const ind = indentOf(l);
+    let cut = 0;
+    while (cut < -delta && cut < ind.length && ind[cut] === unit) cut++;
+    return l.slice(cut);
+  }).join('\n');
+}
+
 /**
  * 在 text 里把 oldStr 换成 newStr（newStr 没给 = null / undefined，不是空字符串）。
  * 成功：{ text, replaced }；拒绝：{ error: { kind: 'empty_old' | 'missing_new' | 'not_found' | 'no_change' | 'ambiguous', … } }。
@@ -57,11 +130,35 @@ export function applyEdit(text, oldStr, newStr, { replaceAll = false } = {}) {
   const needle = crlf ? old.replace(/\r\n/g, '\n') : old;
   const replacement = crlf ? String(newStr).replace(/\r\n/g, '\n') : String(newStr);
   const at = occurrences(hay, needle);
-  if (!at.length) return { error: { kind: 'not_found', hint: hintFor(hay, needle) } };
+  if (!at.length) {
+    const back = (t) => (crlf ? t.replace(/\n/g, '\r\n') : t);
+    if (!replaceAll) {
+      const q = byQuotes(hay, needle);
+      if (q) {
+        if (replacement === hay.slice(q.start, q.end)) return { error: { kind: 'no_change' } };
+        return { text: back(hay.slice(0, q.start) + replacement + hay.slice(q.end)), replaced: 1, lenient: { kind: 'quotes', from: q.from, to: q.to } };
+      }
+      const ind = byIndent(hay, needle);
+      if (ind) {
+        const shifted = shiftIndent(replacement.replace(/^\n+|\n+$/g, ''), ind.delta, ind.unit);
+        if (shifted === hay.slice(ind.start, ind.end)) return { error: { kind: 'no_change' } };
+        return { text: back(hay.slice(0, ind.start) + shifted + hay.slice(ind.end)), replaced: 1, lenient: { kind: 'indent', shift: ind.delta, from: ind.from, to: ind.to } };
+      }
+    }
+    return { error: { kind: 'not_found', hint: hintFor(hay, needle) } };
+  }
   if (replacement === needle) return { error: { kind: 'no_change' } };
   if (at.length > 1 && !replaceAll) return { error: { kind: 'ambiguous', count: at.length, lines: at.map((i) => lineAt(hay, i)) } };
   const next = at.length > 1 ? hay.split(needle).join(replacement) : hay.slice(0, at[0]) + replacement + hay.slice(at[0] + needle.length);
   return { text: crlf ? next.replace(/\n/g, '\r\n') : next, replaced: at.length };
+}
+
+/** 宽松匹配套用了：结果里写明（第二百零九轮），模型下次照原文抄 */
+export function lenientNote(lenient) {
+  if (!lenient) return '';
+  const where = lenient.from === lenient.to ? `第 ${lenient.from} 行` : `第 ${lenient.from}–${lenient.to} 行`;
+  if (lenient.kind === 'quotes') return `；old_string 的引号和原文不一样（弯引号 / 直引号），按引号宽松匹配到${where}`;
+  return `；old_string 的缩进和原文整块差 ${Math.abs(lenient.shift)} 格，按缩进宽松匹配到${where}，new_string 也按原文的缩进放了`;
 }
 
 /** 拒绝的原因说给模型听：说清在哪、原文是什么、该怎么改。 */
