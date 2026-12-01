@@ -124,7 +124,8 @@ test('循环里：过了软上限先清、不调模型；清掉的命令输出�
     local: new LocalTools({ root }), store, session: store.create(), messages: [],
     allow: { write: false, run: false, mcp: new Set() }, usage: { prompt: 0, completion: 0 }, changedFiles: new Set(),
     system: { text: '系统内容' }, instructionsText: '', skillsText: '', skills: [], remoteTools: [], todos: [],
-    model: { id: 1, label: '假模型', effectiveContextWindow: 40_000 },
+    // 第二百零一轮（M7）起估算含工具表（约 3600 token）：4 万的窗口先清就不够了，补上这一截
+    model: { id: 1, label: '假模型', effectiveContextWindow: 46_000 },
   };
   await runTurn(ctx, '看一下 big.js');
   assert.equal(ctx.api.requests.filter((r) => !r.tools.length).length, 0, `先清就够了，不该调模型写摘要：${ctx.ui.text()}`);

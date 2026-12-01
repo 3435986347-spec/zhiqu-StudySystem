@@ -22,7 +22,7 @@ import { patchFiles } from './tools/patch.js';
 import { describeBoundary, READ_ONLY, WORKSPACE_WRITE } from './tools/sandbox.js';
 import { loadSkill, loadSkillSchema } from './skills.js';
 import { buildSystemMessage, environmentBlock, today } from './prompt.js';
-import { clearStale, compactMessages, generatedUser, minClear, needsCompaction, shedLargest, softCompactable, softKeep, softLimit, SUMMARY_INSTRUCTIONS, visibleFullFiles } from './compact.js';
+import { clearStale, compactMessages, generatedUser, minClear, shedLargest, softCompactable, softKeep, softLimit, SUMMARY_INSTRUCTIONS, THRESHOLD, visibleFullFiles } from './compact.js';
 import { dropDanglingToolCalls, messageKey } from './session.js';
 import { ApiError } from './api.js';
 import { sleep } from './http.js';
@@ -491,7 +491,7 @@ async function callModelOnce(ctx, tools, signal, { render = true, maxTokens = DE
   const reasoning = effort !== undefined ? effort : ctx.effort;
   if (reasoning) body.reasoning = reasoning;
   // 这一次发出去的那份历史估出来是多少（只在发的是会话本身的历史时记）：回包里有供应商报的实际数，两个一比就能校准
-  const sent = messages ? null : { ref: ctx.messages, len: ctx.messages.length, est: estimateTokens(body.messages[0].content) + estimateMessages(ctx.messages) };
+  const sent = messages ? null : { ref: ctx.messages, len: ctx.messages.length, est: estimateTokens(body.messages[0].content) + estimateTokens(JSON.stringify(body.tools)) + estimateMessages(ctx.messages) };   // 和 estimatedPrompt 同一个口径（含工具表，第二百零一轮）
   let thought = 0;
   let thinkingFrom = null;
   let thinkingMs = 0;
@@ -620,7 +620,23 @@ function noteUsage(ctx, usage, sent) {
 export function usedTokens(ctx) {
   const a = ctx.actual;
   if (a && a.ref === ctx.messages && ctx.messages.length >= a.len) return a.prompt + estimateMessages(ctx.messages.slice(a.len));
-  return estimateTokens(systemText(ctx)) + estimateMessages(ctx.messages);
+  return estimatedPrompt(ctx);
+}
+
+/**
+ * 纯估算：系统提示 + 工具表 + 历史（第二百零一轮，M7：原来漏掉工具表，40 个 MCP 工具就是几千 token，压缩后的第一次请求低估、压得太晚）。
+ * 有实际值时用不着它：供应商报的输入里已经有工具表。
+ */
+export function estimatedPrompt(ctx) {
+  return estimateTokens(systemText(ctx)) + toolTableTokens(ctx) + estimateMessages(ctx.messages);
+}
+
+/** 工具表占多少 token：按这一刻会下发的那份算；同一份（名字一样）只序列化一次 */
+function toolTableTokens(ctx) {
+  const schemas = toolset(ctx).map((t) => t.schema);
+  const key = schemas.map((x) => x.function && x.function.name).join('\n');
+  if (!ctx.toolTokensCache || ctx.toolTokensCache.key !== key) ctx.toolTokensCache = { key, tokens: estimateTokens(JSON.stringify(schemas)) };
+  return ctx.toolTokensCache.tokens;
 }
 const over = (ctx, window, threshold = 0.8) => usedTokens(ctx) > (threshold >= 0.8 && ctx.serverBudget ? Math.min(window * threshold, ctx.serverBudget * 0.95) : window * threshold);
 
@@ -1847,7 +1863,8 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
       if (forced && !squeezed.summarized && !squeezed.elided) shedLargest(ctx.messages);
       // 压过了还超：把最大的几条换成占位，不留到下一轮再压一次（第一百三十七轮）
       let shed = 0;
-      while (shed < 8 && needsCompaction(systemText(ctx), ctx.messages, window) && shedLargest(ctx.messages) > 0) shed++;
+      // 原地改的历史：实际值还指着同一个数组，不能用 usedTokens（会拿旧的实际值），按纯估算看（含工具表）
+      while (shed < 8 && estimatedPrompt(ctx) > window * THRESHOLD && shedLargest(ctx.messages) > 0) shed++;
       if (shed) {
         guard(ctx, 'compact_shed', { count: shed });
         ctx.ui.note(`· 压缩之后还是放不下：把最大的 ${shed} 条内容从上下文里拿掉了（需要的话模型会重新读 / 重新跑）`);

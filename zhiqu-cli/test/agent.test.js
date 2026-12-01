@@ -147,15 +147,16 @@ test('plan：交计划 → 用户选 a → 切到 auto，下一次请求就有�
   assert.equal(denied.mode, 'plan');
 });
 
-test('工具输出按模型的窗口截断：窗口 8000 的模型读一个 3 万字的文件，只放进窗口 × 0.35 以内并说明', async () => {
+// 第二百零一轮（M7）起估算含工具表（auto 档约 3600 token）：8000 的窗口里读完 2500 字就过八成、整条被拿掉，样本换成 12000 的窗口
+test('工具输出按模型的窗口截断：窗口 12000 的模型读一个 3 万字的文件，只放进窗口 × 0.35 以内并说明', async () => {
   const root = tmpdir();
   write(root, 'big.txt', '长'.repeat(30_000));
-  const ctx = makeCtx({ root, window: 8000, replies: [{ calls: [{ name: 'read_file', args: { path: 'big.txt' } }] }, { text: '好' }] });
+  const ctx = makeCtx({ root, window: 12_000, replies: [{ calls: [{ name: 'read_file', args: { path: 'big.txt' } }] }, { text: '好' }] });
   await runTurn(ctx, '读');
   const out = toolMessages(ctx)[0];
-  assert.ok(out.length < 3100, `放进上下文的有 ${out.length} 字`);
-  // 读文件自己按这个量给（第九轮起）：一行 3 万字只显示前 2500 字（2800 减去头部余量），并说明不算读全
-  assert.match(out, /这一行有 30000 字，只显示了前 2500 字/);
+  assert.ok(out.length < 4300, `放进上下文的有 ${out.length} 字`);
+  // 读文件自己按这个量给（第九轮起）：一行 3 万字只显示前 3900 字（4200 减去头部余量），并说明不算读全
+  assert.match(out, /这一行有 30000 字，只显示了前 3900 字/);
 });
 
 test('其它工具的大段输出（命令、MCP…）仍按窗口截断并说明', async () => {

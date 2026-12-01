@@ -196,8 +196,9 @@ test('压完还回去：状态卡 + 压缩前在看的那几段代码的当前�
 
 test('挑时机：过了六成、又正好有一项刚标完成，就在这里压；没有刚做完的不压', async () => {
   // 清不掉的内容（助手自己的话）占到六成多：「先清」帮不上，要不要压只看有没有一项刚做完
+  // 说明约 7700 token + 工具表约 3600（第二百零一轮起算进去）≈ 11500：在 16000 的六成（9600）和八成（12800）之间
   const filled = (replies) => {
-    const ctx = answerSummaries(makeCtx({ window: 12_000, replies }));
+    const ctx = answerSummaries(makeCtx({ window: 16_000, replies }));
     for (let i = 0; i < 6; i++) ctx.messages.push({ role: 'user', content: `第 ${i} 件事` }, { role: 'assistant', content: `说明 ${'字'.repeat(1250)}` });
     return ctx;
   };

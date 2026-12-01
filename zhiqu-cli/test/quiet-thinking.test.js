@@ -169,7 +169,8 @@ test('上下文吃紧时（超过窗口一半，第一百零四轮）：较早�
   const long = (i) => `第 ${i} 段思考：${'分析'.repeat(800)}`;
   const replies = [0, 1, 2, 3].map((i) => ({ text: long(i), calls: [{ name: 'read_file', args: { path: 'a.js' } }] }));
   const ctx = makeCtx({ root, replies: [...replies, { text: '好' }] });
-  ctx.model.effectiveContextWindow = 8_000;   // 四段思考约 6400 token：过半（4000）、不到压缩线（6400，省略之后约 5000）
+  // 四段思考约 6400 token，加工具表约 3600（第二百零一轮起算进去）≈ 1 万：过半（7000）、不到压缩线（11200）
+  ctx.model.effectiveContextWindow = 14_000;
   await runTurn(ctx, '看看');
   const last = ctx.api.requests.at(-1).messages.filter((m) => m.role === 'assistant' && m.tool_calls);
   assert.equal(last.length, 4);

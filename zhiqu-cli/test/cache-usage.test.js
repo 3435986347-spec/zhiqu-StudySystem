@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
-import { announceEnvChange, LOW_HIT_STREAK, PREFIX_SUMMARY_ASK, runTurn, setMode, systemText, usageNote, usedTokens, workOf } from '../src/agent.js';
+import { announceEnvChange, estimatedPrompt, LOW_HIT_STREAK, PREFIX_SUMMARY_ASK, runTurn, setMode, systemText, usageNote, usedTokens, workOf } from '../src/agent.js';
 import { estimateMessages, estimateTokens } from '../src/compact.js';
 import { cacheBoundary, DirectModel, markAnthropic, markOpenAi } from '../src/direct.js';
 import { generatedOrigin } from '../src/origins.js';
@@ -72,14 +72,16 @@ test('连着 5 次请求缓存都没怎么命中：提醒一次「前缀在变�
 test('现在背着多少：有供应商报的实际值就用「实际值 + 之后新增的估算」；离谱的不信；历史换过就作废', async () => {
   const ctx = makeCtx();
   ctx.messages = [{ role: 'user', content: '字'.repeat(4000) }];
-  const est = estimateTokens(systemText(ctx)) + estimateMessages(ctx.messages);
+  // 第二百零一轮（M7）起纯估算含工具表：estimatedPrompt = 系统提示 + 工具表 + 历史
+  const est = estimatedPrompt(ctx);
+  assert.ok(est > estimateTokens(systemText(ctx)) + estimateMessages(ctx.messages), '工具表要算进去');
   assert.equal(usedTokens(ctx), est, '没有实际值：全靠估');
   // 实际比估的多（工具表也占地方）：以实际为准，后面新增的照估
   ctx.actual = { ref: ctx.messages, len: 1, prompt: est + 3000 };
   ctx.messages.push({ role: 'assistant', content: '字'.repeat(500) });
   assert.equal(usedTokens(ctx), est + 3000 + 504);
   ctx.messages = ctx.messages.slice();   // 压缩 / 清理之后是另一份数组
-  assert.equal(usedTokens(ctx), estimateTokens(systemText(ctx)) + estimateMessages(ctx.messages), '历史换过：实际值作废');
+  assert.equal(usedTokens(ctx), estimatedPrompt(ctx), '历史换过：实际值作废');
   // 一句话跑下来：合理的实际值被记下，离谱的（假模型报 10）不信
   const real = makeCtx({ replies: [{ text: '好', usage: usage(4200, 0) }] });
   real.messages = [{ role: 'user', content: '字'.repeat(4000) }];
