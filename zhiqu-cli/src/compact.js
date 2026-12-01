@@ -21,14 +21,16 @@ const QUOTES_SHARE = 0.15;
 const KEEP_RECENT_TOOL_OUTPUTS = 4;
 const LARGE_TOOL_OUTPUT = 4_000;
 
+/** 按 1 个 token 算的字（中日韩、全角）：estimateTokens 和 takeTokens 共用。改了要同步后端 HarnessContext（token-estimate.json 对拍） */
+const isCjk = (cp) => (cp >= 0x2e80 && cp <= 0x9fff) || (cp >= 0xac00 && cp <= 0xd7af) || (cp >= 0xf900 && cp <= 0xfaff)
+  || (cp >= 0xff00 && cp <= 0xffef) || (cp >= 0x20000 && cp <= 0x3ffff);
+
 export function estimateTokens(text) {
   if (!text) return 0;
   let cjk = 0;
   let other = 0;
   for (const ch of String(text)) {
-    const cp = ch.codePointAt(0);
-    if ((cp >= 0x2e80 && cp <= 0x9fff) || (cp >= 0xac00 && cp <= 0xd7af) || (cp >= 0xf900 && cp <= 0xfaff)
-      || (cp >= 0xff00 && cp <= 0xffef) || (cp >= 0x20000 && cp <= 0x3ffff)) cjk++;
+    if (isCjk(ch.codePointAt(0))) cjk++;
     else other++;
   }
   return cjk + Math.ceil(other / 3.5);
@@ -443,18 +445,42 @@ function transcriptLines(messages) {
 }
 
 /** 按 maxChars 切成几块，一行不拆（一行本身就超的，保留头尾）。 */
-export function transcriptChunks(messages, maxChars) {
+/** 从头（或从尾）取不超过 budget 个 token 的一段：和 estimateTokens 同一个算法，逐字累加 */
+function takeTokens(text, budget, fromEnd = false) {
+  const chars = Array.from(text);
+  if (fromEnd) chars.reverse();
+  let cjk = 0;
+  let other = 0;
+  let n = 0;
+  for (const ch of chars) {
+    if (isCjk(ch.codePointAt(0))) cjk++; else other++;
+    if (cjk + Math.ceil(other / 3.5) > budget) break;
+    n++;
+  }
+  const kept = chars.slice(0, n);
+  return (fromEnd ? kept.reverse() : kept).join('');
+}
+
+/**
+ * 把记录切成几块，每块不超过 maxTokens（第一百九十八轮起按 token 算，H5）。原来收的是字数、调用方按「3 个字一个 token」换算，
+ * 中文约 1 字 1 token，一块能到 1.5 倍窗口：摘要请求自己就超长。单条超过预算的掐头去尾，说出略去了多少字。
+ */
+export function transcriptChunks(messages, maxTokens) {
   const chunks = [];
   let cur = [];
   let size = 0;
   for (let line of transcriptLines(messages)) {
-    if (line.length > maxChars) {
-      const half = Math.floor(maxChars / 2) - 20;
-      line = `${line.slice(0, half)}\n…（这一条太长，中间略去 ${line.length - 2 * half} 字）…\n${line.slice(-half)}`;
+    let tokens = estimateTokens(line);
+    if (tokens > maxTokens) {
+      const half = Math.floor(maxTokens / 2) - 40;
+      const head = takeTokens(line, half);
+      const tail = takeTokens(line, half, true);
+      line = `${head}\n…（这一条太长，中间略去 ${Array.from(line).length - Array.from(head).length - Array.from(tail).length} 字）…\n${tail}`;
+      tokens = estimateTokens(line);
     }
-    if (size + line.length + 1 > maxChars && cur.length) { chunks.push(cur.join('\n')); cur = []; size = 0; }
+    if (size + tokens + 1 > maxTokens && cur.length) { chunks.push(cur.join('\n')); cur = []; size = 0; }
     cur.push(line);
-    size += line.length + 1;
+    size += tokens + 1;
   }
   if (cur.length) chunks.push(cur.join('\n'));
   return chunks;
@@ -555,7 +581,7 @@ export async function compactMessages(messages, window, summarize, { whole = nul
     if (summaryProblem(wholePiece)) wholePiece = null;
   }
   if (wholePiece) segments = [...segments.map(withoutNext).filter(Boolean), shaped(String(wholePiece).trim())];
-  const chunks = wholePiece ? [] : transcriptChunks(fresh, Math.floor(window * 0.5 * 3));
+  const chunks = wholePiece ? [] : transcriptChunks(fresh, Math.floor(window * 0.5));
   for (let i = 0; i < chunks.length; i++) {
     const input = segments.length ? `【到目前为止的摘要】\n${segments.join('\n\n')}\n\n【接下来的记录】\n${chunks[i]}` : chunks[i];
     let piece = await summarize(input, { retry: false });

@@ -188,6 +188,7 @@
 
 - **现状**：`transcriptChunks(fresh, Math.floor(window * 0.5 * 3))`（`compact.js:558` ✔）按字符数切块，假设 3 个字符一个 token。中文约 1 字 1 token（`compact.js:24-35` 的估算器自己也这么算），所以一块可以到 1.5 倍窗口。摘要请求本身超长，摘要失败，就不压缩，最后撞上「连续 3 次压缩就停下」（`agent.js:1820-1825`）。
 - **要改**：`transcriptChunks` 改收 token 预算，用 `estimateTokens` 累加；单行超长时按 token 截断。
+- **进度**：第一百九十八轮做完（判据先红：第一块 47987 token）；L3 实测留到 A/A 那一轮。
 - **收益**：中文长会话（这个产品的主要用户）的压缩不再失效。
 - **风险**：低。
 - **验证**：L0 判据：用 window = 32000 和 10 万字中文记录，每块的 `estimateTokens` 都必须 ≤ 0.5 × window；改之前第一块约 48000（先红）。L3 用中文题面。

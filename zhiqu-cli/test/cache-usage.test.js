@@ -146,7 +146,8 @@ test('系统提示里的档位和日期开工时定下：之后变了追加一�
 });
 
 test('压缩之后：用户的原话跟着状态卡回到历史里，不再置顶进系统提示（系统提示不变，最前面那段缓存照样命中）', async () => {
-  const ctx = makeCtx({ window: 12_000, replies: [{ text: '## 目标\n摘要' }, call('list_files', { path: '.' }), { text: '好了，要问你？' }] });
+  // 两次摘要回复：约 1 万字的中文记录，第一百九十八轮起按 token 切成两块（原来按字数算是一块，约 1 万 token，快占满 1.2 万的窗口）
+  const ctx = makeCtx({ window: 12_000, replies: [{ text: '## 目标\n摘要' }, { text: '## 目标\n摘要二' }, call('list_files', { path: '.' }), { text: '好了，要问你？' }] });
   for (let i = 0; i < 8; i++) ctx.messages.push({ role: 'user', content: `第 ${i} 件事` }, { role: 'assistant', content: '说'.repeat(1300) });
   const before = systemText(ctx);
   await runTurn(ctx, '把 login 改掉，但 localhost 的不要动');
