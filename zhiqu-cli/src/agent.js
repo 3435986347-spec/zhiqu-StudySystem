@@ -38,7 +38,7 @@ import { firstChangedLine, listFiles, NOTE_TOOL, noteSchema, statePath, WorkStat
 import { estimateMessages, estimateTokens } from './compact.js';
 import { applyGoalUpdate, DEFAULT_MAX_GOAL_TURNS, GOAL_TOOL, goalBlock, goalSchema, lastScreenshot, MAX_VERIFY_FAILURES, parseVerdict, canClaimAchieved, observableQuestion, applyObservableAnswer, verificationMaterial, VERIFY_INSTRUCTIONS } from './goal.js';
 import { monotonic } from './clock.js';
-import { AGENT_TOOLS, agentSchemas, describeAgentCall } from './subagents.js';
+import { AGENT_TOOLS, agentSchemas, describeAgentCall, sharedSchemas } from './subagents.js';
 import { judgmentText, listDetail, patchDetail, runDetail, writeDetail } from './steps.js';
 import { Inbox, steerMessage } from './steer.js';
 import { askUserSchema, formatDecisionResult, normalizeDecisionAnswers, normalizeDecisionQuestions } from './decisions.js';
@@ -226,6 +226,8 @@ export function toolset(ctx) {
   if (ctx.goal && ctx.goal.status === 'active') out.push({ schema: goalSchema(), kind: 'goal' });
   // 子 agent（第一百二十三轮）：只有主 agent 有，子 agent 不能再派（深度 1）；命令行建了 ctx.agents 才有（网页的代码模式这一轮不给）
   if (ctx.agents && !ctx.subagent) for (const t of agentSchemas()) out.push({ schema: t, kind: 'agent' });
+  // 子 agent 之间的共享笔记（第二百零五轮）：只给子 agent；只读的 explorer 也给 —— 写的是笔记，碰不到工作区
+  if (ctx.agents && ctx.subagent) for (const t of sharedSchemas()) out.push({ schema: t, kind: 'shared' });
   // 同名只留第一个：本地工具优先于远程 / MCP（MCP 名字有前缀，本不会撞）
   const seen = new Set();
   return out.filter((t) => (seen.has(t.schema.function.name) ? false : seen.add(t.schema.function.name)));
@@ -1469,6 +1471,12 @@ async function runTool(ctx, call, offered, signal) {
   }
   if (kind === 'plan') {
     return approvePlan(ctx, String(args.plan || ''));
+  }
+  if (kind === 'shared') {
+    const r = ctx.agents.shared(ctx.subagent.id, name, args);
+    if (r.error) { ui.result(r.error, false); return r.error; }
+    ui.result(r.summary);
+    return r.content;
   }
   if (kind === 'agent') {
     const r = await ctx.agents.call(ctx, name, args, { signal });

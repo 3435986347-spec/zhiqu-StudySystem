@@ -215,3 +215,4 @@
 | [第二百零二轮](round-202.md) | 工具参数统一按 schema 看：没有歧义的先转换（修了 `regex: "false"` 当成 true），转不了的统一说清并附参数清单；远程预取过同一道 | `tool-args.test.js` 9 条，扰动 8 处；暴力测试打出 5 处误拒（含 MCP 的 `$ref`）已修；全量 821 / 1 / 22 |
 | [第二百零三轮](round-203.md) | apply_patch 认 unified diff（整段 git diff、块头行号、文件头）；只有 + 行时没定位就拒、定位有歧义就拒 | `patch-udiff.test.js` 11 条（旧代码 11 条全红），扰动 9 处；git diff 原样打 50 轮一字不差；全量 831 / 1 / 22 |
 | [第二百零四轮](round-204.md) | read_file 可选行号；search 加 context（前后几行，rg -C 的样子）和 files_only；普通文件也认负的 offset | `read-search-options.test.js` 9 条，扰动 9 处；暴力测试打出 2 处已修；全量 840 / 2（真 Chrome、负载高时的计时测试）/ 22 |
+| [第二百零五轮](round-205.md) | 上一个 agent 留下的子 agent 共享内存接成真的（share / shared 工具、停下放锁、/agents 标记、重叠文件进 wait_agent）；授权不回流给主 agent；写同一个文件说清是哪个 worker 改的 | `subagent-isolation.test.js` 11 条，扰动 14 处；全量 852 / 1 / 22 |

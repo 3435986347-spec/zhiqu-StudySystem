@@ -102,6 +102,38 @@ export function agentSchemas() {
   ];
 }
 
+/** 子 agent 之间共享发现的两个工具（第二百零五轮）：只给子 agent；主 agent 有 wait_agent 拿结论 */
+export const SHARED_TOOLS = new Set(['share', 'shared']);
+export function sharedSchemas() {
+  return [
+    {
+      type: 'function',
+      function: {
+        name: 'share',
+        description: '把一条发现写进子 agent 之间共享的笔记（别的子 agent 用 shared 看得到）：关键文件和行号、报错、谁在改哪个文件。lock: true 时别人改不了这一条，你停下时自动放开。',
+        parameters: {
+          type: 'object',
+          properties: {
+            key: { type: 'string', description: '这一条叫什么，比如 errors:auth、files:modified' },
+            value: { type: 'string', description: '内容，几句话' },
+            lock: { type: 'boolean', description: '锁住，别人改不了（默认否）' },
+            unlock: { type: 'boolean', description: '放开自己锁住的这一条（这时不用给 value）' },
+          },
+          required: ['key'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'shared',
+        description: '看子 agent 之间共享的笔记：给 key 看那一条；不给就列出全部（谁写的、锁没锁）。动手前先看一眼，别人查过的不用再查。',
+        parameters: { type: 'object', properties: { key: { type: 'string' } } },
+      },
+    },
+  ];
+}
+
 const firstLine = (s, n) => {
   const t = String(s || '').trim().split('\n')[0];
   return t.length > n ? `${t.slice(0, n)}…` : t;
@@ -122,8 +154,10 @@ export function taskPrompt(agent) {
   const careful = agent.role === 'worker'
     ? '别的子 agent 可能同时在改别的文件：只动任务说的范围，改之前先读，不要整份重写不归你管的文件。\n'
     : '';
-  return `你是主 agent 派出来的子 agent ${agent.id}（${ROLES[agent.role].brief}）。\n${careful}\n主 agent 交给你的任务：\n${agent.task}\n\n`
-    + '做完用一段话交结论 —— 主 agent 只看得到这段话，看不到你读了什么、跑了什么：查到 / 做了什么，关键的文件和行号，没做完或拿不准的地方。'
+  // 共享内存（2026-11-27 起；第二百零五轮接上工具）：说的是工具名，模型调不到 JS 对象的方法
+  const sharedNote = '\n和别的子 agent 共享发现用 share / shared 两个工具：share 写一条（key 比如 "errors:auth"、"files:modified"；lock: true 时别人改不了，你停下时自动放开），shared 读一条或列出全部。动手前先 shared 看一眼，别人查过的不用再查。';
+  return `你是主 agent 派出来的子 agent ${agent.id}（${ROLES[agent.role].brief}）。\n${careful}\n主 agent 交给你的任务：\n${agent.task}`
+    + sharedNote + '\n\n做完用一段话交结论 —— 主 agent 只看得到这段话，看不到你读了什么、跑了什么：查到 / 做了什么，关键的文件和行号，没做完或拿不准的地方。'
     + '不要贴大段代码；不要问问题（没有人回答你），拿不准就写进结论。';
 }
 
@@ -131,10 +165,18 @@ export function taskPrompt(agent) {
  * 子 agent 自己一份「读过什么」：工作区、沙箱、后台命令表都是同一个，只有 known 分开。
  * 原来共用一份：worker A 写完，known 里记的是 A 写的版本，B 没读过也算「读过」，能拿旧内容整份盖掉 A 的改动。
  */
-export function childLocal(local) {
+export function childLocal(local, who = null) {
   const own = Object.create(local);
   own.known = new Map();
+  // 是谁在写（第二百零五轮）：工作区的「最后写它的是谁」登记表按这个记，别人再改时说得出是谁改的
+  own.writer = who;
   return own;
+}
+
+/** 授权的副本：mcp 是 Set，也要拷 */
+export function copyAllow(allow) {
+  if (!allow) return allow;
+  return { ...allow, mcp: new Set(allow.mcp || []) };
 }
 
 /**
@@ -175,6 +217,102 @@ export function agentUi(ui, label, stopped, signal = null) {
 const STATUS_TEXT = { running: '在跑', done: '做完了', failed: '出错停了', closed: '被停掉了', budget: '预算用完，停了', interrupted: '被打断了', 'turn-end': '这一句结束时还没做完，停了' };
 const kTokens = (n) => (n >= 10_000 ? `${Math.round(n / 1000)}K` : String(n));
 
+/** 子 agent 之间共享的内存：键值存储，带简单的锁和冲突检测 */
+class SharedMemory {
+  constructor() {
+    this.store = new Map();
+    this.locks = new Map();           // key → agentId 或 null
+    this.accessLog = new Map();       // key → [{ agentId, time, type }]
+    this.conflicts = new Map();       // key → [conflict descriptions]
+    this.writers = new Map();         // key → 最后写它的 agentId
+    this.bumped = new Map();          // agentId → 它撞上别人的锁几次（/agents 那一行标出来；不随 drainConflicts 清掉）
+  }
+
+  /** 设一个值；有锁且不是自己锁的返回 false */
+  set(key, value, agentId, { lock = false } = {}) {
+    key = String(key);
+    const lockedBy = this.locks.get(key);
+    if (lockedBy && lockedBy !== agentId) {
+      this.recordConflict(key, `${agentId} 尝试写被 ${lockedBy} 锁住的键`);
+      this.bumped.set(agentId, (this.bumped.get(agentId) || 0) + 1);
+      return { ok: false, conflict: `键 "${key}" 被 ${lockedBy} 锁住` };
+    }
+    const old = this.store.get(key);
+    this.store.set(key, value);
+    this.writers.set(key, agentId);
+    this.logAccess(key, agentId, 'write', old !== value);
+    if (lock) this.locks.set(key, agentId);
+    return { ok: true, changed: old !== value, previous: old };
+  }
+
+  /** 取一个值，可选加读锁 */
+  get(key, agentId, { readLock = false } = {}) {
+    key = String(key);
+    // 读不挡（第二百零五轮）：锁是防别人改，不是防别人看 —— 共享笔记就是要给人看的
+    const lockedBy = this.locks.get(key);
+    const value = this.store.get(key);
+    this.logAccess(key, agentId, 'read');
+    // 读锁只在没有写锁时才能加；有写锁且是自己加的，再读不冲突
+    if (readLock && !lockedBy) this.locks.set(key, `${agentId} (读)`);
+    return { ok: true, value };
+  }
+
+  /** 放锁 */
+  unlock(key, agentId) {
+    key = String(key);
+    const lockedBy = this.locks.get(key);
+    if (!lockedBy) return { ok: true };
+    if (lockedBy !== agentId && !lockedBy.startsWith(`${agentId} (`)) {
+      this.recordConflict(key, `${agentId} 尝试放 ${lockedBy} 的锁`);
+      return { ok: false, conflict: `锁是 ${lockedBy} 的，不是你的` };
+    }
+    this.locks.delete(key);
+    this.logAccess(key, agentId, 'unlock');
+    return { ok: true };
+  }
+
+  /** 它停下了：它锁住的全部放开 */
+  releaseAll(agentId) {
+    for (const key of this.locksBy(agentId)) this.locks.delete(key);
+  }
+
+  /** 这个 agent 锁住的所有键 */
+  locksBy(agentId) {
+    const out = [];
+    for (const [key, locker] of this.locks) {
+      if (locker === agentId || locker.startsWith(`${agentId} (`)) out.push(key);
+    }
+    return out;
+  }
+
+  /** 所有冲突（清掉） */
+  drainConflicts() {
+    const out = [...this.conflicts.entries()].map(([key, list]) => ({ key, conflicts: list }));
+    this.conflicts.clear();
+    return out;
+  }
+
+  /** 谁动过这个键 */
+  history(key) {
+    return this.accessLog.get(String(key)) || [];
+  }
+
+  /** 内部：记一次访问 */
+  logAccess(key, agentId, type, changed = null) {
+    const log = this.accessLog.get(key) || [];
+    log.push({ agentId, time: Date.now(), type, changed });
+    if (log.length > 50) log.splice(0, log.length - 50);
+    this.accessLog.set(key, log);
+  }
+
+  /** 内部：记冲突 */
+  recordConflict(key, description) {
+    const list = this.conflicts.get(key) || [];
+    list.push({ time: Date.now(), description });
+    this.conflicts.set(key, list);
+  }
+}
+
 export class SubAgents {
   constructor({ runTurn, limits = DEFAULT_AGENT_LIMITS, now = () => Date.now() } = {}) {
     if (typeof runTurn !== 'function') throw new Error('SubAgents 要给 runTurn');
@@ -183,6 +321,7 @@ export class SubAgents {
     this.now = now;
     this.agents = new Map();
     this.counters = { explorer: 0, worker: 0 };
+    this.sharedMemory = new SharedMemory();
     this.beginTurn(null, null);
   }
 
@@ -209,6 +348,7 @@ export class SubAgents {
   /** 换一段会话（两句话之间，没有在跑的）：记录清空、编号从头数 */
   forget() {
     this.agents.clear();
+    this.sharedMemory = new SharedMemory();
     this.counters = { explorer: 0, worker: 0 };
   }
 
@@ -279,6 +419,31 @@ export class SubAgents {
   }
 
   /** 主 agent 调的四个工具。返回 { content, summary, ok } 或 { error } */
+  /** share / shared（子 agent 调）：who 是子 agent 的编号 */
+  shared(who, name, args = {}) {
+    const mem = this.sharedMemory;
+    const key = args.key == null ? '' : String(args.key).trim();
+    if (name === 'shared') {
+      if (key) {
+        if (!mem.store.has(key)) return { content: `共享笔记里没有 ${key}。${mem.store.size ? `有：${[...mem.store.keys()].join('、')}` : '现在还是空的。'}`, summary: `没有 ${key}` };
+        const lockedBy = mem.locks.get(key);
+        return { content: `${key}（${mem.writers.get(key) || '?'} 写的${lockedBy ? `，${lockedBy} 锁着` : ''}）：\n${mem.store.get(key)}`, summary: key };
+      }
+      if (!mem.store.size) return { content: '共享笔记现在是空的。', summary: '空的' };
+      const rows = [...mem.store.keys()].map((k) => `- ${k}（${mem.writers.get(k) || '?'}${mem.locks.get(k) ? '，锁着' : ''}）：${firstLine(mem.store.get(k), 80)}`);
+      return { content: rows.join('\n'), summary: `${rows.length} 条` };
+    }
+    if (!key) return { error: 'key 是空的：给这一条起个名字，比如 errors:auth' };
+    if (args.unlock) {
+      const r = mem.unlock(key, who);
+      return r.ok ? { content: `已放开 ${key}`, summary: `放开 ${key}` } : { error: r.conflict };
+    }
+    if (args.value == null || String(args.value).trim() === '') return { error: 'value 是空的：写上要共享的内容' };
+    const r = mem.set(key, String(args.value).slice(0, 4000), who, { lock: Boolean(args.lock) });
+    if (!r.ok) return { error: `${r.conflict}，没写进去。它停下时会放开；急的话换一个 key 写` };
+    return { content: `已记下 ${key}${args.lock ? '（锁住了，别人改不了，你停下时放开）' : ''}`, summary: `记下 ${key}` };
+  }
+
   async call(parent, name, args = {}, { signal } = {}) {
     if (name === 'spawn_agent') return this.spawn(parent, args);
     if (name === 'wait_agent') return this.wait(args, signal);
@@ -315,7 +480,7 @@ export class SubAgents {
     const agent = {
       id, role, task, status: 'running', parent, calls: 0, tokens: 0, turns: 0,
       startedAt: this.now(), endedAt: null, result: null, error: null, stopReason: null, reported: false, changedFiles: new Set(),
-      jobs: new Set(), jobsStopped: [],
+      jobs: new Set(), jobsStopped: [], sharedKeys: new Set(),
     };
     agent.ctx = this.childContext(parent, agent);
     this.agents.set(id, agent);
@@ -346,11 +511,20 @@ export class SubAgents {
       usage: { prompt: 0, completion: 0, cached: 0 },
       onUsage: (u) => this.charge(agent, u),
       changedFiles: agent.changedFiles,
-      local: childLocal(parent.local),
+      local: childLocal(parent.local, agent.id),
+      // 授权是副本（第二百零五轮，M10）：worker 那边答了「本会话都允许」，不回流给主 agent。往下照给：主 agent 已经允许的，worker 也不用问
+      allow: copyAllow(parent.allow),
       ownJobs: agent.jobs,        // 它起的后台命令：只看 / 停得了这些，停下之前要先停掉（settle）
       jobsNudged: false,
       // 子 agent 的每一步不混进主 agent 存档的那一份（主 agent 那边记的是「派子 agent」「等子 agent」两步）
       stepLog: null, stepNote: null,
+      // 共享内存：模型经 share / shared 两个工具用（agent.js 的 kind === 'shared'）；harness 经这个对象
+      sharedMemory: {
+        get: (key, options = {}) => this.sharedMemory.get(key, agent.id, options),
+        set: (key, value, options = {}) => this.sharedMemory.set(key, value, agent.id, options),
+        unlock: (key) => this.sharedMemory.unlock(key, agent.id),
+        myLocks: () => this.sharedMemory.locksBy(agent.id),
+      },
     };
   }
 
@@ -381,6 +555,7 @@ export class SubAgents {
       } finally {
         // 它起的后台命令先停下、进程真没了，它才算停下（不然 wait_agent / close_agent 回来时 dev server 还占着端口）
         await this.settle(agent);
+        this.sharedMemory.releaseAll(agent.id);   // 它锁住的共享笔记放开，不让别人一直写不了
         agent.status = status || agent.stopReason || 'failed';
         if (outer) outer.removeEventListener('abort', onOuter);
         agent.endedAt = this.now();
@@ -407,6 +582,9 @@ export class SubAgents {
       Promise.allSettled(targets.map((a) => a.promise)).then(done);
     });
     const parts = targets.map((a) => this.report(a));
+    // 几个 worker 改了同一个文件：主 agent 要知道（第二百零五轮：coordinationAdvice 原来没有人调）
+    const advice = this.coordinationAdvice();
+    if (advice) parts.push(`注意：${advice}合并之前把这些文件 read_file 一遍，确认几个 worker 的改动都在、没有互相盖掉。`);
     for (const a of targets) if (a.status !== 'running') a.reported = true;
     const left = targets.filter((a) => a.status === 'running');
     const finished = targets.filter((a) => a.status !== 'running');
@@ -425,7 +603,7 @@ export class SubAgents {
     if (room) return { error: room };
     // 这期间主 agent 可能换了模型、思考档位、档位：跟着现在的走（权限不超过主 agent 现在的）
     Object.assign(agent.ctx, {
-      model: parent.model, effort: parent.effort, allow: parent.allow,
+      model: parent.model, effort: parent.effort, allow: copyAllow(parent.allow),
       mode: agent.role === 'explorer' ? 'plan' : parent.mode, execReadOnly: agent.role === 'explorer' ? true : parent.execReadOnly,
     });
     agent.parent = parent;
@@ -465,12 +643,68 @@ export class SubAgents {
   /** /agents 里的一行 */
   row(agent) {
     const secs = Math.round(((agent.endedAt || this.now()) - agent.startedAt) / 1000);
-    return `${agent.id}  ${STATUS_TEXT[agent.status]}（${secs} 秒，${agent.calls} 次模型，约 ${kTokens(agent.tokens)} token）  ${firstLine(agent.task, 50)}`;
+    // 撞上别人锁的次数（第二百零五轮：原来每显示一次就 drainConflicts 清空全部，还只认 agent:<id>: 开头的键，标记出不来）
+    const conflicts = this.sharedMemory.bumped.get(agent.id) || 0;
+    const conflictMark = conflicts ? ` ⚠${conflicts}` : '';
+    return `${agent.id}${conflictMark}  ${STATUS_TEXT[agent.status]}（${secs} 秒，${agent.calls} 次模型，约 ${kTokens(agent.tokens)} token）  ${firstLine(agent.task, 50)}`;
   }
 
   /** 做完的只留最近 KEEP_FINISHED 个（每个都攥着一整段上下文） */
   prune() {
     const finished = this.list().filter((a) => a.status !== 'running');
     for (const a of finished.slice(0, Math.max(0, finished.length - KEEP_FINISHED))) this.agents.delete(a.id);
+  }
+
+  /** 主 agent 能看到的共享内存状态 */
+  sharedMemoryStatus() {
+    const conflicts = this.sharedMemory.drainConflicts();
+    const locked = [];
+    for (const [key, locker] of this.sharedMemory.locks) {
+      locked.push({ key, locker });
+    }
+    return {
+      size: this.sharedMemory.store.size,
+      locked: locked.length,
+      recentConflicts: conflicts,
+      accessCount: this.sharedMemory.accessLog.size,
+    };
+  }
+
+  /** 给主 agent 的建议：怎么避免冲突 */
+  coordinationAdvice() {
+    // 看还在跑的和这一句做完的 worker（第二百零五轮：原来只看在跑的 —— 两个都做完了才 wait，重叠就看不到了）
+    const running = this.list().filter((a) => a.role === 'worker' && (a.status === 'running' || !a.reported));
+    if (running.length < 2) return null;
+
+    const filesByAgent = new Map();
+    for (const agent of running) {
+      filesByAgent.set(agent.id, new Set([...agent.changedFiles]));
+    }
+
+    const advice = [];
+    // 检查文件重叠
+    const allFiles = new Set();
+    const fileOwners = new Map();
+    for (const [agentId, files] of filesByAgent) {
+      for (const file of files) {
+        allFiles.add(file);
+        const owners = fileOwners.get(file) || new Set();
+        owners.add(agentId);
+        fileOwners.set(file, owners);
+      }
+    }
+
+    const overlappingFiles = [...fileOwners.entries()].filter(([_, owners]) => owners.size > 1);
+    if (overlappingFiles.length > 0) {
+      advice.push(`有 ${overlappingFiles.length} 个文件被多个子 agent 同时改动：${overlappingFiles.map(([f]) => f).join('、')}。建议按目录或模块分给不同的 agent。`);
+    }
+
+    // 检查共享内存使用
+    const memStatus = this.sharedMemoryStatus();
+    if (memStatus.locked > 5) {
+      advice.push(`共享内存有 ${memStatus.locked} 个锁，可能造成等待。考虑减少共享数据或改用只读共享。`);
+    }
+
+    return advice.length > 0 ? advice.join(' ') : null;
   }
 }

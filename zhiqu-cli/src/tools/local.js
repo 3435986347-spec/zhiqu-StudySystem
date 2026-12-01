@@ -360,6 +360,10 @@ export class LocalTools {
     this.execTimeoutMs = execTimeoutMs;
     /** rel → { hash, full }：这段会话里读过 / 写过的文件，以及当时的内容指纹。 */
     this.known = new Map();
+    // 最后写它的是谁（第二百零五轮，M10）：rel → { who, hash }。主 agent 和子 agent 共用同一份（子 agent 的 LocalTools 是原型链上的一层），
+    // 别人改过时说得出是谁改的，不再一律说「可能是用户在编辑器里改的」。who 是 null 的是主 agent
+    this.lastWriters = new Map();
+    this.writer = null;
     /**
      * 草稿层（第九十四轮，DraftTools）：绝对路径 → 改过之后的内容。网页 / 桌面应用的代码模式里改动不落盘，
      * 之后读、改、搜同一个文件看到的是草稿。命令行里是 null，一切照旧。
@@ -905,11 +909,25 @@ export class LocalTools {
     return { w, rel, exists, current, currentText: current ? current.toString('utf8') : '', known: this.known.get(rel) };
   }
 
+  /** 被谁改过：登记表里最后写它的是别人、而且磁盘上就是那一版，说是谁；否则照旧「可能是用户」 */
+  changedBy(rel, current) {
+    const last = this.lastWriters.get(rel);
+    if (last && last.who !== this.writer && last.hash === sha(current)) {
+      return last.who ? `被子 agent ${last.who} 改过了（${last.who} 刚改过它；它可能还在改，先 wait_agent 或者分开改的范围）` : '被主 agent 改过了';
+    }
+    return '被改过了（可能是用户在编辑器里改的）';
+  }
+
+  /** 记下是谁写的 */
+  noteWriter(rel, text) {
+    this.lastWriters.set(rel, { who: this.writer, hash: sha(Buffer.from(text, 'utf8')) });
+  }
+
   /** 读过、之后没被别人改过（没有这个文件不用读） */
   staleError({ exists, known, rel, current }) {
     if (!exists) return null;
     if (!known) return `改动一个已存在的文件之前必须先 read_file 读过它：${rel}。没读过就改，是拿想象中的内容覆盖真实内容。`;
-    if (known.hash !== sha(current)) return `${rel} 在你读过之后被改过了（可能是用户在编辑器里改的），请重新 read_file 再改。`;
+    if (known.hash !== sha(current)) return `${rel} 在你读过之后${this.changedBy(rel, current)}，请重新 read_file 再改。`;
     return null;
   }
 
@@ -989,6 +1007,7 @@ export class LocalTools {
       try { fs.rmSync(tmp, { force: true }); } catch { /* 已经改名走了 */ }
     }
     this.known.set(prep.rel, { hash: sha(Buffer.from(prep.newText, 'utf8')), full: true });
+    this.noteWriter(prep.rel, prep.newText);
     const { added, removed } = diffStat(prep.oldText, prep.newText);
     const lines = lineCount(prep.newText);
     const what = { create: '已新建', overwrite: '已重写', append: '已追加到', replace: '已修改' }[prep.kind];
@@ -1129,7 +1148,7 @@ export class LocalTools {
       for (const dir of madeDirs.reverse()) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* 留个空目录不要紧 */ } }
       return { error: `打补丁时出错（${e.message}），已经全部退回，一个文件都没改。` };
     }
-    for (const w of prep.writes) this.known.set(w.rel, { hash: sha(Buffer.from(w.newText, 'utf8')), full: true });
+    for (const w of prep.writes) { this.known.set(w.rel, { hash: sha(Buffer.from(w.newText, 'utf8')), full: true }); this.noteWriter(w.rel, w.newText); }
     const { lines, syntax, added, removed } = this.patchLines(prep);
     const gone = trashed.filter(({ d }) => !prep.writes.some((w) => w.movedFrom === d.rel)).map(({ d, shown }) => `${d.rel}（已删除，挪进了 ${shown}）`);
     const body = [...lines, ...gone].map((l) => `  ${l}`).join('\n');
@@ -1155,7 +1174,7 @@ export class LocalTools {
     const current = fs.readFileSync(w.path);
     const known = this.known.get(rel);
     if (!known) return { error: `删除一个文件之前必须先 read_file 看过它：${rel}。没看过就删，是拿想象中的文件做决定。` };
-    if (known.hash !== sha(current)) return { error: `${rel} 在你读过之后被改过了（可能是用户在编辑器里改的），请重新 read_file 看过再决定删不删。` };
+    if (known.hash !== sha(current)) return { error: `${rel} 在你读过之后${this.changedBy(rel, current)}，请重新 read_file 看过再决定删不删。` };
     const held = tempScriptHold(this.root, rel);
     if (held) return { error: held };
     const text = current.toString('utf8');

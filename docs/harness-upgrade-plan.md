@@ -351,6 +351,7 @@
   - 两个 worker 写同一个文件，只靠提示文字劝阻（`subagents.js:57, 123`），「读过之后被改了」的检测是各自做的。
   - 工作区里有一份没提交的改动（`subagents.js` 加了 `SharedMemory`，另有 `test/subagent-shared-memory.test.js`）。它没有加工具 schema，模型调用不到，作用存疑，见文末。
 - **要改**：worker 用一份 `allow` 副本；父 agent 持有「路径 → 最后写它的 worker」的登记表，另一个 worker 写同一路径时，要求它先重读。
+- **进度**：第二百零五轮做完，连同上一个 agent 留下的共享内存一起（用户 2026-12-01 定的「沿着他继续往下做」）：接上 share / shared 工具，授权副本，`lastWriters` 说清是谁改的。
 - **收益**：并行 worker 不会互相覆盖。
 - **风险**：低。子 agent 默认用得不多。
 - **验证**：L0：两个 worker 先后写同一个文件，第二个被要求重读。
