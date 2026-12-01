@@ -139,6 +139,7 @@
   - 主循环只认 `finishReason === 'length'`（`agent.js:1848, 1871` ✔）。
   - 结果是走 Anthropic 直连时：截断的正文被当成最终回答；截断的工具调用只拿到通用的「参数不是合法 JSON」，拿不到「拆成几次写 / 用 append」的指引。
 - **要改**：在 `doneEvent` 里统一映射：`max_tokens → length`，`end_turn` / `tool_use` / `stop_sequence → stop`。顺便看一眼网关那条路有没有同样的问题。
+- **进度**：第一百九十七轮做完（`anthropicFinish`，和 `AnthropicFormat.finishReason` 同一张表；网关那条路本来就对）。
 - **收益**：用 Anthropic 直连的用户写大文件不再静默失败。
 - **风险**：极低。
 - **验证**：L0 判据：fakeServer 发 Anthropic SSE，`stop_reason: max_tokens`，带一段半截的 `tool_use` JSON；期望工具不执行，并且回给模型的是截断指引。
@@ -196,6 +197,7 @@
 
 - **现状**：`execShot` 只检查 `result.stalled`（`execmode.js:164-178` ✔）。`runTurn` 返回了 `exhausted`（`agent.js:2069` ✔），注释说调用方应该自己看（`agent.js:1759` ✔）。用户设了 `maxRounds` 时，如果轮数用完前有一句被推回去的回答，exec 会把它当结论输出，退出码 0。
 - **要改**：遇到 `exhausted` 时以退出码 3 退出（和 `--goal` 的 exhausted 一致，`cli.js:620`），`--json` 发 `turn.failed{reason:'exhausted'}`。
+- **进度**：第一百九十七轮做完。
 - **收益**：CI 和脚本调用不会把半截活当成成功。
 - **风险**：极低。只是退出码的语义变了，要在 README 里写一句。
 - **验证**：L0：fakeApi 第一轮给正文，被清单推回后一直调工具，`maxRounds = 3`，期望退出码 3。

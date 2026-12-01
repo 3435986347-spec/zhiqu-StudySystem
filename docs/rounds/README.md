@@ -207,3 +207,4 @@
 | [第一百九十四轮](round-194.md) | OBSERVABLE 认「0 报错」；三条 goal 测试的证据写成可执行检查 | 全量 775 / 1（真 Chrome，环境）/ 22 |
 | [第一百九十五轮](round-195.md) | 守卫事件（坏 JSON、编辑失败、重复调用、截断……）进会话记录，评测按 kind 计数 | `guard-events.test.js` 3 条、`ruler-metrics` 1 条先红后绿；全量 783 / 1 / 22 |
 | [第一百九十六轮](round-196.md) | 每行结果带 CLI 提交号 / 有没有改动 / setup 哈希；`compare.mjs` 按题聚类 bootstrap + 精确 McNemar 做配对比较，题太少不宣称 | `compare.test.mjs` 11 条（扰动 9 处各红一条）；全量 783 / 1 / 22 |
+| [第一百九十七轮](round-197.md) | 直连 Anthropic 的 `stop_reason` 照网关那张表翻（`max_tokens` 截断认得出）；exec 轮数用完退出码 3、不拿被推回去的那句当结论 | 新判据 3 条先红后绿，扰动 3 处；全量 786 / 1 / 22 |

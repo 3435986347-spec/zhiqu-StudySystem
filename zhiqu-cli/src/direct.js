@@ -446,6 +446,18 @@ const mergeUsage = (prev, u) => ({
   cachedTokens: u.cache_read_input_tokens ?? (prev ? prev.cachedTokens : 0),
 });
 
+/**
+ * Anthropic 的 stop_reason 翻成网关那套 finish_reason（第一百九十七轮）：和后端 AnthropicFormat.finishReason 同一张表。
+ * 主循环只认 'length' 是截断：原样透传时 max_tokens 截断的正文被当成结论、半截的工具调用拿不到「拆开写」的指引。
+ */
+export function anthropicFinish(stop) {
+  if (stop == null) return null;
+  if (stop === 'end_turn' || stop === 'stop_sequence') return 'stop';
+  if (stop === 'tool_use') return 'tool_calls';
+  if (stop === 'max_tokens') return 'length';
+  return stop;
+}
+
 async function readAnthropic(res, onEvent, maxTokens, modelName) {
   let text = '';
   let finish = null;
@@ -502,5 +514,5 @@ async function readAnthropic(res, onEvent, maxTokens, modelName) {
     id: s.id || `call_${i}`, type: 'function', function: { name: s.name, arguments: s.json || '{}' },
   }));
   const thoughtBlocks = [...thoughts.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
-  onEvent('done', doneEvent({ text, calls, finishReason: finish, usage, maxTokens, blocks: thoughtBlocks, model: modelName }));
+  onEvent('done', doneEvent({ text, calls, finishReason: anthropicFinish(finish), usage, maxTokens, blocks: thoughtBlocks, model: modelName }));
 }

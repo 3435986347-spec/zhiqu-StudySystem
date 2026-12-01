@@ -86,7 +86,7 @@ test('Anthropic：system 提到顶层、tool_use 的 input 由分片拼回来、
     const done = events.find((e) => e.name === 'done').data;
     assert.equal(done.message.content, '好');
     assert.deepEqual(JSON.parse(done.message.tool_calls[0].function.arguments), { path: 'a.txt' });
-    assert.equal(done.finishReason, 'tool_use');
+    assert.equal(done.finishReason, 'tool_calls');   // 第一百九十七轮起照网关那张表翻（原来原样透传 tool_use）
     assert.equal(done.usage.promptTokens, 10);
     const body = p.seen[0].body;
     // 第一百四十轮起直连也标缓存断点：system 是一个带 cache_control 的块（原来是字符串、一个标记都没有，全价）
@@ -331,4 +331,67 @@ test('思考原文挂在 done 的 message 上；供应商拒绝思考参数就�
     await collect(model, { reasoning: 'high', messages: [{ role: 'user', content: '又' }, done] });
     assert.equal(calls, 3, '记住了这家不收，不再先撞一次 400');
   } finally { await new Promise((r) => server.close(r)); }
+});
+
+// 第一百九十七轮（docs/harness-upgrade-plan.md H2）：Anthropic 的 stop_reason 照网关 AnthropicFormat.finishReason 那张表翻
+// （原来原样透传，主循环只认 'length'：max_tokens 截断的正文被当成结论、半截的工具调用只拿到「不是合法 JSON」）
+const anthropicStop = (stop, extra = []) => [
+  'event: message_start\ndata: {"message":{"usage":{"input_tokens":10}}}\n\n',
+  ...extra,
+  `event: message_delta\ndata: {"delta":{"stop_reason":"${stop}"},"usage":{"output_tokens":5}}\n\n`,
+];
+
+test('Anthropic 的 stop_reason 翻成网关那套：max_tokens → length，end_turn / stop_sequence → stop，tool_use → tool_calls，别的原样', async () => {
+  for (const [stop, want] of [['max_tokens', 'length'], ['end_turn', 'stop'], ['stop_sequence', 'stop'], ['tool_use', 'tool_calls'], ['refusal', 'refusal']]) {
+    const p = await fakeProvider(anthropicStop(stop));
+    try {
+      const done = (await collect(new DirectModel({ protocol: 'anthropic', url: p.url, model: 'claude-x' }))).find((e) => e.name === 'done').data;
+      assert.equal(done.finishReason, want, stop);
+    } finally { await p.close(); }
+  }
+});
+
+test('直连 Anthropic 写大文件撞上 max_tokens：半截的工具调用不执行，回给模型的是「拆开写」的指引', async () => {
+  const { runTurn } = await import('../src/agent.js');
+  const { SessionStore } = await import('../src/session.js');
+  const { LocalTools } = await import('../src/tools/local.js');
+  const { fakeUi, tmpdir } = await import('./helpers.js');
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const truncated = anthropicStop('max_tokens', [
+    'event: content_block_start\ndata: {"index":0,"content_block":{"type":"tool_use","id":"tu1","name":"write_file"}}\n\n',
+    'event: content_block_delta\ndata: {"index":0,"delta":{"type":"input_json_delta","partial_json":"{\\"path\\":\\"big.js\\",\\"content\\":\\"很长很"}}\n\n',
+  ]);
+  const ok = anthropicStop('end_turn', ['event: content_block_delta\ndata: {"index":0,"delta":{"type":"text_delta","text":"好的，分开写"}}\n\n']);
+  const bodies = [];
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      bodies.push(JSON.parse(raw));
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      for (const c of bodies.length === 1 ? truncated : ok) res.write(c);
+      res.end();
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const root = tmpdir();
+    const store = new SessionStore(root);
+    const ctx = {
+      ui: fakeUi(), api: null, root, mode: 'auto', maxRounds: 10,
+      modelClient: new DirectModel({ protocol: 'anthropic', url: `http://127.0.0.1:${server.address().port}/v1/messages`, model: 'claude-x' }),
+      local: new LocalTools({ root }), store, session: store.create(), messages: [],
+      allow: { write: false, run: false, mcp: new Set() }, usage: { prompt: 0, completion: 0 }, changedFiles: new Set(),
+      system: { text: '系统内容' }, instructionsText: '', skillsText: '', skills: [], remoteTools: [],
+      model: { id: null, label: 'claude-x', modelName: 'claude-x', toolCalling: true, effectiveContextWindow: 64_000 },
+    };
+    const result = await runTurn(ctx, '写一个大文件');
+    assert.equal(fs.existsSync(path.join(root, 'big.js')), false, '半截的调用不能执行');
+    assert.equal(bodies.length, 2);
+    const back = JSON.stringify(bodies[1].messages.at(-1));
+    assert.match(back, /被截断/, back);
+    assert.match(back, /append/, back);
+    assert.equal(result.finalText, '好的，分开写');
+  } finally { server.closeAllConnections(); await new Promise((r) => server.close(r)); }
 });

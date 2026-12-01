@@ -69,7 +69,7 @@ zhiqu -p "帮我写个贪吃蛇"    只跑这一句，打印回答后退出
 zhiqu -c                    接着上一段会话
 zhiqu --resume [id]         挑一段会话接着做
 zhiqu --goal "目标"          一直做到目标达成并核对通过
-zhiqu exec "要做的事"        给脚本和 CI 用：stdout 只有结论，默认只读（要写给 --mode auto）；--json、--output-schema、-o
+zhiqu exec "要做的事"        给脚本和 CI 用：stdout 只有结论，默认只读（要写给 --mode auto）；--json、--output-schema、-o；退出码 0 有结论 / 1 失败 / 2 参数不对或档位不允许 / 3 轮数用完（没有结论，`exec resume` 接着做）/ 130 被中断
 zhiqu review [说明]          只读地审查改动，按 P0–P3 列出真问题
 zhiqu login [--server URL]  登录（浏览器里确认）；--token zqp_… 用网页里签的个人访问令牌；登录完说一句有没有新版本
 zhiqu model                 看模型走服务器网关还是直连；`set` 配直连、`off` 切回服务器（见下面）

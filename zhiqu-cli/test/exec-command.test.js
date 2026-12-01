@@ -300,3 +300,33 @@ test('JSON Schema 校验：类型、必填、多余字段、枚举、范围、�
   assert.match(extractJson('这是结论 {"a":1}').error, /不是合法的 JSON/);
   assert.match(extractJson('').error, /不是合法的 JSON/);
 });
+
+// 第一百九十七轮（docs/harness-upgrade-plan.md H6）：轮数用完不是成功。原来只看 stalled：
+// 用完之前有一句被推回去的回答（清单没做完说「做完了」），exec 把它当结论打出来、退出码 0。
+// 清单推回只在能改文件的档位里有（默认只读的 plan 档不推），所以这里 --mode auto
+test('轮数用完：退出码 3，stdout 没有被推回去的那句；--json 发 turn.failed，reason 是 exhausted', async (t) => {
+  const script = [
+    { calls: [{ name: 'update_todos', args: { todos: [{ content: '改 a.js', status: 'pending' }] } }] },
+    { text: '做完了' },
+    { calls: [{ name: 'list_files' }] },
+    { calls: [{ name: 'read_file', args: { path: 'a.js' } }] },
+    { text: '真的做完了' },
+  ];
+  const home = tmpdir();
+  write(home, '.zhiqu/config.json', JSON.stringify({ maxRounds: 3 }));
+  const root = tmpdir();
+  write(root, 'a.js', '1\n');
+  const { url } = await server(t, script);
+  const r = await zhiqu(['改一下 a.js', '--mode', 'auto'], { url, home, root });
+  assert.equal(r.code, 3, r.stderr);
+  assert.doesNotMatch(r.stdout, /做完了/);
+  assert.match(r.stderr, /轮数用完/);
+  assert.match(r.stderr, /exec resume/);
+  const j = await zhiqu(['改一下 a.js', '--mode', 'auto', '--json'], { url: (await server(t, script)).url, home, root });
+  assert.equal(j.code, 3, j.stderr);
+  const events = j.stdout.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const failed = events.find((e) => e.type === 'turn.failed');
+  assert.ok(failed, j.stdout);
+  assert.equal(failed.reason, 'exhausted');
+  assert.ok(!events.some((e) => e.type === 'turn.completed'));
+});

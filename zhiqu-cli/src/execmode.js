@@ -136,8 +136,8 @@ export async function shot(ctx, flags, out, name, body) {
   process.once('SIGINT', abort);
   process.once('SIGTERM', abort);
   ctx.ui.onInterrupt = abort;
-  const fail = (message, code = 1) => {
-    if (emit) emit('turn.failed', { error: { message } });
+  const fail = (message, code = 1, extra = {}) => {
+    if (emit) emit('turn.failed', { ...extra, error: { message } });
     process.stderr.write(`zhiqu ${name}：${message}\n`);
     return code;
   };
@@ -163,6 +163,12 @@ export function execShot(ctx, flags, { out = process.stdout } = {}) {
     let final = result.finalText;
     if (signal.aborted) return fail('被中断了', 130);
     if (result.stalled) return fail(result.finalText);
+    // 轮数用完不是成功（第一百九十七轮，H6）：用完之前那句可能是被推回去的（清单没做完说「做完了」），不能当结论。
+    // 退出码 3 和 --goal 的 exhausted 一样；会话照样存档，resume 接得上
+    if (result.exhausted) {
+      archiveTurn(ctx, flags.print, { ...result, finalText: '' });
+      return fail(`轮数用完了（${ctx.maxRounds} 轮），活还没做完。接着做：zhiqu exec resume ${ctx.session.id} "继续"`, 3, { reason: 'exhausted' });
+    }
     if (flags.schema !== undefined) {
       const checked = await rewriteUntilValid(ctx, flags.schema, result, { signal });
       if (checked.aborted) return fail('被中断了', 130);
