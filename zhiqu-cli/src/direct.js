@@ -9,7 +9,7 @@
 //   anthropic  POST <url>  { model, system, messages, tools, max_tokens, stream: true }，SSE 里是 content_block_*
 // 两者都翻译成服务器那套事件（start / reasoning / delta / tool_call / done），agent.js 不用分家。
 import { ApiError } from './api.js';
-import { HttpError, MODEL_RETRYABLE_STATUS, openStream, retryAfterMs, TRANSIENT_ERROR } from './http.js';
+import { HttpError, isContextOverflow, MODEL_RETRYABLE_STATUS, openStream, retryAfterMs, TRANSIENT_ERROR } from './http.js';
 import { SseParser } from './sse.js';
 import { USER_AGENT } from './version.js';
 
@@ -173,6 +173,8 @@ export class DirectModel {
         break;
       }   // 退了一档才成：这家不认，记住
       const text = await res.readAll().catch(() => '');
+      // 上下文超长（第二百零六轮）：不退缓存档位重发（一样超长），交给循环去压缩
+      if (isContextOverflow(res.status, text)) throw new ApiError(httpMessage(res.status, text), { status: res.status, contextOverflow: true });
       // 思考参数被拒：去掉再试一次，不把它当成缓存标记的错（两边的 400 长得不一样）
       if (!dropReasoning && payloadHasReasoning(payload) && reasoningRejected(res.status, text)) {
         dropReasoning = true;

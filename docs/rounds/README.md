@@ -216,3 +216,4 @@
 | [第二百零三轮](round-203.md) | apply_patch 认 unified diff（整段 git diff、块头行号、文件头）；只有 + 行时没定位就拒、定位有歧义就拒 | `patch-udiff.test.js` 11 条（旧代码 11 条全红），扰动 9 处；git diff 原样打 50 轮一字不差；全量 831 / 1 / 22 |
 | [第二百零四轮](round-204.md) | read_file 可选行号；search 加 context（前后几行，rg -C 的样子）和 files_only；普通文件也认负的 offset | `read-search-options.test.js` 9 条，扰动 9 处；暴力测试打出 2 处已修；全量 840 / 2（真 Chrome、负载高时的计时测试）/ 22 |
 | [第二百零五轮](round-205.md) | 上一个 agent 留下的子 agent 共享内存接成真的（share / shared 工具、停下放锁、/agents 标记、重叠文件进 wait_agent）；授权不回流给主 agent；写同一个文件说清是哪个 worker 改的 | `subagent-isolation.test.js` 11 条，扰动 14 处；全量 852 / 1 / 22 |
+| [第二百零六轮](round-206.md) | 供应商说上下文超长：认出来（OpenAI / Anthropic / DeepSeek / 中转 / 网关转述，限流不算），当场压缩、再不行拿掉最大的几条，最多试 3 次 | `context-overflow.test.js` 7 条，扰动 8 处；全量 858 / 1–2 / 22 |

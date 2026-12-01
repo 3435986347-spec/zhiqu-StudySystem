@@ -1703,7 +1703,7 @@ export const COMPACT_STREAK_STOP = 3;
 /** 一项清单刚做完时，占用过了这么多就顺势压缩 */
 export const BOUNDARY_THRESHOLD = 0.6;
 
-export async function compactNow(ctx, signal, { manual = false, soft = false, task = false } = {}) {
+export async function compactNow(ctx, signal, { manual = false, soft = false, task = false, overflow = false } = {}) {
   const ui = ctx.ui;
   const window = ctx.model ? ctx.model.effectiveContextWindow || 64_000 : 64_000;
   if (manual) ui.step('压缩对话');
@@ -1712,7 +1712,9 @@ export async function compactNow(ctx, signal, { manual = false, soft = false, ta
     // 真要调模型压摘要时才说：自动触发、又只有最近一轮可留的时候，这里一句话都不该打
     if (!manual && !announced) {
       announced = true;
-      ui.step(task
+      ui.step(overflow
+        ? '供应商说超过了上下文，把较早的部分压成摘要（只留最近一轮原文）'
+        : task
         ? '换了一件新的事（模型判断的），先把前面的活压成一段摘要再开工'
         : soft
         ? `上下文占用过了 ${softLimit(window)} token、旧的工具输出清不出多少，把较早的部分压成摘要（背得越多每次请求越贵、越慢）`
@@ -1729,7 +1731,7 @@ export async function compactNow(ctx, signal, { manual = false, soft = false, ta
       messages: [{ role: 'system', content: SUMMARY_INSTRUCTIONS }, { role: 'user', content: transcriptText }],
     });
     return r.text.trim();
-  }, { whole: summaryOnPrefix(ctx) ? () => summarizeOnPrefix(ctx, window, signal) : null, keepTokens: task ? 0 : soft ? softKeep(window) : null });
+  }, { whole: summaryOnPrefix(ctx) ? () => summarizeOnPrefix(ctx, window, signal) : null, keepTokens: task || overflow ? 0 : soft ? softKeep(window) : null });
   if (result.failed) {
     ui.warn(`这次摘要没写成（${result.failed}），没有压缩${result.elided ? `，只省略了 ${result.elided} 段旧的工具输出` : ''}`);
     if (result.elided) {
@@ -1751,6 +1753,34 @@ export async function compactNow(ctx, signal, { manual = false, soft = false, ta
   ui.result(`压掉 ${result.summarized} 条${result.elided ? `、省略 ${result.elided} 段旧的工具输出` : ''}，约 ${result.before} → ${result.after} token`);
   if (result.summarized) restoreAfterCompaction(ctx, window);
   return result;
+}
+
+/**
+ * 调模型；供应商说上下文超长就先压缩再问（第二百零六轮，H4）。原来只按估算提前压，估偏了就整轮失败。
+ * 第一次：压缩（摘要）；压不动或者还超：把最大的几条拿掉；一共最多试 OVERFLOW_TRIES 次，再不行照实报错。
+ */
+export const OVERFLOW_TRIES = 3;
+async function callModelFitting(ctx, tools, signal, window) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await callModel(ctx, tools, signal);
+    } catch (e) {
+      if (!(e instanceof ApiError) || !e.contextOverflow || attempt >= OVERFLOW_TRIES || (signal && signal.aborted)) throw e;
+      guard(ctx, 'context_overflow', { attempt });
+      ctx.actual = null;   // 估算偏了：之后按纯估算，不信上一次的实际值
+      ctx.ui.warn(`这一次发给模型的内容超过了模型的上下文（估的是约 ${usedTokens(ctx)} token，窗口 ${window}）：${attempt === 1 ? '先压缩一次再问' : '把最大的几条拿掉再问'}`);
+      const before = ctx.messages.slice();
+      let squeezed = { summarized: 0 };
+      // 估算以为放得下、供应商说放不下：按估算留的「最近原文」也不可信，只留最近一轮（keepTokens 0，和换任务时一样）
+      if (attempt === 1) squeezed = await compactNow(ctx, signal, { overflow: true });
+      if (!squeezed.summarized) {
+        let shed = 0;
+        while (shed < 8 && shedLargest(ctx.messages) > 0) shed++;
+        if (shed) recordRewrite(ctx, before);
+        if (!shed && !squeezed.elided) throw e;   // 什么都拿不掉了：照实报错
+      }
+    }
+  }
 }
 
 // ── 一轮 ────────────────────────────────────────────────────────────────
@@ -1980,7 +2010,7 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
     const offered = new Map(tools.map((t) => [t.schema.function.name, t.kind]));
     // 省略旧思考是改写历史，从那条起缓存全部失效（评测上约 1.6 个点，按价算约一成花费）；省下的那点 token 按命中价不值 —— 吃紧了才做
     if (over(ctx, window, SLIM_THRESHOLD)) slimThinking(ctx.messages);
-    const res = await callModel(ctx, tools, signal);
+    const res = await callModelFitting(ctx, tools, signal, window);
     const message = res.message || { role: 'assistant', content: res.text };
     const calls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
     // 思考那一步在工具调用之后才收尾（第一百二十八轮）：原来紧跟着模型调用就记，那时还不知道这一轮要调工具，

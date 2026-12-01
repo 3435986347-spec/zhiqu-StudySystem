@@ -44,6 +44,17 @@ export const RETRYABLE_STATUS = new Set([408, 429, 502, 503, 504]);
  */
 export const MODEL_RETRYABLE_STATUS = new Set([...RETRYABLE_STATUS, 500, 529]);
 /** 回包正文 / 流里的错误写着过载、限流：不管状态码是几，都是临时的（中转常把它包成 400 / 403 / 200） */
+/**
+ * 上下文超长（第二百零六轮，H4）：发的太多了，原样重试一定还是超长 —— 要先压缩。
+ * OpenAI 的 context_length_exceeded / maximum context length、Anthropic 的 prompt is too long、
+ * DeepSeek / vLLM / 中转常见的说法，网关转述的（「发给模型的内容太长了」，ProviderFailure 413）。每分钟 token 的限流（429）不算。
+ */
+const OVERFLOW_TEXT = /context_length_exceeded|maximum context length|context window|prompt is too long|input (?:is )?too long|input length exceeds|too many (?:input )?tokens(?! per)|reduce the length of the messages|发给模型的内容太长/i;
+export function isContextOverflow(status, text) {
+  if (status === 429) return false;
+  if (status === 413) return true;
+  return OVERFLOW_TEXT.test(String(text || ''));
+}
 export const TRANSIENT_ERROR = /overloaded|rate_limit|ratelimit|server_error|temporarily unavailable|try again later/i;
 
 function open(urlString, { method = 'GET', headers = {}, body, signal }) {

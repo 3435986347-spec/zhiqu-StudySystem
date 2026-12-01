@@ -178,6 +178,7 @@
   1. `http.js` / `direct.js` 识别 OpenAI 的 `context_length_exceeded`、Anthropic 的 `prompt is too long`、DeepSeek / vLLM 常见的报错文字，抛出 `ApiError{kind:'context_overflow'}`。
   2. `callModel` 收到它时，在当前轮强制压缩（`compactNow`，`keep` 减半）后重试一次；还是超长就 `shedLargest`，再失败才报错。
   3. 记一个 `guard/context_overflow` 事件。
+- **进度**：第二百零六轮做完（压缩只留最近一轮；最多试 3 次；网关那条路按转述的文字认，不动 Java）。L3 实测留到 A/A。
 - **收益**：长活不会因为估算偏差直接死掉。这是 Claude Code 的「超长自动压缩」、OpenHands 的 condenser 都有的兜底。
 - **风险**：中。重试会多付一次请求；压缩丢信息的风险和现在一样。
 - **验证**：
