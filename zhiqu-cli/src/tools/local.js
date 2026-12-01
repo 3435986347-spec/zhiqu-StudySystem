@@ -342,9 +342,10 @@ const lineCount = (s) => (s === '' ? 0 : s.split('\n').length - (s.endsWith('\n'
 
 export class LocalTools {
   /** sandbox：detectSandbox() 的结果；没给（null）就没有 shell，退回白名单的 run_command。sandboxNetwork 只由用户级配置和命令行参数定 */
-  constructor({ root, extensions, maxFileBytes, commands, execTimeoutMs = 120_000, sandbox = null, sandboxNetwork = 'off', home } = {}) {
+  constructor({ root, extensions, maxFileBytes, commands, execTimeoutMs = 120_000, sandbox = null, sandboxNetwork = 'off', sandboxSockets = [], home } = {}) {
     this.sandbox = sandbox;
     this.sandboxNetwork = sandboxNetwork;
+    this.sandboxSockets = sandboxSockets;
     // 预览截图用的浏览器（第一百三十四轮）：宿主进程里找。沙箱里跑不了 Chrome，所以 hosted（服务器 / 桌面后端那份）不给。
     this.chrome = findChrome();
     // 沙箱要挡的家目录（第一百二十九轮）：不给就是这个进程的 HOME（命令行）。桌面外壳起的宿主自己的 HOME 是一个空目录，
@@ -1238,7 +1239,7 @@ export class LocalTools {
       if (why) return { content: `$ ${prep.command}\n${why}`, summary: '没有运行', exitCode: 126, output: why, blocked: false, refused: true };
     }
     const launch = unsandboxed ? plainLaunch({ command: prep.command, ...plainOptions })
-      : sandboxedLaunch(this.sandbox, { command: prep.command, root: this.root, cwd: prep.cwd, policy, network: this.sandboxNetwork, home: this.home });
+      : sandboxedLaunch(this.sandbox, { command: prep.command, root: this.root, cwd: prep.cwd, policy, network: this.sandboxNetwork, home: this.home, sockets: this.sandboxSockets });
     const timeoutMs = prep.timeoutSeconds ? prep.timeoutSeconds * 1000 : this.execTimeoutMs;
     const r = await runProcess({ binary: launch.binary, args: launch.args, cwd: prep.cwd, env: launch.env, timeoutMs, signal, onOutput, cleanupDir: launch.cleanupDir });
     return shellOutcome(prep, r, { boundary: describeBoundary({ policy, network: this.sandboxNetwork }), sandboxed: !unsandboxed });
@@ -1251,7 +1252,7 @@ export class LocalTools {
       if (why) return { error: why };
     }
     const launch = unsandboxed ? plainLaunch({ command: prep.command, ...plainOptions })
-      : sandboxedLaunch(this.sandbox, { command: prep.command, root: this.root, cwd: prep.cwd, policy, network: this.sandboxNetwork, home: this.home });
+      : sandboxedLaunch(this.sandbox, { command: prep.command, root: this.root, cwd: prep.cwd, policy, network: this.sandboxNetwork, home: this.home, sockets: this.sandboxSockets });
     const started = this.jobs.start({ ...launch, cwd: prep.cwd, command: prep.command });
     if (started.error) return { error: started.error };
     const snap = await this.jobs.read(started.id, { waitMs: START_WAIT_MS, signal });

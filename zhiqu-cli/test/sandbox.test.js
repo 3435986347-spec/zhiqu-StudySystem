@@ -72,17 +72,29 @@ test('shell 该能做的：管道、重定向、&&、写工作区、写临时目
   assert.equal(fs.readFileSync(path.join(root, 'out.txt'), 'utf8'), '写了\n');
 });
 
+
+/**
+ * 沙箱里写下的 pid 在 Linux 上不能拿到外面 kill(pid, 0)：bwrap 开了 PID 命名空间，那是命名空间里的号（3、4 这种），
+ * 外面同号的是宿主上别的进程（EPERM）—— 第二百一十三轮在真 Ubuntu 上撞到，这几条在 Linux 上一直是红的，macOS 上看不出来。
+ * 改成：命令里的 sleep 带一个独一无二的时长当记号，外面用 ps 找有没有这个进程。
+ */
+function aliveByMark(mark) {
+  const out = spawnSync('ps', ['-eo', 'args='], { encoding: 'utf8' }).stdout || '';
+  return out.split('\n').some((l) => l.includes(`sleep ${mark}`));
+}
+let markSeq = 0;
+const nextMark = () => `${31 + (process.pid % 997) / 1000 + (markSeq += 1) / 1_000_000}`.slice(0, 12);
 test('后台进程随命令结束；输出一个字不丢；退出码不变（命令行原来要等后台进程结束才回话）', { skip }, async () => {
-  const { root, run } = rig();
+  const { run } = rig();
+  const mark = nextMark();
   const t0 = Date.now();
-  const r = await run('sleep 30 & echo $! > pid; echo started; exit 7');
+  const r = await run(`sleep ${mark} & echo started; exit 7`);
   assert.equal(r.exitCode, 7, r.output);
   assert.match(r.output, /started/);
   assert.doesNotMatch(r.output, /Terminated/, 'bash 收后台进程时那一行不该进输出：模型会以为出了事');
   assert.ok(Date.now() - t0 < 5000, `等了后台进程：${Date.now() - t0}ms`);
-  const pid = Number(fs.readFileSync(path.join(root, 'pid'), 'utf8'));
   await new Promise((resolve) => setTimeout(resolve, 300));
-  assert.throws(() => process.kill(pid, 0), /ESRCH/, '后台进程还活着');
+  assert.equal(aliveByMark(mark), false, '后台进程还活着');
 });
 
 // 第二百零七轮：上面那条在全量测试里偶发 30 秒超时（第二百零四、二百零六轮各一次）。原因：退出时的 trap 只认外层 bash 的作业表（jobs -p），
@@ -90,17 +102,18 @@ test('后台进程随命令结束；输出一个字不丢；退出码不变（�
 // runProcess 等它关管道，命令早结束了还要等到超时。确定能复现的是子 shell 起的后台进程（不进作业表）：( cmd & )、sh -c "cmd &"。
 // 现在主进程退出后给一小段排空，然后按进程组把剩下的杀掉。
 test('子 shell 起的后台进程（不在作业表里）：命令一结束也回话、退出码不变、进程没了；输出不丢', { skip }, async () => {
-  for (const cmd of ['( sleep 30 & echo $! > pid ); echo started; exit 7', 'sh -c "sleep 30 & echo \\$! > pid"; echo started; exit 7', 'nohup sleep 30 > /dev/null 2>&1 & echo $! > pid; echo started; exit 7']) {
-    const { root, run } = rig();
+  for (const shape of ['( sleep MARK & ); echo started; exit 7', 'sh -c "sleep MARK &"; echo started; exit 7', 'nohup sleep MARK > /dev/null 2>&1 & echo started; exit 7']) {
+    const mark = nextMark();
+    const cmd = shape.replace('MARK', mark);
+    const { run } = rig();
     const t0 = Date.now();
     const r = await run(cmd);
     assert.equal(r.exitCode, 7, `${cmd}\n${r.output}`);
     assert.equal(r.timedOut, false, cmd);
     assert.match(r.output, /started/);
     assert.ok(Date.now() - t0 < 5000, `${cmd}：等了后台进程 ${Date.now() - t0}ms`);
-    const pid = Number(fs.readFileSync(path.join(root, 'pid'), 'utf8'));
     await new Promise((resolve) => setTimeout(resolve, 300));
-    assert.throws(() => process.kill(pid, 0), /ESRCH/, `${cmd}：后台进程还活着`);
+    assert.equal(aliveByMark(mark), false, `${cmd}：后台进程还活着`);
   }
 });
 
@@ -109,7 +122,10 @@ test('主进程退出前的最后一点输出不丢：退出之后后台进程�
   // 子 shell 里起的不在作业表里，trap 收不到它：主进程退出后 0.1 秒它还写了一行，排空时间（DRAIN_MS）里照收
   const r = await run('( ( sleep 0.1; echo late-from-child ) & ); echo main-done; exit 0');
   assert.match(r.output, /main-done/);
-  assert.match(r.output, /late-from-child/, '排空时间内后台进程写的那一行要在');
+  // Linux（bwrap）开了 PID 命名空间：外层 bash 一退，命名空间里剩下的进程被内核一起杀掉，后台进程活不到写那一行
+  // （第二百一十三轮在真 Ubuntu 上看到的）—— 那边收得更彻底，排空只在 macOS（没有 PID 命名空间）上管用
+  if (box.kind === 'bwrap') assert.doesNotMatch(r.output, /late-from-child/, 'Linux 上命名空间里的后台进程随外层一起没了');
+  else assert.match(r.output, /late-from-child/, '排空时间内后台进程写的那一行要在');
 });
 
 test('写不出工作区：别处、/tmp、顺着软链都不行', { skip }, async () => {

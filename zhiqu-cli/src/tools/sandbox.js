@@ -98,7 +98,7 @@ export function toolchainRoots({ home, env = process.env }) {
   return [...out];
 }
 
-function seatbeltProfile({ policy, network, toolchains, gitRoots, repoChain, secrets }) {
+function seatbeltProfile({ policy, network, toolchains, gitRoots, repoChain, secrets, sockets = [] }) {
   const params = {};
   const param = (prefix, list) => list.map((value, i) => { params[`${prefix}${i}`] = value; return `(param "${prefix}${i}")`; });
   const subpaths = (prefix, list) => param(prefix, list).map((p) => `(subpath ${p})`).join(' ');
@@ -138,25 +138,37 @@ function seatbeltProfile({ policy, network, toolchains, gitRoots, repoChain, sec
     rules.push('(allow file-write* (subpath (param "ROOT")))');
     rules.push(`(deny file-write* ${PROTECTED.map((d) => `(subpath (string-append (param "ROOT") "/${d}"))`).join(' ')})`);
   }
+  // Unix socket（第二百一十三轮，M11）：只放工作区和私有目录里的（测试框架、语言服务器自己起的），联网开着关着都一样。
+  // 原来联网开着时 (allow network*) 连 /var/run 下的系统服务也放了（mDNSResponder、cupsd、usbmuxd 都连得上）；关着时连工作区里自己的也不放。
+  // 用户在 ~/.zhiqu/config.json 的 sandboxSockets 里点名的另外放（docker 那种工作流）
+  rules.push('(allow network-bind network-inbound network-outbound (local unix-socket (subpath (param "ROOT"))) (local unix-socket (subpath (param "PRIVATE"))))');
+  if (sockets.length) rules.push(`(allow network-outbound ${param('SOCK', sockets).map((p) => `(remote unix-socket (path-literal ${p}))`).join(' ')})`);
   // 网
   if (network === 'local') {
     rules.push('(allow network-bind (local ip "localhost:*"))');
     rules.push('(allow network-inbound (local ip "localhost:*"))');
     rules.push('(allow network-outbound (remote ip "localhost:*"))');
   } else if (network === 'on') {
-    rules.push('(allow network*)');
+    // 只放 IP：(allow network*) 连 unix socket 也放了
+    rules.push('(allow network-bind network-inbound (local ip))');
+    rules.push('(allow network-outbound (remote ip))');
     rules.push('(allow mach-lookup (global-name "com.apple.dnssd.service") (global-name "com.apple.SystemConfiguration.configd") (global-name "com.apple.SystemConfiguration.DNSConfiguration") (global-name "com.apple.trustd.agent") (global-name "com.apple.trustd"))');
   }
   return { text: rules.join('\n'), params };
 }
 
-function bwrapArgs({ root, cwd, policy, network, toolchains, gitRoots, repoChain, secrets, privateDir }) {
+function bwrapArgs({ root, cwd, policy, network, toolchains, gitRoots, repoChain, secrets, privateDir, sockets = [] }) {
   const args = ['--die-with-parent', '--new-session', '--unshare-all'];
   if (network !== 'off') args.push('--share-net');   // bwrap 分不出本机和外网：local 也只能全放（说明里写着）
   args.push('--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc');
-  for (const dir of ['/home', '/root', '/tmp', '/var/tmp', '/run/user', '/mnt', '/media']) {
+  // /run 换成空的（第二百一十三轮，M11）：只读挂载挡不住 connect() —— 真 Ubuntu 上 mysql、dbus、snapd 的 socket 原来都连得上，
+  // 有 Docker 的机器上 docker.sock 也是（连上就等于宿主机 root）。/var/run 是 /run 的软链，一起盖住。
+  // 联网要的 DNS：/etc/resolv.conf 在 systemd-resolved 的机器上指向 /run/systemd/resolve，那一份挂回来（只读，里面没有 socket 能用：解析走的是 127.0.0.53 的 UDP）
+  for (const dir of ['/home', '/root', '/tmp', '/var/tmp', '/run', '/mnt', '/media']) {
     if (fs.existsSync(dir)) args.push('--tmpfs', dir);
   }
+  if (network !== 'off') args.push('--ro-bind-try', '/run/systemd/resolve', '/run/systemd/resolve');
+  for (const s of sockets) args.push('--bind', s, s);
   for (const dir of [...toolchains, ...gitRoots]) args.push('--ro-bind-try', dir, dir);
   // 上面几层的目录 bwrap 自己会建空的（chdir、getcwd 没问题），缺的只是那两个文件
   for (const dir of repoChain) for (const f of GIT_RULE_FILES) args.push('--ro-bind-try', path.join(dir, f), path.join(dir, f));
@@ -185,7 +197,11 @@ export const shellQuote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
  * 这条命令怎么起：{ binary, args, env }。env 是在 childEnv 上再加的。
  * home、env 能传进来：判据用假的家目录，不碰用户真的 ~/.ssh。
  */
-export function sandboxedLaunch(box, { command, root, cwd, policy = WORKSPACE_WRITE, network: wantedNetwork = 'off', home = os.homedir(), env = process.env, privateDir = childHome(), hosted = false }) {
+export function sandboxedLaunch(box, { command, root, cwd, policy = WORKSPACE_WRITE, network: wantedNetwork = 'off', home = os.homedir(), env = process.env, privateDir = childHome(), hosted = false, sockets: wantedSockets = [] }) {
+  // 用户点名放行的 Unix socket（第二百一十三轮）：只认绝对路径、真的是 socket 的
+  // Seatbelt 按真实路径比（/var/run 是 /private/var/run 的软链）：解开软链再放；软链本身和真实路径都放，连哪个都行
+  const sockets = [...new Set((Array.isArray(wantedSockets) ? wantedSockets : []).filter((p) => typeof p === 'string' && path.isAbsolute(p))
+    .filter((p) => { try { return fs.statSync(p).isSocket(); } catch { return false; } }).flatMap((p) => [p, fs.realpathSync(p)]))];
   // 认不出的一律断网：两边都是「不是 off 就开网」，写错一个字不能把网打开
   const network = NETWORK_MODES.includes(wantedNetwork) ? wantedNetwork : 'off';
   if (hosted) {
@@ -203,11 +219,11 @@ export function sandboxedLaunch(box, { command, root, cwd, policy = WORKSPACE_WR
   const extra = shellEnv({ home: realHome, env, privateDir: priv });
   const shell = shellBinary();
   if (box.kind === 'seatbelt') {
-    const { text, params } = seatbeltProfile({ policy, network, toolchains, gitRoots, repoChain, secrets });
+    const { text, params } = seatbeltProfile({ policy, network, toolchains, gitRoots, repoChain, secrets, sockets });
     const defines = Object.entries({ ...params, ROOT: realRoot, PRIVATE: priv, HOME: realHome }).flatMap(([k, v]) => ['-D', `${k}=${v}`]);
     return { binary: box.binary, args: [...defines, '-p', text, shell, '-c', reapJobs(command)], env: extra };
   }
-  const { args, placeholders } = bwrapArgs({ root: realRoot, cwd: real(cwd), policy, network, toolchains, gitRoots, repoChain, secrets, privateDir: priv });
+  const { args, placeholders } = bwrapArgs({ root: realRoot, cwd: real(cwd), policy, network, toolchains, gitRoots, repoChain, secrets, privateDir: priv, sockets });
   const full = [...args, '--', shell, '-c', reapJobs(command)];
   // 工作区绑成了单独的挂载点，git 往上找仓库碰到挂载边界就停（「not a git repository … up to mount point」）：工作区是仓库子目录时什么 git 都跑不了
   extra.GIT_DISCOVERY_ACROSS_FILESYSTEM = '1';

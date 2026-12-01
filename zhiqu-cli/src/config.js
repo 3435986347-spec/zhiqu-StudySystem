@@ -210,6 +210,8 @@ export function resolveSettings(root, flags = {}) {
     // 只认命令行参数和用户级配置，不认项目里的 .zhiqu/settings.json：克隆下来的仓库不能给自己改网络档位。
     // 没说就是 on（2026-11-10 用户定的）；用户自己写了 off 才算关。
     sandboxNetwork: normalizeSandboxNetwork(flags.sandboxNetwork ?? user.sandboxNetwork) || 'on',
+    // 沙箱里能连的系统 Unix socket（第二百一十三轮）：默认一个都不能连（docker.sock 连上就等于 root）；只认用户级点名的，项目配置改不了
+    sandboxSockets: Array.isArray(user.sandboxSockets) ? user.sandboxSockets.filter((p) => typeof p === 'string') : [],
     // 子 agent 的开关和上限（第一百二十三轮）：同样只认用户级配置 —— 克隆下来的仓库不能替用户调高花费
     agents: agentLimits(user.agents),
     // 一轮最多调几轮工具：0 = 不限（用户 2026-11-12）。原来默认 80，一个要改十来个文件的活做到一半就停，

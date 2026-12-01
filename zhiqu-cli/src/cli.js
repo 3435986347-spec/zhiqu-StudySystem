@@ -542,7 +542,7 @@ async function runAgent(cwd, flags) {
     // 直连供应商：agent 那一层有它就走它，没有就走 api（见 agent.callModelOnce）
     modelClient: settings.direct ? new DirectModel(settings.direct) : null,
     local: new LocalTools({ root, extensions: settings.extensions, commands: settings.allowedCommands, execTimeoutMs: settings.execTimeoutMs,
-      sandbox: detectSandbox(), sandboxNetwork: settings.sandboxNetwork }),
+      sandbox: detectSandbox(), sandboxNetwork: settings.sandboxNetwork, sandboxSockets: settings.sandboxSockets }),
     exec: Boolean(flags.exec), execReadOnly: Boolean(flags.execReadOnly), archiveDisabled: Boolean(flags.ephemeral) || Boolean(settings.direct),
     decide: !flags.exec && ui.interactive ? (questions, opts) => ui.decide(questions, opts) : null,
     store: flags.ephemeral ? null : new SessionStore(root), allow: { write: false, run: false, delete: false, tasks: false, mcp: new Set() },

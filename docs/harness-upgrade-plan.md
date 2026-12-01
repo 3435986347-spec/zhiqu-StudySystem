@@ -371,6 +371,7 @@
 - **要改**：
   1. bwrap 用 tmpfs 盖住 `/run`、`/var/run` 下的 socket；Seatbelt 加 `(deny network-outbound (remote unix-socket))`，只放行白名单。
   2. 写到上面那几类「以后会执行」的路径时，ask 档要单独确认；auto 档在结果里标红提示。
+- **进度**：第二百一十三轮做完第 1 件（在真 Ubuntu 服务器上量过、验过；开关是用户级 `sandboxSockets`）。第 2 件（写「以后会执行」的文件时单独确认）还没做。
 - **收益**：安全。不影响通过率。
 - **风险**：中，可能挡住合法的 docker 工作流。需要提供开关。
 - **验证**：Linux 上真沙箱：`curl --unix-socket /var/run/docker.sock` 必须失败。这一条要找一台 Linux 机器验证，**目前没有实测**。

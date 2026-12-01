@@ -53,7 +53,7 @@ npm install -g zhiqu --registry=https://registry.npmmirror.com
 
 三档的安全规则一样，`auto` 免的是「问」，不是「规则」：
 
-- **系统沙箱**（macOS 的 Seatbelt、Linux 的 bubblewrap）：命令只能写工作区（`.git`、`.zhiqu` 除外），读不到家目录里的东西；联网默认开（`--sandbox-network off` 全断、`local` 只连本机）。
+- **系统沙箱**（macOS 的 Seatbelt、Linux 的 bubblewrap）：命令只能写工作区（`.git`、`.zhiqu` 除外），读不到家目录里的东西；联网默认开（`--sandbox-network off` 全断、`local` 只连本机）。系统服务的 Unix socket（mysql、dbus、Docker 的 `docker.sock` 这些）连不上，联网开着也一样；要给的话在 `~/.zhiqu/config.json` 写 `"sandboxSockets": ["/var/run/docker.sock"]`（只认用户级）。
   没有沙箱的平台（Windows）退回白名单：只能跑认得的命令，不接受行内代码。
 - 路径不出工作区（`../`、绝对路径、中间某段是指向外面的软链都拒）；不读 `.env`、`*.pem`、`id_rsa` 这类文件。
 - 改一个已存在的文件之前必须先读过它；读过之后被你在编辑器里改了就要重读。
