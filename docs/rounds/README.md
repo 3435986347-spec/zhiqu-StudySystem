@@ -221,3 +221,4 @@
 | [第二百零八轮](round-208.md) | 项目配置要先信任：没信任过的项目不认 settings.json 的档位 / 服务器 / 命令白名单等，不启动 mcp.json，不用 skills / system.md；交互式启动问一次，`zhiqu trust`；项目 MCP 的 `${VAR}` 只展开 mcpEnv 放行的 | `trust.test.js` 11 条，扰动 13 处；暴力测试里令牌没到恶意 MCP 手里；全量 872 / 1 / 22 |
 | [第二百零九轮](round-209.md) | edit_file 有限容错：引号归一化、整块统一缩进偏移（new_string 跟着调），都要唯一命中，结果里写明；其余照旧拒 | `edit-lenient.test.js` 19 条，扰动 16 处；一致性用例表没改、照样全过；全量 891 / 1 / 22 |
 | [第二百一十轮](round-210.md) | goal 宣告达成要 harness 亲眼见过：验收里的检查命令真跑过、退出码 0（按命令名 + 关键参数比，认 cargo / go / make / gradlew / dotnet），截图类要 preview_page 真截过 | `observed-evidence.test.js` 13 条，扰动 17 处；6 条老判据的口供证据换成 harness 见过；全量 904 / 1 / 22 |
+| [第二百一十一轮](round-211.md) | 验证跟语言走：收尾检查认 pytest / go test（按包）/ cargo test --test，只跑这次改到的、不跑整仓、路径要安全；系统提示改成用项目已有的测试框架 | `evidence-langs.test.js` 8 条（含沙箱里真跑 pytest），扰动 10 处；全量 912 / 1 / 22 |
