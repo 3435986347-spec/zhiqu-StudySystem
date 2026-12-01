@@ -94,6 +94,9 @@ export function childEnv(binary, cwd, platform = process.platform) {
  * env：在最小环境（childEnv）上再加的几项，不是整个替换（git 用它关掉配置里能叫起的程序）。
  * separateStderr：stderr 单独放（只留开头），不混进 output —— 要解析 stdout 时用，一行警告混进来就解析错了。
  */
+/** 主进程退出后等它留下的后台进程把输出写完的时间（第二百零七轮） */
+export const DRAIN_MS = 300;
+
 export function runProcess({ binary, args, cwd, env, timeoutMs, outputLimit = DEFAULT_OUTPUT_LIMIT, signal, onOutput, separateStderr = false, cleanupDir }) {
   return new Promise((resolve) => {
     const cleanup = () => { if (cleanupDir) try { fs.rmSync(cleanupDir, { recursive: true, force: true }); } catch { /* 临时目录稍后会再清 */ } };
@@ -140,7 +143,15 @@ export function runProcess({ binary, args, cwd, env, timeoutMs, outputLimit = DE
     const onAbort = () => { aborted = true; kill(); };
     if (signal) signal.addEventListener('abort', onAbort, { once: true });
     child.on('error', (e) => { chunks.push(Buffer.from(`\n启动失败：${e.message}`)); });
+    // 主进程退出了、管道还开着（第二百零七轮）：它起的后台进程攥着输出管道，不收的话要等到超时才回话。
+    // 沙箱里的 trap 只认外层 bash 的作业表，子 shell 起的（( cmd & )、sh -c "cmd &"、nohup）不在表里；高负载下刚 fork 的偶尔也还没登记。
+    // 退出之后再排空 DRAIN_MS，然后按进程组杀掉剩下的 —— close 随后就到。后台命令（background: true）走 jobs.js，不经过这里
+    let drainTimer = null;
+    child.on('exit', () => {
+      drainTimer = setTimeout(() => { if (posix) { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* 进程组已经没了 */ } } }, DRAIN_MS);
+    });
     child.on('close', (code, sig) => {
+      if (drainTimer) clearTimeout(drainTimer);   // 退出码就是主进程的（close 带的是 exit 时的码，被清掉的只是它留下的后台进程）
       cleanup();
       clearTimeout(timer);
       if (signal) signal.removeEventListener('abort', onAbort);

@@ -85,6 +85,33 @@ test('后台进程随命令结束；输出一个字不丢；退出码不变（�
   assert.throws(() => process.kill(pid, 0), /ESRCH/, '后台进程还活着');
 });
 
+// 第二百零七轮：上面那条在全量测试里偶发 30 秒超时（第二百零四、二百零六轮各一次）。原因：退出时的 trap 只认外层 bash 的作业表（jobs -p），
+// 高负载下刚 fork 的 sleep 偶尔还没登记进去（裸 bash 2000 次里 9 次 jobs -p 是空的）—— 后台进程攥着输出管道，
+// runProcess 等它关管道，命令早结束了还要等到超时。确定能复现的是子 shell 起的后台进程（不进作业表）：( cmd & )、sh -c "cmd &"。
+// 现在主进程退出后给一小段排空，然后按进程组把剩下的杀掉。
+test('子 shell 起的后台进程（不在作业表里）：命令一结束也回话、退出码不变、进程没了；输出不丢', { skip }, async () => {
+  for (const cmd of ['( sleep 30 & echo $! > pid ); echo started; exit 7', 'sh -c "sleep 30 & echo \\$! > pid"; echo started; exit 7', 'nohup sleep 30 > /dev/null 2>&1 & echo $! > pid; echo started; exit 7']) {
+    const { root, run } = rig();
+    const t0 = Date.now();
+    const r = await run(cmd);
+    assert.equal(r.exitCode, 7, `${cmd}\n${r.output}`);
+    assert.equal(r.timedOut, false, cmd);
+    assert.match(r.output, /started/);
+    assert.ok(Date.now() - t0 < 5000, `${cmd}：等了后台进程 ${Date.now() - t0}ms`);
+    const pid = Number(fs.readFileSync(path.join(root, 'pid'), 'utf8'));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.throws(() => process.kill(pid, 0), /ESRCH/, `${cmd}：后台进程还活着`);
+  }
+});
+
+test('主进程退出前的最后一点输出不丢：退出之后后台进程还在写的，排空时间内写的照收', { skip }, async () => {
+  const { run } = rig();
+  // 子 shell 里起的不在作业表里，trap 收不到它：主进程退出后 0.1 秒它还写了一行，排空时间（DRAIN_MS）里照收
+  const r = await run('( ( sleep 0.1; echo late-from-child ) & ); echo main-done; exit 0');
+  assert.match(r.output, /main-done/);
+  assert.match(r.output, /late-from-child/, '排空时间内后台进程写的那一行要在');
+});
+
 test('写不出工作区：别处、/tmp、顺着软链都不行', { skip }, async () => {
   const { root, home, run } = rig();
   const outside = path.join(home, 'escaped');
