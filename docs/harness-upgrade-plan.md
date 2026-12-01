@@ -338,6 +338,7 @@
 
 - **现状**：read_file 的正文不带行号（`local.js:571`）。search 没有上下文行，也没有只列文件名的模式（`local.js:231`）。Claude Code 读文件带行号，rg 有 `-C`。
 - **要改**：read_file 加 `line_numbers`（默认关，避免模型把行号当成正文写回去）；search 加 `context`（0–5）和 `files_only`。
+- **进度**：第二百零四轮做完（另外修了普通文件不认负 offset；files_only 按文件数截断、带上下文整体封顶）。L1 实测留到 A/A。
 - **收益**：对着报错里的行号定位更快，搜索少跟一次 read_file。
 - **风险**：低到中。工具表一改，前缀缓存会断一次。默认值不改，就不会多花 token。
 - **验证**：L1：轮数和 token 的中位数。

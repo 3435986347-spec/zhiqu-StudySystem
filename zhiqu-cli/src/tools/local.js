@@ -38,6 +38,7 @@ const SEARCH_TIME_BUDGET_MS = 5000;
 const GLOB_MAX = 200;
 const SEARCH_MAX_HITS = 80;
 const SEARCH_MAX_LINE_CHARS = 400;
+const SEARCH_CONTEXT_MAX_LINES = 240;   // 带上下文时整体最多这么多行（第二百零四轮）
 /** 搜索时单个文件最多流式扫这么大；再大的跳过并说出来（同步扫，太大会让命令行卡住） */
 const SEARCH_STREAM_MAX_BYTES = 512 * 1024 * 1024;
 const CHUNK_BYTES = 1 << 20;
@@ -227,14 +228,17 @@ export function localSchemas() {
     fn('read_file', '读取一个文件的内容。长文件一次最多给 2000 行，用 offset 接着读；很大的文件（日志）用负的 offset 看最后几行。改文件之前必须先读过。',
       { path: { type: 'string', description: '相对工作区根的路径' },
         offset: { type: 'integer', description: '从第几行开始（1 起），默认 1；负数 = 最后几行（-100 就是最后 100 行）' },
-        limit: { type: 'integer', description: '最多读几行，默认 2000' } }, ['path']),
+        limit: { type: 'integer', description: '最多读几行，默认 2000' },
+        line_numbers: { type: 'boolean', description: '每行前面带「行号<Tab>」，对着报错里的行号找时用，默认否。改文件时 old_string 里不要带行号' } }, ['path']),
     fn('search', '在工作区的文件里搜索，返回「路径:行号: 内容」。默认按字面文本；regex=true 时按正则。默认跳过 .gitignore 忽略的文件和 node_modules 这类目录。',
       { query: { type: 'string', description: '要找的文字；regex=true 时是 JavaScript 正则' },
         regex: { type: 'boolean', description: '按正则找，默认否（原样匹配）。一行一行匹配，不跨行' },
         glob: { type: 'string', description: '只看这些文件。*.py 不带斜杠，哪一层的都算；src/**/*.js 带斜杠，从工作区根开始算；*.{js,ts} 多选一' },
         path: { type: 'string', description: '只在这个目录里找（或者只找这一个文件），默认整个工作区' },
         ignore_case: { type: 'boolean', description: '忽略大小写，默认否' },
-        include_ignored: { type: 'boolean', description: '连 .gitignore 忽略的也搜，默认否' } }, ['query']),
+        include_ignored: { type: 'boolean', description: '连 .gitignore 忽略的也搜，默认否' },
+        context: { type: 'integer', description: '命中行前后各带几行（0–5），默认 0。上下文行写成「路径-行号- 」，段之间用 --' },
+        files_only: { type: 'boolean', description: '只列有命中的文件和处数，不列每一行，默认否' } }, ['query']),
     fn('glob', '按文件名找文件，只返回路径（一行一个）。*.java 哪一层都算；src/**/*Test.java 从工作区根算。默认跳过 .gitignore 和 node_modules。找目录结构用 list_files，找文件里的字用 search。',
       { pattern: { type: 'string', description: '文件名通配。*.py、src/**/*.js、*.{js,ts}' },
         path: { type: 'string', description: '只在这个目录里找，默认整个工作区' },
@@ -536,9 +540,11 @@ export class LocalTools {
     const all = text.split('\n');
     if (text.endsWith('\n')) all.pop();
     const total = all.length;
-    const offset = Math.max(1, Number(args.offset) || 1);
     const limit = Math.max(1, Math.min(READ_MAX_LINES, Number(args.limit) || READ_MAX_LINES));
-    let slice = all.slice(offset - 1, offset - 1 + limit);
+    // 负数 = 最后几行（工具说明一直这么写，原来只有太大的文件那一支认，普通文件当成 1 整份读出来，第二百零四轮）
+    const raw = Math.trunc(Number(args.offset) || 0);
+    const offset = raw < 0 ? Math.max(1, total + raw + 1) : Math.max(1, raw || 1);
+    let slice = all.slice(offset - 1, offset - 1 + (raw < 0 ? Math.min(limit, -raw) : limit));
     const cap = Math.max(200, Math.min(READ_MAX_CHARS, Number(maxChars) || READ_MAX_CHARS));
     let chars = 0;
     let cut = slice.length;
@@ -569,7 +575,9 @@ export class LocalTools {
       : full
         ? `【${rel}，共 ${total} 行${blankNote}】`
         : `【${rel} 第 ${offset}–${end} 行（共 ${total} 行）${blankNote}${end < total ? `；没读完，用 offset=${end + 1} 接着读` : ''}】`;
-    return { content: `${encodingNote}${header}\n${slice.join('\n')}`, summary: `${full ? `${total} 行` : `第 ${offset}–${end} 行 / 共 ${total} 行`}${utf8 ? '' : `（${ENCODING_NAME[kind]}）`}` };
+    // 行号（第二百零四轮，默认关）：cat -n 的样子，「行号<Tab>正文」。只是给模型看的，known / 读全照旧
+    const body = args.line_numbers ? slice.map((l, i) => `${offset + i}\t${l}`) : slice;
+    return { content: `${encodingNote}${header}\n${body.join('\n')}`, summary: `${full ? `${total} 行` : `第 ${offset}–${end} 行 / 共 ${total} 行`}${utf8 ? '' : `（${ENCODING_NAME[kind]}）`}` };
   }
 
   /** 太大的文件：流式读一段（offset < 0 读最后几行）。不算读全 —— 不能整份重写。 */
@@ -591,9 +599,12 @@ export class LocalTools {
     }
     const n = head.lines.length;
     const where = head.first == null ? `最后 ${n} 行` : `第 ${head.first}–${head.first + n - 1} 行`;
+    // 最后几行（流式读）不知道总行数，给不出真实行号：照实说，不编
+    const numbered = args.line_numbers && head.first != null ? head.lines.map((l, i) => `${head.first + i}\t${l}`) : head.lines;
+    const noNumbers = args.line_numbers && head.first == null ? '；文件太大不知道总行数，最后几行给不出行号' : '';
     const next = head.first == null ? '' : head.eof ? '；已经到文件末尾' : `；用 offset=${head.first + n} 接着读`;
     return {
-      content: `【${rel} ${where}（文件 ${formatBytes(r.size)}，太大，不能整份读${next}；offset=-100 看最后 100 行，search 找关键字）】\n${head.lines.join('\n')}`,
+      content: `【${rel} ${where}（文件 ${formatBytes(r.size)}，太大，不能整份读${next}；offset=-100 看最后 100 行，search 找关键字${noNumbers}）】\n${numbered.join('\n')}`,
       summary: `${where} / ${formatBytes(r.size)}`,
     };
   }
@@ -619,6 +630,9 @@ export class LocalTools {
     const glob = args.glob ? compileGlob(args.glob) : null;
     if (args.glob && !glob) return { error: `glob 写错了：${args.glob}（比如 *.py、src/**/*.js、*.{js,ts}）` };
     const regexContext = regex ? vm.createContext({}) : null;
+    // 上下文行和只列文件名（第二百零四轮，M9；默认都关）：命中先按 { file, lineNo, line } 记，最后再排版
+    const around = Math.max(0, Math.min(5, Math.trunc(Number(args.context) || 0)));
+    const filesOnly = Boolean(args.files_only);
     const hits = [];
     let files = 0;
     let truncated = null;
@@ -628,10 +642,16 @@ export class LocalTools {
     const started = monotonic();
     const buf = Buffer.alloc(CHUNK_BYTES);      // 一次搜索共用一块（原来每个文件新分配 1MB，五万个文件就是五十 GB 的分配）
     const record = (file, lineNo, line) => {
+      // files_only：上限按文件数算，同一个文件的命中只计数（第二百零四轮暴力测试：一个文件 200 处就占满了上限，后面的文件看不到）
+      if (filesOnly) {
+        const last = hits[hits.length - 1];
+        if (last && last.file === file) { last.count += 1; return true; }
+        if (hits.length >= SEARCH_MAX_HITS) { truncated = `有命中的文件太多，只列出了前 ${SEARCH_MAX_HITS} 个`; return false; }
+        hits.push({ file, lineNo, line, count: 1 });
+        return true;
+      }
       if (hits.length >= SEARCH_MAX_HITS) { truncated = `命中太多，只列出了前 ${SEARCH_MAX_HITS} 条`; return false; }
-      const shown = line.length > SEARCH_MAX_LINE_CHARS ? `${line.slice(0, SEARCH_MAX_LINE_CHARS)}…` : line;
-      // 保留缩进：模型常把搜到的那行直接拿去当 old_string，去掉缩进就对不上了
-      hits.push(`${this.guard.display(file)}:${lineNo}: ${shown.trimEnd()}`);
+      hits.push({ file, lineNo, line });
       return true;
     };
     /** 一段连续的行，firstNo 是第一行的行号。返回 false 就不用接着搜了 */
@@ -718,7 +738,7 @@ export class LocalTools {
         if (!truncated && !fs.existsSync(abs) && (abs + path.sep).startsWith(dir.path + path.sep) && (!glob || glob(relOf(abs)))) scanDraft(abs);
       }
     }
-    const body = hits.length ? hits.join('\n') : '（没有找到）';
+    const body = hits.length ? this.formatHits(hits, { around, filesOnly }) : '（没有找到）';
     const notes = [];
     // 截断必须说出来：模型把「80 条」当成「一共 80 条」就会给出错误结论
     if (truncated) notes.push(`${truncated} —— 这不是全部结果，请缩小范围再搜`);
@@ -731,6 +751,56 @@ export class LocalTools {
     const partial = truncated || skipped.huge.length || skipped.denied;
     return { content: notes.length ? `${body}\n${notes.map((n) => `（${n}）`).join('\n')}` : body,
       summary: `${hits.length} 处${truncated ? '（已截断）' : partial ? '（有没搜到的）' : ''}` };
+  }
+
+  /**
+   * 搜索结果排版：默认「路径:行号: 内容」一行一处（和原来一字不差）；files_only 只列文件和处数；
+   * around > 0 时前后各带几行，上下文行「路径-行号- 」，挨着 / 重叠的合成一段，段之间 --（rg -C 的样子）。
+   */
+  formatHits(hits, { around = 0, filesOnly = false } = {}) {
+    const cut = (line) => (line.length > SEARCH_MAX_LINE_CHARS ? `${line.slice(0, SEARCH_MAX_LINE_CHARS)}…` : line).trimEnd();
+    // 保留缩进：模型常把搜到的那行直接拿去当 old_string，去掉缩进就对不上了
+    if (filesOnly) return hits.map((h) => `${this.guard.display(h.file)}（${h.count} 处）`).join('\n');
+    if (!around) return hits.map((h) => `${this.guard.display(h.file)}:${h.lineNo}: ${cut(h.line)}`).join('\n');
+    const out = [];
+    let listed = 0;   // 已经排进去的命中数（截断时说「前 N 处」）
+    const byFile = new Map();
+    for (const h of hits) { if (!byFile.has(h.file)) byFile.set(h.file, []); byFile.get(h.file).push(h); }
+    for (const [file, list] of byFile) {
+      const all = this.linesOf(file);
+      const shown = this.guard.display(file);
+      const hit = new Set(list.map((h) => h.lineNo));
+      let lastEnd = -1;
+      for (const h of list) {
+        listed += 1;
+        const from = Math.max(1, h.lineNo - around);
+        const to = Math.min(all ? all.length : h.lineNo, h.lineNo + around);
+        if (from > lastEnd + 1 && out.length) out.push('--');
+        for (let n = Math.max(from, lastEnd + 1); n <= to; n++) {
+          const text = all ? all[n - 1] : h.line;
+          out.push(hit.has(n) ? `${shown}:${n}: ${cut(text)}` : `${shown}-${n}- ${cut(text)}`);
+        }
+        lastEnd = Math.max(lastEnd, to);
+        // 带上下文的输出整体封顶（第二百零四轮暴力测试：80 处 × 11 行 = 近 800 行）：停在完整的一段后面，说出来
+        if (out.length >= SEARCH_CONTEXT_MAX_LINES) {
+          out.push(`（带上下文的结果太长，只列出了前 ${listed} 处（一共 ${hits.length} 处）；缩小范围、减小 context，或者先用 files_only 看在哪些文件里）`);
+          return out.join('\n');
+        }
+      }
+    }
+    return out.join('\n');
+  }
+
+  /** 取上下文用：一个文件的全部行（草稿优先，按搜的时候一样的编码解）。读不了给 null（就只给命中那一行） */
+  linesOf(file) {
+    try {
+      const buf = this.overlay && this.overlay.has(file) ? this.overlay.get(file) : fs.readFileSync(file);
+      const kind = classifyText(buf);
+      const text = kind === 'gb18030' ? new TextDecoder('gb18030').decode(buf) : buf.toString('utf8');
+      const lines = text.split('\n');
+      if (text.endsWith('\n')) lines.pop();
+      return lines;
+    } catch { return null; }
   }
 
   /** 按文件名找文件，只返回路径。上限 GLOB_MAX，多了就停并说出来。 */
