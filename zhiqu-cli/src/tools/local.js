@@ -272,6 +272,7 @@ export function localSchemas() {
       '*** Delete File: 路径',
       '*** End Patch',
       '要改、要删的文件必须先 read_file 读过。每段前后带 2–3 行上下文，要能唯一定位：出现几处会被拒绝。一个文件改一小段用 edit_file 就行。',
+      '也收 git diff 那种 unified diff（--- a/x、+++ b/x、@@ -1,3 +1,4 @@），原样交上来就行。',
     ].join('\n'), { patch: { type: 'string', description: '整个补丁，从 *** Begin Patch 到 *** End Patch' } }, ['patch']),
     fn('delete_file', [
       '删除工作区里的一个文件（只能是文件，不能是目录）。',

@@ -64,7 +64,9 @@ test('打补丁：上下文、多段、@@ 定位、文件末尾、只加不删',
   assert.equal(applyHunks(text, hunks(' a', '-b', '+B', ' c')).text, 'a\nB\nc\nd\ne\nf\n');
   assert.equal(applyHunks(text, hunks('@@', '-b', '+B', '@@', '-e', '+E')).text, 'a\nB\nc\nd\nE\nf\n', '多段');
   assert.equal(applyHunks(text, hunks('@@ c', '+new')).text, 'a\nb\nc\nnew\nd\ne\nf\n', '只有 + ：放在定位行后面');
-  assert.equal(applyHunks(text, hunks('+tail')).text, 'a\nb\nc\nd\ne\nf\ntail\n', '只有 + 、没有定位：放在末尾');
+  // 第二百零三轮（M2）起：只有 + 、没有定位也没有上下文，已有内容的文件里拒绝（原来静默追加到末尾）；明说 *** End of File 才放末尾
+  assert.equal(applyHunks(text, hunks('+tail')).error.kind, 'no_anchor', '只有 + 、没有定位：不猜');
+  assert.equal(applyHunks(text, hunks('+tail', '*** End of File')).text, 'a\nb\nc\nd\ne\nf\ntail\n', '明说放末尾');
   assert.equal(applyHunks(text, hunks('-f', '+F', '*** End of File')).text, 'a\nb\nc\nd\ne\nF\n');
   assert.equal(applyHunks(text, hunks('-a', '-b')).text, 'c\nd\ne\nf\n', '只删');
   assert.equal(applyHunks('', hunks('+first')).text, 'first\n', '空文件');
