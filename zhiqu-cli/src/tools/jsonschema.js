@@ -14,7 +14,7 @@ const matchesType = (v, type) => {
 };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-function resolveRef(root, ref) {
+export function resolveRef(root, ref) {
   if (ref === '#') return root;
   if (!ref.startsWith('#/')) return undefined;
   let at = root;

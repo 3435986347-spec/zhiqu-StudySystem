@@ -8,6 +8,7 @@
 //
 // 「下发了什么」和「能执行什么」是同一份清单：每一轮先按档位算出工具表，分派前比对名字，
 // 不在表里就拒 —— 模型（或者一段被注入了指令的工具输出）报一个没下发的名字，不会被执行。
+import { resolveRef, validate } from './tools/jsonschema.js';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -1057,6 +1058,74 @@ const isDraft = (local) => Boolean(local && local.drafts && !local.artifact);
 /** 有就记（runTool 里的各分支用）。n 可以是函数：要算 diff 的那几种只在真的要记时才算（终端里没有 stepLog，不白算） */
 const stepNote = (ctx, n) => { if (ctx.stepNote) ctx.stepNote(typeof n === 'function' ? n() : n); };
 
+const TYPE_NAMES = { string: '字符串', integer: '整数', number: '数字', boolean: '布尔值（true / false）', array: '数组', object: '对象', null: 'null' };
+const typeName = (t) => (Array.isArray(t) ? t.map((x) => TYPE_NAMES[x] || x).join(' / ') : TYPE_NAMES[t] || t || '任意');
+const valueType = (v) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v === 'number' ? 'number' : typeof v);
+/** 校验器的一条（「todos[0].status：只能是 ["a","b"] 之一」）→「todos[0].status 只能是 a / b」 */
+const readable = (e) => e.replace(/：/, ' ').replace(/只能是 (\[.*\]) 之一/, (m, list) => {
+  try { return `只能是 ${JSON.parse(list).join(' / ')}`; } catch { return m; }
+});
+/** 工具自己有更具体指引的缺参数（第八十六 / 九十二轮）：交给工具说 */
+const OWN_MISSING = new Set(['write_file:content', 'edit_file:new_string']);
+
+/** 没有歧义的转换：只看顶层参数，转不了就原样留着交给校验 */
+const NUMERIC = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
+function coerce(type, v) {
+  const want = Array.isArray(type) ? type : [type];
+  if (want.includes(valueType(v)) || (want.includes('number') && typeof v === 'number')) return v;
+  if (want.includes('integer') && typeof v === 'number' && Number.isInteger(v)) return v;
+  if (typeof v === 'string') {
+    const t = v.trim();
+    if ((want.includes('integer') || want.includes('number')) && NUMERIC.test(t) && Number.isFinite(Number(t))) {
+      const n = Number(t);
+      if (want.includes('number') || Number.isInteger(n)) return n;
+    }
+    if (want.includes('boolean') && /^(true|false|yes|no|1|0)$/i.test(t)) return /^(true|yes|1)$/i.test(t);
+  }
+  if (want.includes('boolean') && (v === 1 || v === 0)) return v === 1;
+  if (want.includes('string') && typeof v === 'number' && Number.isFinite(v)) return String(v);
+  if (want.includes('string') && Array.isArray(v) && v.length === 1 && typeof v[0] === 'string') return v[0];
+  return v;
+}
+
+/** 这一刻下发给模型的那份工具表里，这个工具的参数 schema（下发的和能执行的是同一份清单） */
+function schemaOf(ctx, name) {
+  const t = toolset(ctx).find((x) => x.schema.function && x.schema.function.name === name);
+  return t ? t.schema.function.parameters : undefined;
+}
+
+export function checkToolArgs(name, schema, args) {
+  if (!schema || typeof schema !== 'object' || !args || typeof args !== 'object' || Array.isArray(args) || args._truncated) return { args };
+  const props = schema.properties || {};
+  // 属性是 $ref 的（MCP 常见）：按整份 schema 解开再看
+  const propOf = (k) => (props[k] && props[k].$ref ? resolveRef(schema, props[k].$ref) || props[k] : props[k]);
+  const out = { ...args };
+  for (const [k, v] of Object.entries(out)) {
+    const p = propOf(k);
+    if (!p) continue;
+    // 可选参数给了 null（模型常这样表示「不填」）：当没给；schema 本来就收 null 的照留
+    if (v === null && validate(props[k], null, { root: schema }).length) { delete out[k]; continue; }
+    if (p.type !== undefined) out[k] = coerce(p.type, v);
+  }
+  const problems = [];
+  for (const k of schema.required || []) {
+    if (!Object.prototype.hasOwnProperty.call(out, k) && !OWN_MISSING.has(`${name}:${k}`)) problems.push(`缺少 ${k}`);
+  }
+  for (const [k, v] of Object.entries(out)) {
+    if (!props[k]) continue;
+    const p = propOf(k);
+    const errs = validate(props[k], v, { root: schema, at: k });
+    if (!errs.length) continue;
+    const typeBad = p.type !== undefined && !(Array.isArray(p.type) ? p.type : [p.type]).some((t) => !validate({ type: t }, v).length);
+    // 嵌套的错带着路径说（todos[0].status 只能是 pending / in_progress / completed），和工具原来的说法一样具体
+    problems.push(typeBad ? `${k} 应当是${typeName(p.type)}，实际是${typeName(valueType(v))}` : errs.slice(0, 3).map(readable).join('；'));
+  }
+  if (!problems.length) return { args: out };
+  const required = new Set(schema.required || []);
+  const list = Object.keys(props).map((k) => `${k}（${required.has(k) ? '必填，' : ''}${typeName((propOf(k) || {}).type)}）`).join('、');
+  return { error: `参数不对，没有执行：${problems.join('；')}。${list ? `${name} 的参数：${list}。` : ''}请改好再调用。` };
+}
+
 async function runTool(ctx, call, offered, signal) {
   const name = call.function && call.function.name;
   // 读 / 搜 / 列目录、没下发的名字、参数坏了 —— 都是过程，安静模式下只在状态行里一闪，不留成行
@@ -1076,7 +1145,16 @@ async function runTool(ctx, call, offered, signal) {
     stepNote(ctx, { ok: false, summary: `参数不对：${parsed.error}` });
     return `参数不是合法的 JSON（${parsed.error}），没有执行。请重新调用。`;
   }
-  const args = parsed.value;
+  // 按 schema 看一遍（M8）：ask_user 有自己的整理和说法，不在这里管
+  const checked = kind === 'decision' ? { args: parsed.value } : checkToolArgs(name, schemaOf(ctx, name), parsed.value);
+  if (checked.error) {
+    guard(ctx, 'schema', { tool: name });
+    ui.step(`${name}（参数不对）`);
+    ui.result(checked.error, false);
+    stepNote(ctx, { ok: false, summary: checked.error });
+    return checked.error;
+  }
+  const args = checked.args;
   const said = describeCall(name, args);
   // 这一轮模型一个字都没写（常见：内容全在 reasoning 里，content 是空的）时，读 / 搜 / 列目录这些
   // 安静模式下被藏起来的动作至少留一行 —— 否则一整轮屏幕上只有动画和最后那句，看着像卡死
@@ -1473,7 +1551,10 @@ export function prefetchRemoteReads(ctx, calls, offered, signal) {
     if (offered.get(name) !== 'remote' || !REMOTE_READ_TOOLS.has(name)) continue;
     const parsed = parseArgs(call.function.arguments);
     if (!parsed.ok) continue;
-    ctx.prefetched.set(call.id, ctx.api.post('/api/harness/tools/call', { sessionId: ctx.session.id, name, arguments: parsed.value }, { signal, timeoutMs: 60_000 })
+    // 和 runTool 同一道校验（M8）：参数不对的不预取（runTool 会照实回模型），转换过的按转换后的发
+    const checked = checkToolArgs(name, schemaOf(ctx, name), parsed.value);
+    if (checked.error) continue;
+    ctx.prefetched.set(call.id, ctx.api.post('/api/harness/tools/call', { sessionId: ctx.session.id, name, arguments: checked.args }, { signal, timeoutMs: 60_000 })
       .then((value) => ({ value }), (error) => ({ error })));
   }
 }
