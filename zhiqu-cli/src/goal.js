@@ -212,12 +212,75 @@ export function parseVerdict(text) {
 }
 
 /** 验收标准或证据里有没有一项能执行、能看退出码的检查。只有形容词时不能判达成。 */
-const OBSERVABLE = /node\s+--test|node\s+\S+\.js|npm\s+test|pytest|mvn\s|退出码|\.test\.js|亮度格|帧差|报错\s*\d|\d+\s*报错/;
+const OBSERVABLE = /node\s+--test|node\s+\S+\.js|npm\s+test|pytest|mvn\s|退出码|\.test\.js|亮度格|帧差|报错\s*\d|\d+\s*报错|cargo\s+test|go\s+test|make\s+\w|gradlew\s+\w|dotnet\s+test/;
 export function canClaimAchieved(goal) {
   const criteria = String(goal && goal.criteria || '').trim();
   const evidence = String(goal && goal.evidence || '');
   if (criteria) return OBSERVABLE.test(criteria);
   return OBSERVABLE.test(evidence);
+}
+
+// ── harness 亲眼见过（第二百一十轮，M4；用户 2026-12-01 定：命令和截图类都要见过）────────
+// 标准里认得出的检查命令：命令名 + 紧跟的一个子命令 / 参数（npm test、go test、make check、./gradlew test、node --test、node x.js）
+const COMMAND_PATTERNS = [
+  /\bnpm\s+(?:run\s+)?([\w:-]+)/g, /\b(?:pnpm|yarn)\s+(?:run\s+)?([\w:-]+)/g, /\bpytest\b/g, /\bpython3?\s+-m\s+pytest\b/g,
+  /\bgo\s+test\b/g, /\bcargo\s+test\b/g, /\bmake\s+([\w.-]+)/g, /(?:\.\/)?gradlew\s+([\w:-]+)/g, /\bmvn\s+([\w:-]+)/g,
+  /\bdotnet\s+test\b/g, /\bnode\s+--test\b/g, /\bnode\s+(\S+\.[cm]?js)\b/g,
+];
+/** 一条命令的「样子」：pytest 不管前面是不是 python -m；npm test 和 npm run test 是一个 */
+function signature(text) {
+  const t = String(text || '');
+  if (/\bpytest\b/.test(t)) return 'pytest';
+  if (/\bgo\s+test\b/.test(t)) return 'go test';
+  if (/\bcargo\s+test\b/.test(t)) return 'cargo test';
+  if (/\bdotnet\s+test\b/.test(t)) return 'dotnet test';
+  if (/\bnode\s+--test\b/.test(t)) return 'node --test';
+  let m;
+  if ((m = /\b(npm|pnpm|yarn)\s+(?:run\s+)?([\w:-]+)/.exec(t))) return `npm ${m[2]}`;
+  if ((m = /\bmake\s+([\w.-]+)/.exec(t))) return `make ${m[1]}`;
+  if ((m = /(?:\.\/)?gradlew\s+([\w:-]+)/.exec(t))) return `gradlew ${m[1]}`;
+  if ((m = /\bmvn\s+([\w:-]+)/.exec(t))) return `mvn ${m[1]}`;
+  if ((m = /\bnode\s+(\S+\.[cm]?js)\b/.exec(t))) return `node ${m[1].replace(/^\.\//, '')}`;
+  return null;
+}
+/** 标准（或证据）里点名的检查命令 */
+export function namedCommands(text) {
+  const out = new Set();
+  for (const re of COMMAND_PATTERNS) for (const m of String(text || '').matchAll(re)) { const sig = signature(m[0]); if (sig) out.add(sig); }
+  return [...out];
+}
+/**
+ * 标准里的检查命令这次真跑过、退出码 0。ran：[{ line, exitCode }]（harness 记的）。
+ * 标准没点名命令、只说了「退出码」：跑过任何一条退出码 0 的就算。
+ */
+export function observedCommand(text, ran) {
+  const ok = (ran || []).filter((r) => r.exitCode === 0);
+  const named = namedCommands(text);
+  if (!named.length) return ok.length > 0;
+  return named.every((sig) => ok.some((r) => signature(r.line) === sig));
+}
+const WANTS_PREVIEW = /亮度格|帧差|报错\s*\d|\d+\s*报错/;
+/**
+ * 宣告达成之前：标准（没有就看证据）里要的检查，harness 这次目标期间亲眼见过没有。
+ * seen：{ commands: [{ line, exitCode }], previews: [{ grid, frames }] }。返回 { ok, missing }。
+ */
+export function harnessSaw(goal, seen = {}) {
+  const text = String((goal && goal.criteria) || '').trim() || String((goal && goal.evidence) || '');
+  const commands = seen.commands || [];
+  const previews = seen.previews || [];
+  const missing = [];
+  const wantsCommand = namedCommands(text).length || /退出码/.test(text);
+  if (wantsCommand && !observedCommand(text, commands)) {
+    const named = namedCommands(text);
+    const failed = commands.filter((r) => r.exitCode !== 0 && named.includes(signature(r.line)));
+    missing.push(failed.length ? `${failed.map((r) => r.line).join('、')} 跑过，但退出码不是 0` : `harness 没见过 ${named.length ? named.join('、') : '退出码 0 的命令'} 真的跑过`);
+  }
+  if (WANTS_PREVIEW.test(text)) {
+    const shots = previews.filter((p) => p.grid);
+    if (!shots.length) missing.push('harness 没见过 preview_page 截图（亮度格、报错条数都从截图来）');
+    else if (/帧差/.test(text) && !shots.some((p) => p.frames > 1)) missing.push('要帧差，可 preview_page 只截过单张（frames 要大于 1）');
+  }
+  return { ok: !missing.length, missing };
 }
 
 /** 没有可执行检查时问人的那一题。有截图就让人看最后一张预览。 */

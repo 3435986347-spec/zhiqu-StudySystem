@@ -5,7 +5,7 @@ import { archiveTurn, runGoal, systemText, toolset } from '../src/agent.js';
 import { applyGoalUpdate, canClaimAchieved, newGoal, parseVerdict } from '../src/goal.js';
 import { SessionStore } from '../src/session.js';
 import { LocalTools } from '../src/tools/local.js';
-import { fakeApi, fakeUi, tmpdir } from './helpers.js';
+import { fakeApi, fakeUi, tmpdir, write } from './helpers.js';
 
 function ctxWith(replies, goalText = '做一个能跑的贪吃蛇并验证') {
   const root = tmpdir();
@@ -14,12 +14,15 @@ function ctxWith(replies, goalText = '做一个能跑的贪吃蛇并验证') {
     ui: fakeUi(), api: fakeApi(replies), root, mode: 'auto', maxRounds: 10, local: new LocalTools({ root }), store,
     session: store.create(), messages: [], allow: { write: false, run: false, mcp: new Set() }, usage: { prompt: 0, completion: 0 },
     changedFiles: new Set(), system: { text: '系统内容' }, instructionsText: '', skillsText: '', skills: [], remoteTools: [],
-    model: { id: 1, label: 'm', effectiveContextWindow: 64000 }, goal: newGoal(goalText),
+    model: { id: 1, label: 'm', effectiveContextWindow: 64000 }, goal: sawSnake(newGoal(goalText)),
   };
   return ctx;
 }
 const userTexts = (ctx) => ctx.messages.filter((m) => m.role === 'user').map((m) => m.content);
+// 第二百一十轮（M4）起「跑了 node snake.js」要 harness 真见过：样本里先真跑一次（goal.observed 由 harness 记）
 const ACHIEVED = { calls: [{ name: 'goal_update', args: { status: 'achieved', summary: '做完了', evidence: '跑了 node snake.js，输出 ok' } }] };
+/** 新目标开始时 harness 已经见过 node snake.js 退出码 0（流程类判据不关心证据怎么来的） */
+const sawSnake = (goal) => Object.assign(goal, { observed: { commands: [{ line: 'node snake.js', exitCode: 0 }], previews: [] } });
 const VERIFIED = { text: '{"achieved": true, "missing": ""}' };
 
 test('目标置顶进系统提示；goal_update 只在有进行中的目标时下发', () => {
@@ -105,10 +108,14 @@ test('没有可执行检查、又有人能答：问一次，把最后一张预�
     { calls: [{ name: 'goal_update', args: { status: 'achieved', summary: '好了', evidence: '看起来立体了' } }] },
     { text: '好了' },
     VERIFIED,
+    // 第二百一十轮（M4）起要 harness 真见过：照用户写下的标准真跑一次再宣告
+    { calls: [{ name: 'run_command', args: { command: 'node', args: ['--test', 'test/view.test.js'] } }] },
     { calls: [{ name: 'goal_update', args: { status: 'achieved', summary: '测过了', evidence: 'node --test test/view.test.js 退出码 0' } }] },
     { text: '测过了' },
     VERIFIED,
   ]);
+  ctx.local = new LocalTools({ root: ctx.root, commands: ['node'] });
+  write(ctx.root, 'test/view.test.js', "require('node:test')('ok', () => {});\n");
   ctx.messages.push({ role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,aaaa' } }] });
   const asked = [];
   ctx.decide = async (questions) => {

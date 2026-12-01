@@ -80,6 +80,7 @@
   宣告 achieved（必须附证据）或 blocked（必须写 blocker）才能停，没宣告就收尾会被自动推着接着做；宣告达成后
   **再过一道不带工具的独立核对**（只看目标、证据与真实的工具结果），不过就带着缺口继续；轮数有上限；目标记进会话。
   无人值守（`--goal` 且输入不是终端）的退出码：0 达成 / 2 卡住 / 3 轮数用完。
+  **证据由 harness 认**（第二百一十轮，M4，`goal.js` 的 `harnessSaw` / `observedCommand`）：验收标准（没有就看证据）里点名的检查命令，要这次目标期间 shell / run_command / 收尾检查真跑过、退出码 0（按命令名 + 关键参数比：npm test、pytest、go test、cargo test、make <目标>、gradlew <任务>、mvn、dotnet test、node --test、node x.js）；亮度格 / 报错条数要 preview_page 真截过，帧差要连拍过。没见过就推回去跑，推满 `MAX_VERIFY_FAILURES` 次卡住。记在 `goal.observed`（最近 `OBSERVED_KEEP` 条，跟着目标进会话记录）。**新写 goal 判据要给 `goal.observed` 或真跑一次**，不然会一直被推回（fakeApi 的回复用完重复最后一条，goal 又默认不限轮 —— 判据会卡到超时，记得带 `maxTurns`）。
   网页版 agent 或带工具的服务（第一百七十三轮，`goal.js` 的 `toolWebFloor`）：目标提示和核对材料里另有四条底线
   （会话落在服务端、谁能调用和工作目录由服务端定、密钥不进客户端、留下可重跑的测试）。有网页的说浏览器，只是带工具的服务说内存和客户端请求。
   模型只写展示层、或写「不做持久化」，这四条仍在；不塞进 `criteria`（那里最多 1000 字，写满会把底线截掉）。

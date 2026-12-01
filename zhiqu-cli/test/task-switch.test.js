@@ -95,7 +95,9 @@ test('新目标的第一轮也问；以前的目标从「目标：…开始做�
     { calls: [{ name: 'goal_update', args: { status: 'achieved', summary: '好', evidence: 'npm test 通过，0 报错' } }] }, { text: '好' }, { text: '{"achieved": true, "missing": ""}' }], { goal: '做黎曼猜想的 3D 讲解网站' });
   ctx.messages.push({ role: 'user', content: '目标：做 3D 鹈鹕骑车网页\n开始做。' });
   for (let i = 0; i < 3; i++) ctx.messages.push({ role: 'assistant', content: `第 ${i + 1} 步 ${'字'.repeat(10_000)}` });
-  assert.equal(await runGoal(ctx), 'achieved');
+  // 第二百一十轮（M4）起证据要 harness 真见过：这条测的是别的流程，给目标一份「见过」（npm test 退出码 0 + 一次截图）
+  ctx.goal.observed = { commands: [{ line: 'npm test', exitCode: 0 }], previews: [{ grid: true, frames: 1 }] };
+  assert.equal(await runGoal(ctx, { maxTurns: 6 }), 'achieved');
   const ask = ctx.api.requests[0];
   assert.ok(isSwitch(ask));
   const earlier = ask.messages[1].content.split('【刚说的一句】')[0];
@@ -149,7 +151,9 @@ test('整条走一遍：模型问验收标准 → 用户选 → 记进目标 →
     { calls: [{ name: 'goal_update', args: { status: 'progress', summary: '定了标准', criteria: '六幕都能切换、手机不横滚、0 报错' } }] },
     { calls: [{ name: 'goal_update', args: { status: 'achieved', summary: '好了', evidence: '六幕切换过、390px 截图、控制台 0 报错' } }] },
     { text: '做完了' }, { text: '{"achieved": true, "missing": ""}' }], { goal: '继续打磨黎曼', decide });
-  assert.equal(await runGoal(ctx), 'achieved');
+  // 第二百一十轮（M4）起证据要 harness 真见过：这条测的是别的流程，给目标一份「见过」（npm test 退出码 0 + 一次截图）
+  ctx.goal.observed = { commands: [{ line: 'npm test', exitCode: 0 }], previews: [{ grid: true, frames: 1 }] };
+  assert.equal(await runGoal(ctx, { maxTurns: 6 }), 'achieved');
   assert.equal(ctx.goal.criteria, '六幕都能切换、手机不横滚、0 报错');
   assert.equal(ctx.store.load(ctx.session.id).goal.criteria, '六幕都能切换、手机不横滚、0 报错', '记进会话（/resume 接回来还在）');
   const verify = ctx.api.requests.at(-1);

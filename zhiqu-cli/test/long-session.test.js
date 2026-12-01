@@ -19,10 +19,13 @@ function ctxWith(replies, { window = 64_000, goal = null, effort } = {}) {
     ui: fakeUi([]), api: fakeApi(replies), root, mode: 'auto', maxRounds: 10, local: new LocalTools({ root }), store,
     session: store.create(), messages: [], allow: { write: false, run: false, mcp: new Set() }, usage: { prompt: 0, completion: 0 },
     changedFiles: new Set(), system: { text: '系统内容' }, instructionsText: '', skillsText: '', skills: [], remoteTools: [], todos: [],
-    model: { id: 1, label: '假模型', effectiveContextWindow: window }, ...(goal ? { goal: newGoal(goal) } : {}), ...(effort ? { effort } : {}),
+    model: { id: 1, label: '假模型', effectiveContextWindow: window }, ...(goal ? { goal: sawSnake(newGoal(goal)) } : {}), ...(effort ? { effort } : {}),
   };
 }
+// 第二百一十轮（M4）起「跑了 node snake.js」要 harness 真见过：样本里先真跑一次（goal.observed 由 harness 记）
 const ACHIEVED = { calls: [{ name: 'goal_update', args: { status: 'achieved', summary: '做完了', evidence: '跑了 node snake.js，输出 ok' } }] };
+/** 新目标开始时 harness 已经见过 node snake.js 退出码 0（流程类判据不关心证据怎么来的） */
+const sawSnake = (goal) => Object.assign(goal, { observed: { commands: [{ line: 'node snake.js', exitCode: 0 }], previews: [] } });
 const VERIFIED = { text: '{"achieved": true, "missing": ""}' };
 const verifyRequests = (ctx) => ctx.api.requests.filter((r) => !r.tools.length && /严格的核对员/.test(String(r.messages[0].content)));
 

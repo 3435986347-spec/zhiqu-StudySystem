@@ -435,7 +435,9 @@ export class LocalTools {
     if (small.error) return { error: small.error };
     this.pendingImage = small;
     return { content: `已经把 ${rel} 渲染成一张图（${shot.width}×${shot.height}，${Math.round(shot.bytes / 1024)}KB${small.originalBytes ? `，给你看的是压小到 ${Math.round(small.bytes / 1024)}KB 的 JPEG` : ''}），就是下面这张。${shot.page ? `\n${shot.page}` : ''}`,
-      summary: `已截图 ${shot.width}×${shot.height}` };
+      summary: `已截图 ${shot.width}×${shot.height}`,
+      // harness 记下见过的截图（第二百一十轮，M4）：有没有亮度格、连拍了几张（帧差要不止一张）
+      observed: { grid: /亮度格/.test(String(shot.page || '')), frames: Number(shot.frames) || 1 } };
   }
 
   /** 取走刚截的图（agent 循环用；没有就是 null） */

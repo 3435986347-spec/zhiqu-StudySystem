@@ -254,6 +254,8 @@ test('没有截图的目标：核对员照旧只拿文字', async () => {
   const ctx = goalCtx(fakeApi([{ calls: [{ name: 'goal_update', args: { status: 'achieved', summary: '好', evidence: '脚本运行正常，0 报错' } }] }, { text: '好' }, { text: '{"achieved": true, "missing": ""}' }]));
   ctx.messages = [];
   ctx.goal = newGoal('做个脚本');
+  // 第二百一十轮（M4）起「0 报错」要 harness 真见过截图：这条测的是核对员拿文字，样本里给一次截图
+  ctx.goal.observed = { commands: [], previews: [{ grid: true, frames: 1 }] };
   assert.equal(await runGoal(ctx), 'achieved');
   assert.equal(typeof ctx.api.requests.at(-1).messages[1].content, 'string');
 });

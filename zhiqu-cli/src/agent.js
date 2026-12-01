@@ -36,7 +36,7 @@ import { projectMemory, topDirs, userMemoryBlock } from './memory.js';
 import { otherSessions, readSession, recentBlock, searchSessions, sessionSchemas } from './recall.js';
 import { firstChangedLine, listFiles, NOTE_TOOL, noteSchema, statePath, WorkState } from './state.js';
 import { estimateMessages, estimateTokens } from './compact.js';
-import { applyGoalUpdate, DEFAULT_MAX_GOAL_TURNS, GOAL_TOOL, goalBlock, goalSchema, lastScreenshot, MAX_VERIFY_FAILURES, parseVerdict, canClaimAchieved, observableQuestion, applyObservableAnswer, verificationMaterial, VERIFY_INSTRUCTIONS } from './goal.js';
+import { applyGoalUpdate, DEFAULT_MAX_GOAL_TURNS, GOAL_TOOL, goalBlock, goalSchema, lastScreenshot, MAX_VERIFY_FAILURES, parseVerdict, canClaimAchieved, harnessSaw, observableQuestion, applyObservableAnswer, verificationMaterial, VERIFY_INSTRUCTIONS } from './goal.js';
 import { monotonic } from './clock.js';
 import { AGENT_TOOLS, agentSchemas, describeAgentCall, sharedSchemas } from './subagents.js';
 import { judgmentText, listDetail, patchDetail, runDetail, writeDetail } from './steps.js';
@@ -1128,6 +1128,20 @@ export function checkToolArgs(name, schema, args) {
   return { error: `参数不对，没有执行：${problems.join('；')}。${list ? `${name} 的参数：${list}。` : ''}请改好再调用。` };
 }
 
+/**
+ * harness 亲眼见过的检查（第二百一十轮，M4）：命令和退出码、截图。有进行中的目标才记，记在目标上 —— 换了目标就从头看。
+ * 子 agent 跑的也算（同一个目标，ctx.goal 是父 agent 那一个）。
+ */
+export const OBSERVED_KEEP = 40;
+function noteObserved(ctx, { line, exitCode, preview } = {}) {
+  const goal = ctx.goal;
+  if (!goal || goal.status !== 'active') return;
+  const seen = goal.observed || (goal.observed = { commands: [], previews: [] });
+  // 跟着目标进会话记录（recordGoal 每次整份追加一行）：只留最近的，一行不至于越来越长
+  if (line != null) { seen.commands.push({ line: String(line).slice(0, 200), exitCode }); if (seen.commands.length > OBSERVED_KEEP) seen.commands.shift(); }
+  if (preview) { seen.previews.push(preview); if (seen.previews.length > OBSERVED_KEEP) seen.previews.shift(); }
+}
+
 async function runTool(ctx, call, offered, signal) {
   const name = call.function && call.function.name;
   // 读 / 搜 / 列目录、没下发的名字、参数坏了 —— 都是过程，安静模式下只在状态行里一闪，不留成行
@@ -1211,6 +1225,7 @@ async function runTool(ctx, call, offered, signal) {
     if (name === 'preview_page') {
       const r = await local.previewPage(args);
       if (r.error) { ui.result(r.error, false); stepNote(ctx, { ok: false, summary: r.error }); return r.error; }
+      noteObserved(ctx, { preview: r.observed || { grid: /亮度格/.test(String(r.content || '')), frames: 1 } });
       ui.result(r.summary);
       stepNote(ctx, { summary: r.summary, title: '预览' });
       return r.content;
@@ -1383,6 +1398,7 @@ async function runTool(ctx, call, offered, signal) {
       }
       ui.result(r.summary, r.exitCode === 0);
       stepNote(ctx, { summary: r.summary, ok: r.exitCode === 0, detail: runDetail(prep, r) });
+      noteObserved(ctx, { line: prep.command, exitCode: r.exitCode });
       if (r.exitCode === 0) { succeeded(ctx, spinKey); return content; }
       return failed(ctx, spinKey, content, runReminder(prep.command));
     }
@@ -1423,6 +1439,7 @@ async function runTool(ctx, call, offered, signal) {
       for (const l of shownOutput(r.output.split('\n').filter((x) => x.trim()))) ui.line(`    ${ui.paint.dim(termSafe(l.length > 200 ? `${l.slice(0, 200)}…` : l, { singleLine: true }))}`);
       ui.result(r.summary, r.exitCode === 0);
       stepNote(ctx, { summary: r.summary, ok: r.exitCode === 0, detail: runDetail(prep, r) });
+      noteObserved(ctx, { line, exitCode: r.exitCode });
       if (r.exitCode === 0) { succeeded(ctx, spinKey); return r.content; }
       return failed(ctx, spinKey, r.content, runReminder(line));
     }
@@ -2034,6 +2051,7 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
       if (prep.error) text = `（检查没有跑：${prep.error}）`;
       else {
         const ran = await ctx.local.commitShell(prep, { policy: shellPolicy(ctx), signal });
+        noteObserved(ctx, { line: ev.text, exitCode: ran.exitCode });
         const tail = String(ran.output || '').slice(-4000);
         text = `（这是 harness 跑的检查，不是你说跑过了：${ev.text}\n退出码 ${ran.exitCode}\n${tail || '（没有输出）'}）`;
       }
@@ -2499,6 +2517,24 @@ export async function runGoal(ctx, { signal, maxTurns = DEFAULT_MAX_GOAL_TURNS, 
         recordGoal(ctx);
         ui.line(ui.paint.green(`🎯 目标达成（未经核对）：${goal.text}`));
         return 'achieved';
+      }
+      // 标准写得能核对、但 harness 这次没见过那条检查真的跑过（第二百一十轮）：推回去跑，不判达成。
+      // 推满 MAX_VERIFY_FAILURES 次还没见过就卡住 —— 和核对没过同一个计数，不另开一条无限循环的路
+      const saw = verdict.achieved && canClaimAchieved(goal) ? harnessSaw(goal, goal.observed) : { ok: true };
+      if (!saw.ok) {
+        goal.verifyFailures = (goal.verifyFailures || 0) + 1;
+        goal.status = 'active';
+        if (goal.verifyFailures >= MAX_VERIFY_FAILURES) {
+          goal.status = 'blocked';
+          goal.blocker = `宣告了达成，但 ${saw.missing.join('；')}。验收里的检查要真的跑一次（证据由 harness 记，写在证据里不算）。`;
+          recordGoal(ctx);
+          ui.line(ui.paint.yellow(`🎯 卡住了：${goal.blocker}`));
+          return 'blocked';
+        }
+        recordGoal(ctx);
+        ui.result(`还不能判达成：${saw.missing.join('；')}`, false);
+        text = `还不能判达成：${saw.missing.join('；')}。证据由 harness 记 —— 写进 evidence 的文字不算，把验收里的检查真的跑一次（shell / run_command，或者 preview_page），看到结果再宣告达成。`;
+        continue;
       }
       if (verdict.achieved && !canClaimAchieved(goal)) {
         if (ctx.decide && !ctx.subagent && !ctx.exec && !goal.askedObservable) {

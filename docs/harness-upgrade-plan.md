@@ -292,6 +292,7 @@
   - `node server.js` 也能匹配上；`cargo test`、`go test`、`make`、`./gradlew` 却匹配不上。
   - next-plan 的原则是「证据由 harness 产生，模型改不了口」，这里还是模型的口供。
 - **要改**：在 `ctx` 里按回合记下 shell 跑过的命令和退出码。`canClaimAchieved` 要求验收标准里的检查命令在本次目标期间真的跑过，且退出码为 0（或者由 harness 的 `evidence` 跑过）。正则只用来认出「哪一行是命令」，并补上 `cargo|go|make|gradlew|dotnet` 等。
+- **进度**：第二百一十轮做完（用户 2026-12-01 定：截图类也要 harness 见过；没见过推回去跑，和核对没过共用 3 次）。
 - **收益**：goal 模式的「达成」可信。
 - **风险**：中。会多一些 blocked。已有的 goal 测试要改成真的跑命令，这不是削弱判据，而是让判据变真。
 - **验证**：L0：证据里写「npm test 通过」但本次没跑过 npm test，必须不能判达成。

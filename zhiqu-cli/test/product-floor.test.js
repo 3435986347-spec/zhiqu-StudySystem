@@ -114,7 +114,9 @@ test('核对那一次请求里，展示层标准后面跟着四条底线', async
     { text: '做完了' },
     { text: '{"achieved": true, "missing": ""}' },
   ], INCIDENT);
-  assert.equal(await runGoal(ctx), 'achieved');
+  // 第二百一十轮（M4）起证据要 harness 真见过：这条测的是别的流程，给目标一份「见过」（npm test 退出码 0 + 一次截图）
+  ctx.goal.observed = { commands: [{ line: 'npm test', exitCode: 0 }], previews: [{ grid: true, frames: 1 }] };
+  assert.equal(await runGoal(ctx, { maxTurns: 6 }), 'achieved');
   const verify = ctx.api.requests.at(-1);
   assert.equal(verify.tools.length, 0);
   const body = verify.messages[1].content;
