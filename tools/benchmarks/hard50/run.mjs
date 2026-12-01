@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadSuite } from './suite/index.mjs';
 import { materialize } from './materialize.mjs';
-import { runEpisode } from '../ruler/ruler.mjs';
+import { runEpisode, setupHash } from '../ruler/ruler.mjs';
 
 const argv = process.argv.slice(2);
 const opt = { runs: 1, concurrency: 2, maxRounds: 120, timeoutMin: 20, cli: 'zhiqu-cli', label: 'hard50' };
@@ -23,7 +23,8 @@ for (let i = 0; i < argv.length; i += 2) {
 }
 for (const k of ['setup', 'out']) if (!opt[k]) throw new Error(`缺 --${k}`);
 
-const setup = JSON.parse(fs.readFileSync(opt.setup, 'utf8'));
+const setupText = fs.readFileSync(opt.setup, 'utf8');
+const setup = JSON.parse(setupText);
 const direct = setup.direct
   ? { ...setup.direct, key: setup.direct.keyFile ? fs.readFileSync(setup.direct.keyFile, 'utf8').trim() : setup.direct.key }
   : null;
@@ -68,7 +69,7 @@ async function worker(slot) {
     } catch (e) {
       res = { task: t.name, pass: false, error: String((e && e.message) || e) };
     }
-    const row = { label: opt.label, run: r, at, ...res };
+    const row = { label: opt.label, run: r, at, setupHash: setupHash(setupText), ...res };
     fs.appendFileSync(opt.out, `${JSON.stringify(row)}\n`);
     results.push(row);
     const m = res.metrics || {};

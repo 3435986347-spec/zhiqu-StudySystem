@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { PassThrough, Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { sessionMetrics } from './memory-metrics.mjs';
@@ -45,6 +46,28 @@ export function runHidden(task, ws) {
 export const runVisible = (task, ws) => run(task.visible, ws);
 
 const tmp = (prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+
+/**
+ * 这一份命令行是哪个提交、有没有没提交的改动（第一百九十六轮，E0）：每一行结果都带上，compare.mjs 据此
+ * 发现「同一组混了两版」「在脏工作区上跑的」。只看 cliDir 这个目录（-- .），仓库别处的改动不算。不是 git 仓库就是 null。
+ */
+const fingerprints = new Map();
+export function cliFingerprint(cliDir) {
+  const dir = path.resolve(cliDir);
+  if (fingerprints.has(dir)) return fingerprints.get(dir);
+  const git = (...args) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+  const head = git('rev-parse', 'HEAD');
+  const fp = head.status === 0
+    ? { commit: head.stdout.trim(), dirty: Boolean(git('status', '--porcelain', '--', '.').stdout.trim()) }
+    : { commit: null, dirty: null };
+  fingerprints.set(dir, fp);
+  return fp;
+}
+
+/** setup.json 的指纹：模型、地址、价格变了就不同。只取哈希前 16 位，内容（可能有 key）不进结果 */
+export function setupHash(text) {
+  return createHash('sha256').update(String(text)).digest('hex').slice(0, 16);
+}
 
 /** 一题跑一遍：用 cliDir 那一版命令行的 runTurn 在一份新的工作区里干活，干完跑隐藏测试 */
 /**
@@ -118,7 +141,7 @@ export async function runEpisode(task, { cliDir, server, token, modelId, maxRoun
   }
   const visible = runVisible(task, ws);
   const hidden = runHidden(task, ws);
-  return { task: task.name, pass: hidden.pass, visiblePass: visible.pass, seconds, toolRounds, calls, wrongTool, usage: ctx.usage, aborted: controller.signal.aborted,
+  return { task: task.name, cli: cliFingerprint(cliDir), model: model.label, pass: hidden.pass, visiblePass: visible.pass, seconds, toolRounds, calls, wrongTool, usage: ctx.usage, aborted: controller.signal.aborted,
     error, changed: [...ctx.changedFiles], metrics, window: model.effectiveContextWindow, hiddenTail: hidden.pass ? '' : hidden.output.slice(-600), workspace: ws };
 }
 
@@ -136,7 +159,8 @@ function parseArgs(argv) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const setup = JSON.parse(fs.readFileSync(opts.setup, 'utf8'));
+  const setupText = fs.readFileSync(opts.setup, 'utf8');
+  const setup = JSON.parse(setupText);
   const tasks = listTasks().filter((t) => !opts.tasks || opts.tasks.split(',').includes(t.name));
   // 一遍一遍轮着跑（第 1 遍各题、第 2 遍各题……），不是一题连跑几遍：网关那一侧的波动摊到各题上
   for (let r = 1; r <= opts.runs; r++) {
@@ -146,7 +170,7 @@ async function main() {
       const res = await runEpisode(task, { cliDir: path.resolve(opts.cli), server: opts.server, token: setup.token, modelId: setup.modelId, maxRounds: opts.maxRounds,
         window: opts.window || null, direct, price: setup.price || null })
         .catch((e) => ({ task: task.name, pass: false, error: String(e && e.message || e) }));
-      const row = { label: opts.label, run: r, at: new Date().toISOString(), ...res };
+      const row = { label: opts.label, run: r, at: new Date().toISOString(), setupHash: setupHash(setupText), ...res };
       fs.appendFileSync(opts.out, `${JSON.stringify(row)}\n`);
       const m = res.metrics;
       process.stderr.write(`${opts.label} #${r} ${task.name}: ${res.pass ? '过' : '没过'}  ${res.toolRounds ?? '-'} 轮  ${res.usage ? res.usage.prompt : '-'} 输入`

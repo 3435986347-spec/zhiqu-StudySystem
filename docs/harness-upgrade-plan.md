@@ -109,6 +109,7 @@
   2. 新建 `tools/benchmarks/compare.mjs`：按「题 × 遍」配对，输出 pass@1 差值的 bootstrap 95% 置信区间和 McNemar p 值；对花费和轮数给中位数差值和置信区间。
   3. `agent.js` 在守卫触发时向会话记录追加 `{type:'guard', kind, tool}`，`kind` 取 `bad_json`、`unknown_tool`、`edit_not_found`、`patch_failed`、`repeat_warn`、`repeat_refuse`、`repeat_stop`、`truncated`、`compact_fail`、`context_overflow` 等。`memory-metrics.mjs` 汇总这些事件。
   4. 建判别子集清单 `hard50/discriminating.json`，再新写 ≥6 道题，其中一半作留出集。
+- **进度**：3 守卫事件第一百九十五轮；1 指纹、2 `compare.mjs` 第一百九十六轮（另加：共同的题少于 5 道不宣称显著）。4 判别子集和新题、A/A 实跑还没做。
 - **收益**：后面每一项都靠它证明，否则又会出现「6 → 4 → 6/10 看不出效果」。
 - **风险**：低。`guard` 事件只追加进会话记录，不进发给模型的消息，不影响前缀缓存。
 - **验证**：

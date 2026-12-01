@@ -206,3 +206,4 @@
 | [第一百九十三轮](round-193.md) | 命令行 0.2.10 → 0.2.11。先发 npm，再部署后端 | npm 上有 0.2.11；线上 cliLatest 0.2.11；桌面安装包没重打 |
 | [第一百九十四轮](round-194.md) | OBSERVABLE 认「0 报错」；三条 goal 测试的证据写成可执行检查 | 全量 775 / 1（真 Chrome，环境）/ 22 |
 | [第一百九十五轮](round-195.md) | 守卫事件（坏 JSON、编辑失败、重复调用、截断……）进会话记录，评测按 kind 计数 | `guard-events.test.js` 3 条、`ruler-metrics` 1 条先红后绿；全量 783 / 1 / 22 |
+| [第一百九十六轮](round-196.md) | 每行结果带 CLI 提交号 / 有没有改动 / setup 哈希；`compare.mjs` 按题聚类 bootstrap + 精确 McNemar 做配对比较，题太少不宣称 | `compare.test.mjs` 11 条（扰动 9 处各红一条）；全量 783 / 1 / 22 |

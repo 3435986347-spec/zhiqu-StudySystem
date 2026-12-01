@@ -134,6 +134,10 @@ test('接到真的会话记录上：假的 OpenAI 兼容服务器 + 直连 + 3.2
   assert.equal(r.metrics.repeatedReads, 1, '同一段读两遍');
   assert.ok(Math.abs(r.metrics.hitRate - 0.6) < 1e-9);
   assert.ok(r.metrics.cost > 0);
+  // 第一百九十六轮（E0）：每一遍带上是哪一版命令行、哪个模型
+  assert.match(String(r.cli && r.cli.commit), /^[0-9a-f]{40}$/, JSON.stringify(r.cli));
+  assert.equal(typeof r.cli.dirty, 'boolean');
+  assert.equal(r.model, 'fake');
 });
 
 test('守卫事件（第一百九十五轮）：按 kind 计数；summarize 把各遍加起来，没有的 kind 不出现', () => {

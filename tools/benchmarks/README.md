@@ -186,3 +186,17 @@ node tools/benchmarks/hard50/run.mjs --cli zhiqu-cli --setup setup.json \
 `--runs 3`：三遍全过才算稳定通过。**不设金额上限**，只按 `setup.json` 的 price 记账。
 说明见 [hard50/README.md](hard50/README.md)；2026-11-17 的结果在
 [docs/benchmarks/hard50-20261117](../../docs/benchmarks/hard50-20261117/summary.md)。
+
+## 两组结果的配对比较（第一百九十六轮）
+
+hard50 / ruler 的每一行带 `cli: { commit, dirty }`（`--cli` 那个目录的提交号、有没有没提交的改动）、`model`、`setupHash`（setup.json 的哈希前 16 位）。
+`compare.mjs` 不调模型，只读两份 JSONL（或同一份里的两个 label）：
+
+```bash
+node tools/benchmarks/compare.mjs --a base.jsonl --b new.jsonl          # Markdown
+node tools/benchmarks/compare.mjs --a run.jsonl:base --b run.jsonl:new --json
+```
+
+主指标是通过率差，按题聚类 bootstrap 的 95% 置信区间（同一题的几遍不独立）；配对（同题同遍号）给精确 McNemar；花费、秒数、轮数给每题中位差；守卫事件按 kind 列。
+区间含 0、或共同的题少于 5 道，都不宣称有差别。同组混了提交、有未提交改动、两组 setup 不同、行里带 error，都会写进「注意」。判据 `compare.test.mjs`。
+
