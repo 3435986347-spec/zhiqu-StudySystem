@@ -7,7 +7,7 @@ import path from 'node:path';
 import { runTurn } from '../src/agent.js';
 import { parseArgs, slash } from '../src/cli.js';
 import { estimateMessage, needsCompaction } from '../src/compact.js';
-import { EFFORTS, normalizeEffort, resolveSettings } from '../src/config.js';
+import { EFFORTS, normalizeEffort, resolveSettings, setTrusted } from '../src/config.js';
 import { runHosted, hostEffort, hostSkills } from '../src/host/code-host.js';
 import { SessionStore } from '../src/session.js';
 import { LocalTools } from '../src/tools/local.js';
@@ -34,12 +34,17 @@ test('名字照用户定的；认不出的不算（不把坏值发出去）', ()
 
 test('--effort 能给；设置文件也能给，命令行的优先；坏值当没说', () => {
   assert.equal(parseArgs(['--effort', 'max']).effort, 'max');
+  const savedHome = process.env.ZHIQU_HOME;
+  process.env.ZHIQU_HOME = tmpdir();   // 信任记录写进临时目录，不碰开发机的 ~/.zhiqu
   const root = tmpdir();
   write(root, '.zhiqu/settings.json', '{"effort":"medium"}');
+  // 第二百零八轮起项目配置要先信任；这条测的是层级，按信任过的项目测
+  setTrusted(root, true);
   assert.equal(resolveSettings(root, {}).effort, 'medium');
   assert.equal(resolveSettings(root, { effort: 'extra' }).effort, 'extra');
   write(root, '.zhiqu/settings.json', '{"effort":"ultra"}');
   assert.equal(resolveSettings(root, {}).effort, null);
+  if (savedHome === undefined) delete process.env.ZHIQU_HOME; else process.env.ZHIQU_HOME = savedHome;
 });
 
 test('选了档位每个请求都说；没选一个字都不说（听服务端的默认）', async () => {

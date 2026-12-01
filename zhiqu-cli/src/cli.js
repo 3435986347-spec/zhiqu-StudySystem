@@ -24,7 +24,7 @@ import { generatedOrigin } from './origins.js';
 import { unfinished } from './todos.js';
 import { SLASH_COMMANDS, slashHelp } from './commands.js';
 import { replayTranscript } from './replay.js';
-import { DEFAULT_SERVER, EFFORTS, loadUserConfig, normalizeEffort, normalizeMode, normalizeSandboxNetwork, resetSystemContent, SANDBOX_NETWORKS, resolveSettings, saveUserConfig, stripSlash, systemContent, userDir, MODES } from './config.js';
+import { DEFAULT_SERVER, EFFORTS, isTrusted, loadUserConfig, projectTrustNeeded, setTrusted, normalizeEffort, normalizeMode, normalizeSandboxNetwork, resetSystemContent, SANDBOX_NETWORKS, resolveSettings, saveUserConfig, stripSlash, systemContent, userDir, MODES } from './config.js';
 import { isLoopbackUrl } from './defaults.js';
 import { displayPath, initPrompt, instructionsBlock, loadInstructions } from './instructions.js';
 import { McpManager } from './mcp.js';
@@ -104,6 +104,7 @@ export function parseArgs(argv) {
     else if (a === '--no-browser') flags.noBrowser = true;
     else if (a === '--allow-broad-root') flags.allowBroadRoot = true;
     else if (a === '--no-mcp') flags.noMcp = true;
+    else if (a === '--remove') flags.remove = true;
     else if (a === '--goal') flags.goal = next();
     else if (a === '-v' || a === '--version') flags.version = true;
     else if (a === '-h' || a === '--help') flags.help = true;
@@ -136,6 +137,7 @@ const HELP = `zhiqu ${VERSION} —— 知趣·象限的命令行 coding agent
   zhiqu login [--server URL]  登录（浏览器里确认，命令行不接触密码）
   zhiqu login --token zqp_…   用网页里签的个人访问令牌登录
   zhiqu update                更新到 npm 上的最新版（npm 全局装的才替你装；源码目录、npm link 的照实说怎么更新）
+  zhiqu trust [--remove]      信任当前目录这个项目：用它的 .zhiqu/settings.json、mcp.json、skills、system.md（没信任过的一律不用）
   zhiqu logout | whoami | models | help | --version
   zhiqu model                  看现在走服务器网关还是直连；set / off 改直连（自己填完整 URL，不校验格式）
   zhiqu mcp                   当 MCP 服务器：让 Claude Code / Claude 桌面版 / Cursor 读写你的知识 Wiki 和任务（见 README）
@@ -242,6 +244,7 @@ export async function main(argv) {
     const { runMcpServer } = await import('./mcp-server.js');
     return runMcpServer({ api: new Api({ server: settings.server, token: settings.token }), loggedIn: Boolean(settings.token) });
   }
+  if (cmd === 'trust') return trustCommand(cwd, flags);
   if (cmd) throw new Error(`不认识的命令：${cmd}（zhiqu help 查看用法）`);
   return runAgent(cwd, flags);
 }
@@ -299,6 +302,38 @@ export async function login(cwd, flags, ui = new Ui()) {
 }
 
 // ── 启动 ────────────────────────────────────────────────────────────────
+
+/** zhiqu trust [--remove]：信任记录只写用户级 ~/.zhiqu/trusted.json（第二百零八轮） */
+function trustCommand(cwd, flags) {
+  const root = path.resolve(cwd);
+  if (flags.remove) {
+    setTrusted(root, false);
+    process.stdout.write(`不再信任 ${root}：之后不用它的项目配置。\n`);
+    return 0;
+  }
+  const needed = projectTrustNeeded(root);
+  const dir = setTrusted(root, true);
+  process.stdout.write(`已信任 ${dir}${needed.length ? `：之后会用它的 ${needed.join('、')}` : '（这个项目里现在没有项目配置）'}。撤销：zhiqu trust --remove\n`);
+  return 0;
+}
+
+/**
+ * 交互式启动、项目里有要信任才用的配置、又没信任过：问一次（用户 2026-12-01 定的）。
+ * 选是写进 ~/.zhiqu/trusted.json、重读配置；选否这一次按不信任跑。exec、-p、非终端不问（调用方不叫它）。
+ */
+export async function askTrust(root, ui) {
+  if (isTrusted(root)) return false;
+  const needed = projectTrustNeeded(root);
+  if (!needed.length) return false;
+  ui.line(`这个项目里有项目配置：${needed.join('、')}。它们能改档位、服务器地址、允许的命令，能在你的电脑上起 MCP 进程，能往系统提示里加指令。`);
+  const pick = await ui.choose('信任这个项目、用它的配置吗？（克隆来的、不认识的仓库选否）', [
+    { key: 'y', label: '信任（记在 ~/.zhiqu/trusted.json，以后不再问）' },
+    { key: 'n', label: '这一次不用（按没信任跑）' },
+  ], 'n');
+  if (pick !== 'y') return false;
+  setTrusted(root, true);
+  return true;
+}
 
 function broadRoot(dir) {
   const d = path.resolve(dir);
@@ -478,7 +513,9 @@ async function runAgent(cwd, flags) {
     ui.error(`不在 ${root} 下运行：这里是家目录或根目录，工作区会大到把不相干的东西都卷进来。请 cd 到项目目录（确实要的话加 --allow-broad-root）`);
     return 1;
   }
-  const settings = resolveSettings(root, flags);
+  let settings = resolveSettings(root, flags);
+  // 项目信任（第二百零八轮）：交互式才问；问过信任了，重读一遍（档位、服务器、命令白名单换成项目的），不再报「没信任过」
+  if (!flags.exec && !flags.print && ui.interactive && process.stdin.isTTY && await askTrust(root, ui)) settings = resolveSettings(root, flags);
   // 配置上的问题（坏掉的配置文件、项目设置里的令牌）一开头就说 —— 原来只在交互横幅的末尾说，-p 单发时一句都不说；
   // 而 config.json 坏了的话下一句就是「还没登录」，不先说清原因，用户只会去重新登录
   for (const w of settings.warnings) ui.warn(w);

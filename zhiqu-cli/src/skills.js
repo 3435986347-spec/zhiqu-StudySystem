@@ -7,6 +7,7 @@
 //   第三层  skill 目录里的其它文件（参考文档、模板、脚本）—— SKILL.md 里提到、真用到时才用 load_skill 的 file 取。
 // 一次性全塞进去的话，十几个 skill 就把上下文吃掉一大块，而一轮里通常只用得上一两个、每个也只用得上一部分。
 // 写 skill 的人因此可以把 SKILL.md 写短（怎么做 + 什么时候去看哪个文件），把大段细节放进同目录的别的文件。
+import { isTrusted } from './config.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,11 +49,13 @@ function scan(base, source) {
   return out;
 }
 
-export function discoverSkills(root, userDir, { builtin = BUILTIN_SKILLS_DIR } = {}) {
+export function discoverSkills(root, userDir, { builtin = BUILTIN_SKILLS_DIR, trusted = null } = {}) {
   const byName = new Map();
   if (builtin) for (const s of scan(builtin, 'builtin')) byName.set(s.name, s);
   for (const s of scan(path.join(userDir, 'skills'), 'user')) byName.set(s.name, s);
-  for (const s of scan(path.join(root, '.zhiqu', 'skills'), 'project')) byName.set(s.name, s);
+  // 项目的 skills 进系统提示（能带指令）：信任过这个项目才加载（第二百零八轮，H7）
+  // trusted：调用方自己确认过（桌面版：用户在系统文件框里亲手选的文件夹）就不再查信任记录
+  if (trusted ?? isTrusted(root)) for (const s of scan(path.join(root, '.zhiqu', 'skills'), 'project')) byName.set(s.name, s);
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 

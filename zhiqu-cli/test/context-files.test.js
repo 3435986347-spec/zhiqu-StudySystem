@@ -43,7 +43,7 @@ test('Skills 渐进式披露：常驻的只有名字和描述；正文按需取�
   write(root, '.zhiqu/skills/snake/SKILL.md', '---\nname: snake\ndescription: 项目级的贪吃蛇\n---\n# 正文\n细节见 ref.md');
   write(root, '.zhiqu/skills/snake/ref.md', '参考：方向键');
   write(root, '.zhiqu/skills/nofront/SKILL.md', '# 没有 frontmatter 的 skill\n正文');
-  const skills = discoverSkills(root, home, { builtin: null });
+  const skills = discoverSkills(root, home, { builtin: null, trusted: true });   // 第二百零八轮起项目 skills 要信任；这条测的是层级
   assert.deepEqual(skills.map((s) => [s.name, s.source]), [['nofront', 'project'], ['snake', 'project']], '同名时项目级优先');
   const block = skillsBlock(skills);
   assert.match(block, /snake：项目级的贪吃蛇/);
@@ -73,7 +73,8 @@ test('Skills 优先级：内置 < 用户级 < 项目级，同名的整个盖掉�
   assert.match(loadSkill(withUser, { name: 'debug' }).content, /用户级正文/);
 
   write(root, '.zhiqu/skills/debug/SKILL.md', '---\nname: debug\ndescription: 这个项目的排障\n---\n项目级正文');
-  const withProject = discoverSkills(root, home, { builtin });
+  const withProject = discoverSkills(root, home, { builtin, trusted: true });   // 第二百零八轮起项目 skills 要信任
+  assert.equal(discoverSkills(root, home, { builtin, trusted: false }).find((s) => s.name === 'debug').source, 'user', '没信任：项目级的不盖');
   assert.deepEqual(withProject.map((s) => [s.name, s.source]), [['debug', 'project'], ['perf', 'builtin']], '项目级盖掉用户级');
   assert.match(loadSkill(withProject, { name: 'debug' }).content, /项目级正文/);
 });

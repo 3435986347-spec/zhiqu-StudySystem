@@ -142,8 +142,11 @@ zhiqu --goal "修好所有失败的测试" --mode auto < /dev/null   无人值�
 <项目>/.zhiqu/system.md       项目级系统内容，优先于 ~/.zhiqu/system.md
 <项目>/.zhiqu/skills/<名字>/SKILL.md
 <项目>/.zhiqu/mcp.json
+~/.zhiqu/trusted.json         信任过的项目（上面这四样只在信任过的项目里用）
 <项目>/.zhiqu/setup.json + sessions/*.jsonl   会话记录（/resume 用；已在 .zhiqu/.gitignore 里忽略）
 ```
+
+**项目要先信任**：克隆来的仓库里也可能带着 `.zhiqu/settings.json`、`mcp.json`、`skills/`、`system.md`，它们能改档位、服务器地址、允许的命令，能在你的电脑上起 MCP 进程，能往系统提示里加指令。所以没信任过的项目里这四样一律不用：在终端里启动时会问一次「信任这个项目吗」（选是记进 `~/.zhiqu/trusted.json`，以后不再问；选否这一次照常跑，只是不用它们）；`zhiqu exec`、`-p` 不问，按没信任跑，并在开头说一句忽略了什么。`zhiqu trust` 信任当前目录，`zhiqu trust --remove` 撤销。信任过的项目，`mcp.json` 里的 `${环境变量}` 也只展开 `~/.zhiqu/config.json` 的 `"mcpEnv": ["变量名"]` 里点名的（你自己的 `~/.zhiqu/mcp.json` 不受限）。
 
 **Skills 渐进式披露**：平时上下文里只有每个 skill 的名字和一句描述（`SKILL.md` 的 frontmatter）；
 任务对得上时模型用 `load_skill` 取正文；正文里提到的参考文件、脚本，真用到时再按需取。

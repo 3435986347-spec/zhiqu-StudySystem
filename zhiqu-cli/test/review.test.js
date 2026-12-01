@@ -313,7 +313,13 @@ test('read_file 不读的类型，diff 也不交给模型：.env 的内容不出
   // 项目设置把类型放开了，就和 read_file 一样读得到
   write(root, '.zhiqu/settings.json', JSON.stringify({ extensions: ['js', 'env', 'json'] }));
   const open = await fakeServer(t, [answer()]);
-  assert.equal((await zhiqu([], { url: open.url, root })).code, 0);
+  // 第二百零八轮起项目设置要先信任：没信任时放开的类型不算，.env 照样不进提示
+  const home = tmpdir();
+  const untrusted = await fakeServer(t, [answer()]);
+  assert.equal((await zhiqu([], { url: untrusted.url, root, home })).code, 0);
+  assert.ok(!promptOf(untrusted.seen[0]).includes('new-secret-value'), '没信任的项目设置放开不了类型');
+  assert.equal((await runZhiqu('trust', [], { url: open.url, root, home })).code, 0);
+  assert.equal((await zhiqu([], { url: open.url, root, home })).code, 0);
   assert.ok(promptOf(open.seen[0]).includes('new-secret-value'), '和 read_file 同一条规矩');
 });
 

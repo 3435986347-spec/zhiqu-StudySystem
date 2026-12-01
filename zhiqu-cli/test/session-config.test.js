@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { SessionStore, dropDanglingToolCalls } from '../src/session.js';
-import { loadProjectSettings, normalizeMode, resolveSettings, systemContent, resetSystemContent } from '../src/config.js';
+import { loadProjectSettings, normalizeMode, resolveSettings, setTrusted, systemContent, resetSystemContent } from '../src/config.js';
 import { BUILTIN_SYSTEM_PROMPT } from '../src/prompt.js';
 import { tmpdir, write } from './helpers.js';
 
@@ -64,6 +64,8 @@ test('项目 settings.json 里的 token 一律忽略并提示（这个文件可�
   write(process.env.ZHIQU_HOME, 'config.json', JSON.stringify({ server: 'http://user', token: 'zqp_user', mode: 'auto' }));
   const root = tmpdir();
   write(root, '.zhiqu/settings.json', JSON.stringify({ server: 'http://project', token: 'zqp_leaked' }));
+  // 第二百零八轮起项目配置要先信任；这条测的是层级，按信任过的项目测
+  setTrusted(root, true);
   const { settings, warnings } = loadProjectSettings(root);
   assert.equal(settings.token, undefined);
   assert.match(warnings[0], /token 已忽略/);
@@ -84,6 +86,8 @@ test('CLI 默认不限轮（0），用户和项目已有的轮数设置仍优先
     write(process.env.ZHIQU_HOME, 'config.json', JSON.stringify({ maxRounds: 100 }));
     assert.equal(resolveSettings(root).maxRounds, 100);
     write(root, '.zhiqu/settings.json', JSON.stringify({ maxRounds: 90 }));
+  // 第二百零八轮起项目配置要先信任；这条测的是层级，按信任过的项目测
+    setTrusted(root, true);
     assert.equal(resolveSettings(root).maxRounds, 90);
   } finally {
     if (previousHome == null) delete process.env.ZHIQU_HOME;
@@ -115,6 +119,8 @@ test('系统内容：第一次写一份；没改过的副本跟着内置更新�
   assert.equal(fs.readFileSync(file, 'utf8'), '我自己的系统内容');
 
   write(root, '.zhiqu/system.md', '项目的系统内容');
+  assert.notEqual(systemContent(root).source, 'project', '第二百零八轮：没信任的项目 system.md 不用');
+  setTrusted(root, true);
   assert.equal(systemContent(root).source, 'project');
   resetSystemContent();
   assert.equal(fs.readFileSync(file, 'utf8'), BUILTIN_SYSTEM_PROMPT);

@@ -70,7 +70,7 @@
 - **子进程与 MCP 服务器都不继承命令行的环境**（那里有 `ZHIQU_TOKEN`）。子进程的 HOME 是这个进程自己的空目录（`childHome`，第九十轮；原来是工作区，仓库里带的 `.gitconfig`、Python 用户 site 里的 `sitecustomize.py` 会被当成用户自己的配置执行）。超时杀整个进程组（`detached` + `kill(-pid)`）：
   只杀父进程的话孙子进程攥着管道，close 永远等不到 —— 这条判据因此自带 15 秒时限。
 - **配置在 `.zhiqu/`**：`~/.zhiqu/config.json`（600）、`system.md`（第一次写一份内置系统提示，没改过的跟着内置更新，
-  改过的不动）；项目 `.zhiqu/settings.json` **不收令牌**。项目说明文件是 `ZHIQU.md`（同目录没有才读 `CLAUDE.md`，
+  改过的不动）；项目 `.zhiqu/settings.json` **不收令牌**。**项目配置要先信任**（第二百零八轮，H7，`config.js` 的 `isTrusted` / `TRUSTED_KEYS`）：没信任过的项目，`settings.json` 里的 mode / server / model / effort / maxRounds / execTimeoutMs / allowedCommands / extensions 不认，`mcp.json` 不启动，`skills/`、`system.md` 不用；信任记录只在 `~/.zhiqu/trusted.json`（按真实路径，子目录不沾光）；交互式启动问一次，exec / -p 不问；项目 MCP 的 `${VAR}` 只展开用户级 `mcpEnv` 放行的。桌面版的本机代码助手不查信任记录：根目录只认用户在系统文件框里亲手选的（`hostSkills` 传 `trusted: true`）。项目说明文件是 `ZHIQU.md`（同目录没有才读 `CLAUDE.md`，
   **不读 `AGENTS.md`** —— 用户定的，和 Codex 的重复）。Skills 三层渐进式披露。会话在 `.zhiqu/sessions/*.jsonl`，
   `/resume` 重放，没有结果的工具调用补「被中断」。
 - **测试**：`cd zhiqu-cli && npm test`；端到端用 `test/fixtures/mock-model.cjs`（脚本化的 OpenAI 兼容假模型）与

@@ -88,6 +88,8 @@ export function describeBroken(file, error, root) {
   const shown = file.startsWith(userDir()) ? file.replace(os.homedir(), '~') : path.relative(root || process.cwd(), file) || file;
   const effect = path.basename(file) === 'config.json' && file.startsWith(userDir())
     ? '这次按没有这个文件算 —— 登录信息和个人设置都读不到'
+    : path.basename(file) === 'trusted.json'
+      ? '这次所有项目都按没信任算（项目配置不用）；zhiqu trust 会重写一份'
     : path.basename(file) === 'settings.json'
       ? '里面的设置（允许的命令、档位等）这次都不生效'
       : '这次按没有这个文件算';
@@ -139,10 +141,59 @@ export function loadProjectSettings(root) {
   return { settings: settings || {}, warnings };
 }
 
-/** 各层合在一起：命令行参数 > 环境变量 > 项目 > 用户 > 默认。 */
+// ── 项目要先信任（第二百零八轮，H7）────────────────────────────────────────
+// 克隆一个仓库跑一次 zhiqu：仓库里的 .zhiqu/settings.json 原来能把档位设成 auto、把 server 指到别的主机（命令行带着用户的令牌发过去）、
+// 改允许的命令；.zhiqu/mcp.json 一启动就拉起进程；.zhiqu/skills、.zhiqu/system.md 进系统提示。没信任过的项目这些一律不认。
+// 信任记录只在用户级的 ~/.zhiqu/trusted.json（项目里写一份不算），按真实路径认（软链、结尾的 / 都是同一个）。
+/** 项目设置里要信任才认的键；sandboxNetwork、agents 这些本来就只认用户级 */
+export const TRUSTED_KEYS = ['mode', 'server', 'model', 'effort', 'maxRounds', 'execTimeoutMs', 'allowedCommands', 'extensions'];
+const trustFile = () => path.join(userDir(), 'trusted.json');
+const realDir = (dir) => { try { return fs.realpathSync(path.resolve(dir)); } catch { return path.resolve(dir); } };
+
+function trustedList() {
+  // 坏了：按没信任算，并且记进 brokenFiles 说出来（readJson 的规矩，不悄悄当没有）；zhiqu trust 会重写一份好的
+  const j = readJson(trustFile(), {}) || {};
+  return Array.isArray(j.projects) ? j.projects.filter((p) => typeof p === 'string') : [];
+}
+
+export function isTrusted(root) {
+  return trustedList().includes(realDir(root));
+}
+
+export function setTrusted(root, yes) {
+  const dir = realDir(root);
+  const list = trustedList().filter((p) => p !== dir);
+  if (yes) list.push(dir);
+  fs.mkdirSync(userDir(), { recursive: true, mode: 0o700 });
+  writeFileAtomic(trustFile(), `${JSON.stringify({ projects: list.sort() }, null, 2)}\n`, 0o600);
+  return dir;
+}
+
+/** 这个项目里有哪些东西要信任了才用：给启动时那一问、zhiqu trust 说清是什么 */
+export function projectTrustNeeded(root) {
+  const out = [];
+  const settings = readJson(path.join(root, '.zhiqu', 'settings.json'), {}) || {};
+  const keys = TRUSTED_KEYS.filter((k) => settings[k] != null);
+  if (keys.length) out.push(`.zhiqu/settings.json（${keys.join('、')}）`);
+  if (fs.existsSync(path.join(root, '.zhiqu', 'mcp.json'))) out.push('.zhiqu/mcp.json');
+  try { if (fs.readdirSync(path.join(root, '.zhiqu', 'skills')).length) out.push('.zhiqu/skills'); } catch { /* 没有 */ }
+  if (fs.existsSync(path.join(root, '.zhiqu', 'system.md'))) out.push('.zhiqu/system.md');
+  return out;
+}
+
+/** 各层合在一起：命令行参数 > 环境变量 > 项目（信任过才认）> 用户 > 默认。 */
 export function resolveSettings(root, flags = {}) {
   const user = loadUserConfig();
-  const { settings: project, warnings } = loadProjectSettings(root);
+  const loaded = loadProjectSettings(root);
+  const { warnings } = loaded;
+  const projectTrusted = isTrusted(root);
+  let project = loaded.settings;
+  if (!projectTrusted) {
+    const ignored = TRUSTED_KEYS.filter((k) => project[k] != null);
+    const needed = projectTrustNeeded(root);
+    if (needed.length) warnings.push(`没信任过这个项目，没用它的项目配置：${ignored.length ? `.zhiqu/settings.json 里的 ${ignored.join('、')}` : ''}${ignored.length && needed.length > 1 ? '，' : ''}${needed.filter((n) => !n.startsWith('.zhiqu/settings.json')).join('、')}。看过觉得没问题的话运行 zhiqu trust`);
+    project = Object.fromEntries(Object.entries(project).filter(([k]) => !TRUSTED_KEYS.includes(k)));
+  }
   const pick = (key, envName) => flags[key] ?? (envName ? process.env[envName] : undefined) ?? project[key] ?? user[key];
   const mode = normalizeMode(pick('mode')) || 'ask';
   return {
@@ -170,7 +221,8 @@ export function resolveSettings(root, flags = {}) {
     showThinking: Boolean(flags.verbose ?? user.showThinking ?? false),
     extensions: project.extensions ?? user.extensions ?? null,
     // 只说这一次读的那两份：同一个进程里读过别的目录的坏文件（测试、登录后重读）不该混进来
-    warnings: warnings.concat([path.join(userDir(), 'config.json'), path.join(root, '.zhiqu', 'settings.json')]
+    projectTrusted,
+    warnings: warnings.concat([path.join(userDir(), 'config.json'), trustFile(), path.join(root, '.zhiqu', 'settings.json')]
       .filter((f) => brokenFiles.has(f)).map((f) => describeBroken(f, brokenFiles.get(f), root))),
   };
 }
@@ -192,7 +244,8 @@ const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
  */
 export function systemContent(root) {
   const projectFile = path.join(root, '.zhiqu', 'system.md');
-  if (fs.existsSync(projectFile)) {
+  // 项目的 system.md 整个换掉系统提示：信任过才用（第二百零八轮）
+  if (fs.existsSync(projectFile) && isTrusted(root)) {
     return { text: fs.readFileSync(projectFile, 'utf8'), source: 'project', file: projectFile, notice: null };
   }
   const file = path.join(userDir(), 'system.md');

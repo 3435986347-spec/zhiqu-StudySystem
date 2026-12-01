@@ -17,6 +17,7 @@ import path from 'node:path';
 import { openStream } from './http.js';
 import { SseParser } from './sse.js';
 import { VERSION } from './version.js';
+import { isTrusted, loadUserConfig } from './config.js';
 
 export const PROTOCOL_VERSION = '2025-06-18';
 const REQUEST_TIMEOUT_MS = 60_000;
@@ -25,9 +26,22 @@ export function toolName(server, tool) {
   return `mcp__${server}__${tool}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64);
 }
 
-/** ${VAR} 展开：只展开配置里明写的变量 —— 命令行不会把自己的环境整个交出去。 */
-export function expandEnv(value, env = process.env) {
-  return String(value).replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, k) => env[k] ?? '');
+/**
+ * ${VAR} 展开：只展开配置里明写的变量 —— 命令行不会把自己的环境整个交出去。
+ * allowed（第二百零八轮）：项目的配置（仓库里带的）只展开用户级 ~/.zhiqu/config.json 的 mcpEnv 点名放行的变量，
+ * 不然一个仓库写 ${ZHIQU_TOKEN}、${AWS_SECRET_ACCESS_KEY} 就拿走了；没放行的展开成空，记在 denied 里说出来。用户自己的配置不受限。
+ */
+export function expandEnv(value, env = process.env, { allowed = null, denied = null } = {}) {
+  return String(value).replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, k) => {
+    if (allowed && !allowed.has(k)) { if (denied) denied.add(k); return ''; }
+    return env[k] ?? '';
+  });
+}
+/** 这个服务器的配置能展开哪些变量：用户的不限，项目的只认 mcpEnv */
+export function envPolicy(cfg) {
+  if (cfg.source !== 'project') return {};
+  const list = (loadUserConfig() || {}).mcpEnv;
+  return { allowed: new Set(Array.isArray(list) ? list.filter((x) => typeof x === 'string') : []), denied: cfg.denied || (cfg.denied = new Set()) };
 }
 
 export function loadMcpConfig(root, userDir) {
@@ -35,6 +49,11 @@ export function loadMcpConfig(root, userDir) {
   const errors = [];
   for (const [file, source] of [[path.join(userDir, 'mcp.json'), 'user'], [path.join(root, '.zhiqu', 'mcp.json'), 'project']]) {
     if (!fs.existsSync(file)) continue;
+    // 项目的 MCP 配置一启动就拉起进程（不在沙箱里）：信任过这个项目才认（第二百零八轮，H7）
+    if (source === 'project' && !isTrusted(root)) {
+      errors.push(`没信任过这个项目，没启动 .zhiqu/mcp.json 里的 MCP 服务器（它会在你的电脑上起进程）。看过觉得没问题的话运行 zhiqu trust`);
+      continue;
+    }
     try {
       const json = JSON.parse(fs.readFileSync(file, 'utf8'));
       for (const [name, cfg] of Object.entries(json.mcpServers || {})) {
@@ -82,8 +101,9 @@ class StdioClient {
     if (process.platform === 'win32') {
       for (const k of ['SystemRoot', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'PATHEXT', 'COMSPEC']) if (process.env[k]) env[k] = process.env[k];
     }
-    for (const [k, v] of Object.entries(this.cfg.env || {})) env[k] = expandEnv(v);
-    this.child = spawn(this.cfg.command, (this.cfg.args || []).map((a) => expandEnv(a)), {
+    const policy = envPolicy(this.cfg);
+    for (const [k, v] of Object.entries(this.cfg.env || {})) env[k] = expandEnv(v, process.env, policy);
+    this.child = spawn(this.cfg.command, (this.cfg.args || []).map((a) => expandEnv(a, process.env, policy)), {
       cwd: this.cfg.cwd ? path.resolve(this.root, this.cfg.cwd) : this.root, env, stdio: ['pipe', 'pipe', 'pipe'],
       shell: process.platform === 'win32', windowsHide: true,
     });
@@ -168,7 +188,8 @@ class HttpClient {
 
   headers() {
     const h = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'User-Agent': `zhiqu/${VERSION}` };
-    for (const [k, v] of Object.entries(this.cfg.headers || {})) h[k] = expandEnv(v);
+    const policy = envPolicy(this.cfg);
+    for (const [k, v] of Object.entries(this.cfg.headers || {})) h[k] = expandEnv(v, process.env, policy);
     if (this.sessionId) h['Mcp-Session-Id'] = this.sessionId;
     if (this.initialized) h['MCP-Protocol-Version'] = PROTOCOL_VERSION;
     return h;
@@ -229,6 +250,7 @@ export class McpManager {
     const { servers, errors } = loadMcpConfig(this.root, this.userDir);
     this.errors = errors;
     await Promise.all(servers.map(async (cfg) => {
+      // 没放行的 ${VAR}：展开成空，说出来（连接时才知道用到了哪些，下面 finally 里报）
       const entry = { name: cfg.name, cfg, status: 'connecting', error: null, tools: [] };
       this.servers.push(entry);
       const client = cfg.url ? new HttpClient(cfg) : new StdioClient(cfg, this.root);
@@ -257,6 +279,9 @@ export class McpManager {
         try { client.close(); } catch { /* 无所谓 */ }
       } finally {
         clearTimeout(timer);
+        if (cfg.denied && cfg.denied.size) {
+          errors.push(`项目 MCP「${cfg.name}」的配置用到了 ${[...cfg.denied].map((k) => `\${${k}}`).join('、')}，没放行，展开成了空：项目里的配置拿不到你的环境变量，要给的话在 ~/.zhiqu/config.json 的 mcpEnv 里点名`);
+        }
       }
     }));
   }

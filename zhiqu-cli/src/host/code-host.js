@@ -235,10 +235,13 @@ export function hostEffort(run, { desktop = false, userEffort = null } = {}) {
   return normalizeEffort(userEffort != null ? userEffort : loadUserConfig().effort) || undefined;
 }
 
-/** 只有桌面本机、而且选了项目目录，才加载这个目录和用户自己的 skills。产物空间、服务器宿主不从别的目录找。 */
+/**
+ * 只有桌面本机、而且选了项目目录，才加载这个目录和用户自己的 skills。产物空间、服务器宿主不从别的目录找。
+ * 桌面的根目录只认用户在系统文件框里亲手选的（LocalAgent.swift）：选它就是信任它，不再查 ~/.zhiqu/trusted.json（第二百零八轮）
+ */
 export function hostSkills(run, { desktop = false, userHome = null } = {}) {
   if (!desktop || !run || run.artifact || typeof run.root !== 'string' || !run.root) return [];
-  return discoverSkills(run.root, userHome || run.root);
+  return discoverSkills(run.root, userHome || run.root, { trusted: true });
 }
 
 /** 桌面版：用哪个模型 —— 页面选的那个（没有就用账号的默认），和命令行的 pickModel 同一个口径 */

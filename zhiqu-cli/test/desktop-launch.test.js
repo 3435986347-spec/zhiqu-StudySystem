@@ -70,6 +70,9 @@ test('换到网站的说法照地址从哪来的说：环境变量、项目设�
     assert.match(await hint(resolveSettings(root).serverSource), /zhiqu login --server https:\/\/zhiqustudy\.com/);
 
     write(root, '.zhiqu/settings.json', JSON.stringify({ server: 'http://127.0.0.1:47615' }));
+    // 第二百零八轮起项目设置要先信任：没信任时地址不从项目来
+    assert.equal(resolveSettings(root).serverSource, 'user');
+    (await import('../src/config.js')).setTrusted(root, true);
     assert.equal(resolveSettings(root).serverSource, 'project');
     const project = await hint(resolveSettings(root).serverSource);
     assert.match(project, /\.zhiqu\/settings\.json/);

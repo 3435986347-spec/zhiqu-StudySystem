@@ -218,3 +218,4 @@
 | [第二百零五轮](round-205.md) | 上一个 agent 留下的子 agent 共享内存接成真的（share / shared 工具、停下放锁、/agents 标记、重叠文件进 wait_agent）；授权不回流给主 agent；写同一个文件说清是哪个 worker 改的 | `subagent-isolation.test.js` 11 条，扰动 14 处；全量 852 / 1 / 22 |
 | [第二百零六轮](round-206.md) | 供应商说上下文超长：认出来（OpenAI / Anthropic / DeepSeek / 中转 / 网关转述，限流不算），当场压缩、再不行拿掉最大的几条，最多试 3 次 | `context-overflow.test.js` 7 条，扰动 8 处；全量 858 / 1–2 / 22 |
 | [第二百零七轮](round-207.md) | 命令结束后留下的后台进程不再拖到超时：trap 只认作业表，子 shell 起的不在表里；主进程退出后排空 300ms 再按进程组清掉 | 新判据 2 条；高负载下 60 次 0 失败（修之前 30 次 1 次 30 秒）；全量 861 / 1 / 22 |
+| [第二百零八轮](round-208.md) | 项目配置要先信任：没信任过的项目不认 settings.json 的档位 / 服务器 / 命令白名单等，不启动 mcp.json，不用 skills / system.md；交互式启动问一次，`zhiqu trust`；项目 MCP 的 `${VAR}` 只展开 mcpEnv 放行的 | `trust.test.js` 11 条，扰动 13 处；暴力测试里令牌没到恶意 MCP 手里；全量 872 / 1 / 22 |
