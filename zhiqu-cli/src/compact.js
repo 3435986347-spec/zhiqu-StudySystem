@@ -237,6 +237,34 @@ function clearedArgs(call, raw, spilled) {
  * limit：占用（不含系统提示）过了它才清，清到它的一半为止；imagesOnly 时只管图。
  * spill(text)：把要清掉的命令输出另存一份、返回路径（没有就不存，占位里说「再做一次」）。
  */
+/**
+ * 历史里还看得见整份内容的文件（第二百轮，M6）：read_file 读全的结果（标题「【路径，共 N 行…】」，没被清成占位），
+ * 或者参数还在的整份 write_file（不是 append）。返回 { reads: 显示路径, writes: 调用里写的路径 }，由 LocalTools.forgetUnseen 对账。
+ */
+export function visibleFullFiles(messages) {
+  const names = new Map();
+  const writes = [];
+  for (const m of messages) {
+    if (m.role !== 'assistant' || !Array.isArray(m.tool_calls)) continue;
+    for (const tc of m.tool_calls) {
+      const name = tc.function && tc.function.name;
+      names.set(tc.id, name);
+      if (name !== 'write_file') continue;
+      let a;
+      try { a = JSON.parse(tc.function.arguments || '{}'); } catch { continue; }
+      // 清理过的参数没有 content，这里自然认不上
+      if (a && typeof a.path === 'string' && typeof a.content === 'string' && !a.append) writes.push(a.path);
+    }
+  }
+  const reads = new Set();
+  for (const m of messages) {
+    if (m.role !== 'tool' || typeof m.content !== 'string' || names.get(m.tool_call_id) !== 'read_file') continue;   // 清理占位以「（」开头，认不成标题
+    const head = /^【([^】\n]+?)，共 \d+ 行/.exec(m.content);
+    if (head) reads.add(head[1]);
+  }
+  return { reads, writes };
+}
+
 export function clearStale(messages, { limit, minFree, spill = null } = {}) {
   const total = estimateMessages(messages);
   const images = messages.map((m, i) => (m.role === 'user' && hasImage(m) ? i : -1)).filter((i) => i >= 0);

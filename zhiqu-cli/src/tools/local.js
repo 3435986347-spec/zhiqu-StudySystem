@@ -843,6 +843,24 @@ export class LocalTools {
   }
 
   /** 两个工具后面是同一套检查：读过、没被别人改过、读全了才能整份写、UTF-8、大小 */
+  /**
+   * 压缩拿走了整份内容的文件，降成「没读全」（第二百轮，M6）：原来 known.full 一直是 true，模型可以凭记忆整份重写一个早就看不到的文件。
+   * hash 留着：edit_file 只要求读过、没被别处改过，照常能用；整份重写要先重新 read_file。
+   */
+  forgetUnseen({ reads = new Set(), writes = [] } = {}) {
+    const seen = new Set(reads);
+    for (const p of writes) {
+      const rel = this.inWorkspace({ path: p }, 'path').path;
+      const w = this.guard.resolveWritable(rel);
+      if (w && w.path) seen.add(this.guard.display(w.path));
+    }
+    let n = 0;
+    for (const [rel, k] of this.known) {
+      if (k.full && !seen.has(rel)) { this.known.set(rel, { ...k, full: false }); n++; }
+    }
+    return n;
+  }
+
   prepareChange(args, replacing) {
     args = this.inWorkspace(args, 'path');
     const target = this.changeTarget(args.path);

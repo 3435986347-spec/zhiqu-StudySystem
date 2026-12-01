@@ -22,7 +22,7 @@ import { patchFiles } from './tools/patch.js';
 import { describeBoundary, READ_ONLY, WORKSPACE_WRITE } from './tools/sandbox.js';
 import { loadSkill, loadSkillSchema } from './skills.js';
 import { buildSystemMessage, environmentBlock, today } from './prompt.js';
-import { clearStale, compactMessages, generatedUser, minClear, needsCompaction, shedLargest, softCompactable, softKeep, softLimit, SUMMARY_INSTRUCTIONS } from './compact.js';
+import { clearStale, compactMessages, generatedUser, minClear, needsCompaction, shedLargest, softCompactable, softKeep, softLimit, SUMMARY_INSTRUCTIONS, visibleFullFiles } from './compact.js';
 import { dropDanglingToolCalls, messageKey } from './session.js';
 import { ApiError } from './api.js';
 import { sleep } from './http.js';
@@ -1794,6 +1794,7 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
   let continuations = 0;
   let nudged = false;
   let claimChecked = false;
+  let emptyNudged = false;   // 空回复推回过一次（第二百轮，M5）
   let compactStreak = 0;
   let turnCompactions = 0;
   let turnClears = 0;
@@ -1835,6 +1836,7 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
     const used = usedTokens(ctx);
     const soft = !forced && !boundary && !over(ctx, window) && softCompactable(window) && !swept.cleared && !swept.args
       && used > softLimit(window) && !(ctx.softCompactStuckAt && used < ctx.softCompactStuckAt + minClear(window));
+    const rewrote = round === 0 || Boolean(swept.cleared || swept.args) || forced || boundary || soft || over(ctx, window);
     if (forced || boundary || soft || over(ctx, window)) {
       const squeezed = await compactNow(ctx, signal, { soft });
       if (squeezed.summarized) turnCompactions++;
@@ -1866,6 +1868,8 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
     if (unfinished(ctx.todos).length && !todoInHistory(ctx.messages)) {
       record(ctx, { role: 'user', content: `（任务清单里还有 ${unfinished(ctx.todos).length} 项没做完，对话压缩过，再说一遍）\n\n${todoBlock(ctx.todos)}` }, 'system');
     }
+    // 整份内容已经不在历史里的文件降成「没读全」（第二百轮，M6）：只在这一句的第一轮（历史可能是压缩过的、接回来的）和这一轮清过 / 压过时对账
+    if (rewrote && ctx.local && ctx.local.forgetUnseen) ctx.local.forgetUnseen(visibleFullFiles(ctx.messages));
     const tools = toolset(ctx);
     const offered = new Map(tools.map((t) => [t.schema.function.name, t.kind]));
     // 省略旧思考是改写历史，从那条起缓存全部失效（评测上约 1.6 个点，按价算约一成花费）；省下的那点 token 按命中价不值 —— 吃紧了才做
@@ -1934,6 +1938,14 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
       break;
     }
 
+    // 既没正文也没调工具（第二百轮，M5）：DeepSeek 开着思考时只有思考、没有正文并不少见，原来直接当结论结束。
+    // 推回一次；这条空的不进历史（Anthropic 不收内容为空的 assistant 消息）。用户中途补了话就带着补充接着做，不用推
+    if (!calls.length && !String(message.content || '').trim() && !emptyNudged && !(inbox && inbox.size())) {
+      emptyNudged = true;
+      guard(ctx, 'empty_reply');
+      record(ctx, { role: 'user', content: '（上一条回复没有正文，也没有调用工具。请给出结论，或者继续调用工具。）' }, 'system');
+      continue;
+    }
     record(ctx, message);
     if (!calls.length) {
       finalText = message.content || '';
