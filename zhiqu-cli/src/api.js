@@ -12,7 +12,7 @@
 // 业务错误（code != 200）、登录失效一律不重试。
 import crypto from 'node:crypto';
 import { monotonic } from './clock.js';
-import { HttpError, openStream, request, RETRYABLE_STATUS, retryAfterMs, sleep } from './http.js';
+import { HttpError, MODEL_RETRYABLE_STATUS, openStream, request, RETRYABLE_STATUS, retryAfterMs, sleep } from './http.js';
 import { SseParser } from './sse.js';
 import { USER_AGENT } from './version.js';
 
@@ -178,6 +178,10 @@ export class Api {
     const type = String(res.headers['content-type'] || '');
     if (res.status !== 200 || !type.includes('text/event-stream')) {
       const text = await res.readAll();
+      // 模型流多认 500 / 529（第一百九十九轮）：还没出字，重来是安全的；普通请求的 unwrap 照旧不认
+      if (MODEL_RETRYABLE_STATUS.has(res.status) && !RETRYABLE_STATUS.has(res.status)) {
+        throw new ApiError(`服务器暂时不可用（HTTP ${res.status}）`, { status: res.status, retryable: true });
+      }
       this.unwrap({ status: res.status, headers: res.headers, text });
       throw new ApiError(`服务器没有返回流（HTTP ${res.status}）`, { status: res.status });
     }

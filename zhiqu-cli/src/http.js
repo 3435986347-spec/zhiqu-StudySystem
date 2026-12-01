@@ -38,6 +38,13 @@ export class HttpError extends Error {
 /** 网络层的错误里，哪些值得重试：连接被重置 / 被拒（服务在重启）/ 超时 / DNS 暂时失败。 */
 const RETRYABLE_CODES = new Set(['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ETIMEDOUT', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH', 'ECONNABORTED', 'IDLE_TIMEOUT', 'NO_RESPONSE']);
 export const RETRYABLE_STATUS = new Set([408, 429, 502, 503, 504]);
+/**
+ * 模型流式请求多认 500 和 529（Anthropic 的 overloaded）（第一百九十九轮，H3）。只用在还没出字的模型调用上：
+ * 普通的 GET / POST 照旧不重试 500（服务器自己的 bug 重来也一样）。
+ */
+export const MODEL_RETRYABLE_STATUS = new Set([...RETRYABLE_STATUS, 500, 529]);
+/** 回包正文 / 流里的错误写着过载、限流：不管状态码是几，都是临时的（中转常把它包成 400 / 403 / 200） */
+export const TRANSIENT_ERROR = /overloaded|rate_limit|ratelimit|server_error|temporarily unavailable|try again later/i;
 
 function open(urlString, { method = 'GET', headers = {}, body, signal }) {
   const url = new URL(urlString);

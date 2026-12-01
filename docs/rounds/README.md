@@ -209,3 +209,4 @@
 | [第一百九十六轮](round-196.md) | 每行结果带 CLI 提交号 / 有没有改动 / setup 哈希；`compare.mjs` 按题聚类 bootstrap + 精确 McNemar 做配对比较，题太少不宣称 | `compare.test.mjs` 11 条（扰动 9 处各红一条）；全量 783 / 1 / 22 |
 | [第一百九十七轮](round-197.md) | 直连 Anthropic 的 `stop_reason` 照网关那张表翻（`max_tokens` 截断认得出）；exec 轮数用完退出码 3、不拿被推回去的那句当结论 | 新判据 3 条先红后绿，扰动 3 处；全量 786 / 1 / 22 |
 | [第一百九十八轮](round-198.md) | 摘要分块按 token 算：中文会话一块不再到 1.5 倍窗口，单条超长按 token 掐头去尾 | `compact-chunks.test.js` 3 条先红后绿，扰动 3 处；全量 789 / 1 / 22 |
+| [第一百九十九轮](round-199.md) | 模型调用重试：多认 500 / 529 / 流内过载 / 出字前断开，指数退避最多 6 次、总 2 分钟；OpenAI 兼容流的 error 不再变成空回答；直连读 Retry-After | `model-retry.test.js` 9 条，扰动 7 处；全量 798 / 1 / 22 |

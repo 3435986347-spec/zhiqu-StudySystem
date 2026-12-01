@@ -7,7 +7,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Api, ApiError } from '../src/api.js';
-import { archiveTurn, flushArchive, runTurn } from '../src/agent.js';
+import { archiveTurn, flushArchive, MODEL_RETRY, runTurn } from '../src/agent.js';
 import { SessionStore } from '../src/session.js';
 import { LocalTools } from '../src/tools/local.js';
 import { startFakeHarness } from './fixtures/fake-harness.js';
@@ -258,12 +258,13 @@ test('模型调用：已经输出了一半才断线 —— 不重试（重来会
   } finally { await s.close(); }
 });
 
-test('模型调用：重试有上限（最多三次），全失败就把原因报出来', { timeout: 20_000 }, async () => {
+// 第一百九十九轮（H3）起最多重试 6 次（一共 7 次请求）、指数退避；这里把等待换成几毫秒，不真等一分钟
+test('模型调用：重试有上限（最多重试 6 次），全失败就把原因报出来', { timeout: 20_000 }, async () => {
   const s = await startFakeHarness({ model: [{ status: 503 }] });
   try {
-    const ctx = ctxFor(new Api({ server: s.url }));
+    const ctx = { ...ctxFor(new Api({ server: s.url })), modelRetry: { ...MODEL_RETRY, baseMs: 5, capMs: 20 } };
     await assert.rejects(runTurn(ctx, '你好'), /暂时不可用/);
-    assert.equal(s.requests.filter((q) => q.route.endsWith('/model/stream')).length, 3);
+    assert.equal(s.requests.filter((q) => q.route.endsWith('/model/stream')).length, 7);
   } finally { await s.close(); }
 });
 

@@ -431,7 +431,18 @@ function truncatedArgs(raw) {
 
 // ── 模型调用 ─────────────────────────────────────────────────────────────
 
-export const MODEL_RETRY_WAITS = [1000, 3000];
+/**
+ * 模型调用的重试（第一百九十九轮，H3）：原来是 [1 秒, 3 秒] 两次，供应商偶发过载一下整轮就失败。
+ * 现在 1 秒起翻倍、单次不超过 30 秒，再加至多 25% 的抖动（几个进程一起被限流时别同一刻再撞上去），最多 6 次，总等待不超过 2 分钟。
+ * 服务器给了 Retry-After 就按它（http.js 已经封顶 30 秒），同样算进总等待。测试和评测可以在 ctx.modelRetry 里换一套。
+ */
+export const MODEL_RETRY = { maxRetries: 6, baseMs: 1000, capMs: 30_000, totalMs: 120_000, jitter: 0.25 };
+/** 第 attempt 次重试（从 0 起）之前等多久；超出总预算返回 null（不再重试） */
+export function modelRetryDelay(attempt, { retryAfter = null, waited = 0, rand = Math.random, policy = MODEL_RETRY } = {}) {
+  const base = Math.min(policy.capMs, policy.baseMs * 2 ** attempt);
+  const wait = retryAfter != null ? retryAfter : Math.min(policy.capMs, Math.round(base * (1 + policy.jitter * rand())));
+  return waited + wait > policy.totalMs ? null : wait;
+}
 /** 一段思考在步骤里最多留多少字（点开看的，不是给模型的） */
 export const THINKING_KEEP = 6000;
 
@@ -440,16 +451,19 @@ export const THINKING_KEEP = 6000;
  * 空闲超时）才重试 —— 已经输出了一半再重来，用户会看到重复的内容，工具调用也可能重复。
  */
 async function callModel(ctx, tools, signal, opts = {}) {
+  const policy = ctx.modelRetry || MODEL_RETRY;
+  let waited = 0;
   for (let attempt = 0; ; attempt++) {
     try {
       return await callModelOnce(ctx, tools, signal, opts);
     } catch (e) {
       if ((e && e.name === 'AbortError') || (signal && signal.aborted)) throw e;
-      const retry = e instanceof ApiError && e.retryable && e.beforeOutput !== false && attempt < MODEL_RETRY_WAITS.length;
-      if (!retry) throw e;
-      const wait = e.retryAfter ?? MODEL_RETRY_WAITS[attempt];
-      ctx.ui.note(`· ${e.message} —— ${(wait / 1000).toFixed(0)} 秒后重试（第 ${attempt + 2} 次）`);
-      await sleep(wait, signal);
+      const retry = e instanceof ApiError && e.retryable && e.beforeOutput !== false && attempt < policy.maxRetries;
+      const wait = retry ? modelRetryDelay(attempt, { retryAfter: e.retryAfter ?? null, waited, policy }) : null;
+      if (wait == null) throw e;
+      waited += wait;
+      ctx.ui.note(`· ${e.message} —— ${wait < 1000 ? (wait / 1000).toFixed(1) : Math.round(wait / 1000)} 秒后重试（第 ${attempt + 2} 次）`);
+      await (ctx.sleepForRetry || sleep)(wait, signal);   // sleepForRetry：判据换掉真等
     }
   }
 }

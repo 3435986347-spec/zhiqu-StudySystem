@@ -9,11 +9,18 @@
 //   anthropic  POST <url>  { model, system, messages, tools, max_tokens, stream: true }，SSE 里是 content_block_*
 // 两者都翻译成服务器那套事件（start / reasoning / delta / tool_call / done），agent.js 不用分家。
 import { ApiError } from './api.js';
-import { HttpError, openStream, RETRYABLE_STATUS } from './http.js';
+import { HttpError, MODEL_RETRYABLE_STATUS, openStream, retryAfterMs, TRANSIENT_ERROR } from './http.js';
 import { SseParser } from './sse.js';
 import { USER_AGENT } from './version.js';
 
 const fail = (message, extra = {}) => new ApiError(message, { beforeOutput: true, ...extra });
+/** 流里的错误：类型 / 代码 / 说明写着过载、限流、服务端错误（Anthropic 的 api_error 也是）就可以重来 */
+const streamError = (err) => {
+  const e = err && typeof err === 'object' ? err : { message: String(err) };
+  const kind = [e.type, e.code, e.status].filter((x) => x != null).join(' ');
+  const retryable = TRANSIENT_ERROR.test(`${kind} ${e.message || ''}`) || /\bapi_error\b/.test(kind) || Number(e.status || e.code) >= 500;
+  return fail(`模型接口报错：${e.message || kind || '未知错误'}`, { retryable });
+};
 
 /**
  * 服务器那套 done 的形状。这一轮的思考挂在 message 上（reasoning_content 或 reasoning_blocks + reasoning_model），
@@ -174,7 +181,9 @@ export class DirectModel {
       }
       // 带着缓存标记被 400：先退回 5 分钟，再去掉，各重试一次（中转报的错不一定提到它）。去掉了还是 400 就照常报错，也不记
       if (mode > 0 && (res.status === 400 || res.status === 422)) continue;
-      throw new ApiError(httpMessage(res.status, text), { status: res.status, retryable: res.status === 429 || RETRYABLE_STATUS.has(res.status) });
+      throw new ApiError(httpMessage(res.status, text), { status: res.status, retryable: MODEL_RETRYABLE_STATUS.has(res.status) || TRANSIENT_ERROR.test(text),
+        // 供应商说了等多久就照着等（封顶 30 秒，见 retryAfterMs）；没说就按自己的退避（第一百九十九轮，原来直连不读这个头）
+        retryAfter: retryAfterMs(res.headers, null) });
     }
     onEvent('start', { contextWindow: null, droppedMessages: 0, elidedToolOutputs: 0 });
     // 收到过实质内容之后再断，就不能自动重来了（会重复输出、工具调用可能重复）
@@ -185,8 +194,10 @@ export class DirectModel {
       return await readOpenAI(res, emit, this.maxTokens, this.model);
     } catch (e) {
       if (e && e.name === 'AbortError') throw e;
-      if (e instanceof ApiError) throw e;
-      throw new ApiError(`回复中断了：和 ${host} 的连接断了（${e.code || e.message}）`, { retryable: false, beforeOutput: !substantive });
+      // 流里的错误（Anthropic 的 error 事件、OpenAI 兼容的 {"error": …}）：出过字就不能重来
+      if (e instanceof ApiError) { if (substantive) e.beforeOutput = false; throw e; }
+      // 还没出字就断了，重来是安全的（第一百九十九轮；原来一律不重试）
+      throw new ApiError(`回复中断了：和 ${host} 的连接断了（${e.code || e.message}）`, { retryable: !substantive, beforeOutput: !substantive });
     }
   }
 }
@@ -307,6 +318,8 @@ async function readOpenAI(res, onEvent, maxTokens, modelName) {
     if (!data || data === '[DONE]') return;
     let json;
     try { json = JSON.parse(data); } catch { return; }
+    // 供应商在流里报错（限流、过载、模型不存在）：原来没有 choices 就跳过，结果是一个空回答（第一百九十九轮）
+    if (json.error) throw streamError(json.error);
     if (json.usage) usage = openaiUsage(json.usage);
     const choice = (json.choices || [])[0];
     if (!choice) return;
@@ -506,7 +519,7 @@ async function readAnthropic(res, onEvent, maxTokens, modelName) {
       usage = mergeUsage(usage, json.message.usage);
       return;
     }
-    if (name === 'error') throw fail(`模型接口报错：${(json.error && json.error.message) || '未知错误'}`);
+    if (name === 'error') throw streamError(json.error || {});
   });
   for await (const chunk of res.body) parser.feed(chunk);
   parser.end();
