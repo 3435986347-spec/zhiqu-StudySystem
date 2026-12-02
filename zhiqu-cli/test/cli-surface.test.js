@@ -131,7 +131,7 @@ test('输入光标是黑底白字方块，移动到字符上时字符变白', as
 test('启动大框和输入框随终端连续缩放，边框不碎、内容不重复', async () => {
   const { ui, vt, input, resize, chunks } = tty(80, { composer: true });
   ui.showBanner(() => bannerLines({
-    cols: ui.cols(), version: '0.3.1', endpoint: 'https://zhiqustudy.com',
+    cols: ui.cols(), version: '0.3.2', endpoint: 'https://zhiqustudy.com',
     folder: 'demo', folderPath: '/tmp/demo', meta: '档位：ask',
   }));
   ui.note('窗口信息');
@@ -146,7 +146,7 @@ test('启动大框和输入框随终端连续缩放，边框不碎、内容不�
     const all = lines.join('\n');
     assert.equal(lines.filter((line) => line.startsWith('╭')).length, 2, all);
     assert.equal(lines.filter((line) => line.startsWith('╰')).length, 2, all);
-    assert.equal((all.match(/zhiqu 0\.3\.1/g) || []).length, 1, all);
+    assert.equal((all.match(/zhiqu 0\.3\.2/g) || []).length, 1, all);
     assert.equal((all.match(/窗口信息/g) || []).length, 1, all);
     assert.ok(lines.every((line) => displayWidth(line) <= cols), all);
     assert.ok(lines.every((line) => !line.startsWith('─')), all);
