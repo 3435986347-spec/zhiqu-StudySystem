@@ -1489,6 +1489,17 @@
     if (weeks > 1) { body.repeatWeeks = weeks; return { url: '/task/create-with-repeat', method: 'post', body: body }; }
     return { url: '/task', method: 'post', body: body };
   }
+  /**
+   * 这条任务现在会不会真的发出提醒。没填提醒时间、也没有「到点要提醒的截止」时，
+   * 渠道还没配不该先铺一条红字 —— 人只是在建一条标题（第二百二十五轮）。
+   */
+  function remindWouldSend(fields) {
+    var deadline = String((fields && fields.deadline) || '').trim();
+    var when = String((fields && fields.reminderTime) || '').trim();
+    var mode = String((fields && fields.mode) || '');
+    if (when) return true;
+    return !!(deadline && mode !== TASK_REMIND.NONE);
+  }
   function taskFormHtml(t, remind, isNew) {
     function opts(labels, current, from) {
       return labels.map(function (label, i) { var v = i + from; return '<option value="' + v + '"' + (v === current ? ' selected' : '') + '>' + label + '</option>'; }).join('');
@@ -1551,14 +1562,30 @@
       bodyHtml: taskFormHtml(before || {}, remind, !before),
       onMount: function (b, h) {
         var modeSel = $('#zq-tf-mode', b), days = $('#zq-tf-days', b), ok = $('#zq-tf-ok', b);
-        modeSel.onchange = function () { days.hidden = modeSel.value !== TASK_REMIND.CUSTOM; if (!days.hidden) days.focus(); };
-        // 提醒发不出去要当场说（2026-10-03 走主流程）：原来没配推送渠道时照样让人设提醒时间，到点服务端记一条
-        // 「提醒渠道未启用或未配置」，界面上哪里都看不出来 —— 用户以为会被提醒。查不到设置就不说（不拦着建任务）
-        reminderBlocker().then(function (why) {
+        var whyRemind = null;
+        function paintRemindWarn() {
           var warn = $('#zq-tf-remind-warn', b);
-          if (!why || !warn) return;
-          warn.innerHTML = '提醒现在还发不出去：' + esc(why) + '。<a href="#settings/reminders">去设置 →</a>';
+          if (!warn) return;
+          var send = remindWouldSend({
+            deadline: ($('#zq-tf-deadline', b) || {}).value,
+            reminderTime: ($('#zq-tf-remind', b) || {}).value,
+            mode: modeSel.value
+          });
+          if (!whyRemind || !send) { warn.hidden = true; return; }
+          warn.innerHTML = '提醒现在还发不出去：' + esc(whyRemind) + '。<a href="#settings/reminders">去设置 →</a>';
           warn.hidden = false;
+        }
+        modeSel.onchange = function () { days.hidden = modeSel.value !== TASK_REMIND.CUSTOM; if (!days.hidden) days.focus(); paintRemindWarn(); };
+        ['zq-tf-deadline', 'zq-tf-remind'].forEach(function (id) {
+          var input = $('#' + id, b);
+          if (input) input.addEventListener('input', paintRemindWarn);
+        });
+        // 提醒发不出去要当场说（2026-10-03 走主流程）：原来没配推送渠道时照样让人设提醒时间，到点服务端记一条
+        // 「提醒渠道未启用或未配置」，界面上哪里都看不出来 —— 用户以为会被提醒。查不到设置就不说（不拦着建任务）。
+        // 还没填提醒时间、截止也不到点提醒时先不铺红字（第二百二十五轮）：打开「新建任务」不该先被吓一跳。
+        reminderBlocker().then(function (why) {
+          whyRemind = why;
+          paintRemindWarn();
         });
         // 新建时打的字：弹窗被遮罩点掉、刷新、登录过期都还在（第十五轮）；建好了才删
         var keep = before ? [] : [keepDraft($('#zq-tf-title', b), 'task.new.title'), keepDraft($('#zq-tf-desc', b), 'task.new.desc')];
