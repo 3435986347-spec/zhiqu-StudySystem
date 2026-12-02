@@ -169,7 +169,7 @@ const settle = () => new Promise((r) => setTimeout(r, 220));
 
 function showStartup(ui) {
   ui.showBanner(() => bannerLines({
-    cols: ui.cols(), version: '0.3.2', endpoint: 'https://zhiqustudy.com',
+    cols: ui.cols(), version: '1.0.0', endpoint: 'https://zhiqustudy.com',
     folder: 'demo', folderPath: '/tmp/demo', meta: '档位：ask',
   }));
   ui.note('窗口信息');
@@ -180,7 +180,7 @@ function assertOneStartup(vt, cols) {
   const all = lines.join('\n');
   assert.equal(lines.filter((line) => line.startsWith('╭')).length, 2, all);
   assert.equal(lines.filter((line) => line.startsWith('╰')).length, 2, all);
-  assert.equal((all.match(/zhiqu 0\.3\.2/g) || []).length, 1, all);
+  assert.equal((all.match(/zhiqu 1\.0\.0/g) || []).length, 1, all);
   assert.equal((all.match(/窗口信息/g) || []).length, 1, all);
   assert.ok(lines.every((line) => displayWidth(line) <= cols), all);
   assert.ok(lines.every((line) => !line.startsWith('─')), all);
@@ -227,7 +227,7 @@ test('缩放把框顶挤进了滚动历史（Terminal.app）：连历史一起�
 test('启动框里放不下的字折行，不截成省略号', () => {
   const meta = '档位：ask（写文件、跑命令逐个确认） · 模型：Deepseek1（我的） · 上下文 1M token · 8 个 skill · /help';
   for (const cols of [120, 80, 60, 40]) {
-    const lines = bannerLines({ cols, version: '0.3.2', endpoint: 'https://zhiqustudy.com', folder: 'Desktop', folderPath: '/Users/someone/Desktop', meta });
+    const lines = bannerLines({ cols, version: '1.0.0', endpoint: 'https://zhiqustudy.com', folder: 'Desktop', folderPath: '/Users/someone/Desktop', meta });
     const all = lines.join('\n');
     assert.ok(!all.includes('…'), all);
     assert.ok(lines.every((line) => displayWidth(line) <= Math.min(cols, 88)), all);
