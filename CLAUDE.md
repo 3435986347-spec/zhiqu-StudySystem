@@ -40,21 +40,10 @@ cd ../zhiqu-cli && npm test
 - 前端行为判据跑在 node 上，直接加载发布的那份实现（不在 Java 里重写一份）。没有 node 显式失败；`-Dzhiqu.nodePath=<绝对路径>` 指位置，`-Dzhiqu.skipNodeTests=true` 显式跳过；node 把超时记成 `cancelled` 而不是 `fail`。
 - 测试用的 Redis 指到 1 号端口（进程内替身，不碰开发机的 6379），定时任务用 `app.scheduling.enabled=false` 关，工作区状态文件指到临时目录（不读用户的 `~/.zhiqu/workspace-state.json`）—— 都在 `src/test/resources/application.properties`。限流（`RateLimitFilter`：登录 12 次 / 分钟、AI 写操作 40、其它 180）会拦住脚本化的端到端测试；开很多用户时注意。
 
-### 命令行的内置 skill
+### 命令行的 skill 与直连模型（细节见 `docs/notes/cli.md`）
 
-`zhiqu-cli/skills/<名字>/SKILL.md` 随 npm 包发（`package.json` 的 `files` 里有 `skills`），优先级 **项目 > 用户 > 内置**（`src/skills.js`）。
-它们是给模型看的指令，写错不会报错、只会让它做错事，所以 `test/builtin-skills.test.js` 钉着四条：工具名必须是 zhiqu 的
-（`read_file` / `search` / `shell` / `spawn_agent`…，写 Claude Code 的 `Read` / `Bash` / `Task` 就是空指）、目录名要等于 frontmatter 的 `name`
-（否则 `load_skill` 按名字找不到）、`description` ≤ 120 字（第一层每一轮都在）、目录里不能有没被 SKILL.md 提到的文件（模型不知道它存在）。
-常驻的那段（名字 + 描述）整体 ≤ 2500 字。加 skill 之前先看这条测试和 `skills/commit/SKILL.md` 里关于「沙箱写不了 `.git`」的写法。
-
-### 命令行的直连模型
-
-`zhiqu model set --url <完整地址> --name <模型名> [--key] [--protocol openai|anthropic]` 把模型请求从服务器网关改成直连
-（`src/direct.js`，事件形状和网关一样，`agent.js` 只认 `ctx.modelClient || ctx.api`）。两条硬规矩：
-**地址原样用、不校验格式**（用户 2026-11-11 明确要求，内网 `http://` 要能用）；**`direct` 只认用户级配置**
-（`config.js` 的 `normalizeDirect` 不从项目读 —— 克隆下来的仓库不能把你的模型地址换成它的服务器，那等于把代码送出去）。
-配了 `direct` 就不登录：`api` 是 null，存档、远程工具、`/model`、`/window` 都要能跳过（`cli.js` 里各有分支）。
+- 内置 skill（`zhiqu-cli/skills/`）随 npm 包发，优先级 **项目 > 用户 > 内置**；写错不会报错、只会让模型做错事，`test/builtin-skills.test.js` 钉着工具名、目录名、描述字数和常驻段总字数。
+- `zhiqu model set --url … --name …` 把模型请求从网关改成直连：**地址原样用**（内网 `http://` 也行）、只认用户级配置；配了就不登录，存档和远程工具跳过。
 
 ### 判据的纪律（每一条都吃过亏，经过见 `docs/notes/testing.md`）
 

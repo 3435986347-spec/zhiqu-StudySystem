@@ -149,6 +149,22 @@
 - **默认服务器**来自 `package.json` 的 `zhiqu.defaultServer`：2026-11-08 起是 `https://zhiqustudy.com`（用户要的，同一天发布到 npm；原来仓库里是本机桌面应用、发布前再改，
   `npm run set-server -- https://…`）；`prepublishOnly` 挡住本机地址、非 https、还挂着 `private` 的版本。
 
+### 内置 skill（细节）
+
+`zhiqu-cli/skills/<名字>/SKILL.md` 随 npm 包发（`package.json` 的 `files` 里有 `skills`），优先级 **项目 > 用户 > 内置**（`src/skills.js`）。
+它们是给模型看的指令，写错不会报错、只会让它做错事，所以 `test/builtin-skills.test.js` 钉着四条：工具名必须是 zhiqu 的
+（`read_file` / `search` / `shell` / `spawn_agent`…，写 Claude Code 的 `Read` / `Bash` / `Task` 就是空指）、目录名要等于 frontmatter 的 `name`
+（否则 `load_skill` 按名字找不到）、`description` ≤ 120 字（第一层每一轮都在）、目录里不能有没被 SKILL.md 提到的文件（模型不知道它存在）。
+常驻的那段（名字 + 描述）整体 ≤ 2500 字。加 skill 之前先看这条测试和 `skills/commit/SKILL.md` 里关于「沙箱写不了 `.git`」的写法。
+
+### 直连模型（细节）
+
+`zhiqu model set --url <完整地址> --name <模型名> [--key] [--protocol openai|anthropic]` 把模型请求从服务器网关改成直连
+（`src/direct.js`，事件形状和网关一样，`agent.js` 只认 `ctx.modelClient || ctx.api`）。两条硬规矩：
+**地址原样用、不校验格式**（用户 2026-11-11 明确要求，内网 `http://` 要能用）；**`direct` 只认用户级配置**
+（`config.js` 的 `normalizeDirect` 不从项目读 —— 克隆下来的仓库不能把你的模型地址换成它的服务器，那等于把代码送出去）。
+配了 `direct` 就不登录：`api` 是 null，存档、远程工具、`/model`、`/window` 都要能跳过（`cli.js` 里各有分支）。
+
 ### 命令行 `zhiqu` 的 Java 版（2026-10-04 删除）
 
 原来随桌面应用打包的 `com.zhiqu.cli.*` + `deploy/desktop/bin/zhiqu`，只是后端的客户端；npm 版接替之后删掉了。
