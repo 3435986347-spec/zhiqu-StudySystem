@@ -1,17 +1,27 @@
-// 本机模型网关：照 AIS Switch（CC Switch 魔改）给 Codex 写的配置找到本机网关，模型进 /model，请求走 Responses 直发。
+// 跟随 Claude Code / Codex 的模型配置：CC Switch（和它的魔改版 AIS Switch）写进各家 agent 配置的「当前启用的供应商」，
+// zhiqu 照着读、模型进 /model、请求从这台电脑直发；谁在管从它们的数据库认出来，只用来写说明。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { DirectModel, responsesEffort, toResponsesInput } from '../src/direct.js';
-import { findLocalGateway, isLoopbackUrl, listLocalModels, localModel, parseSimpleToml } from '../src/local-gateway.js';
+import { findSources, followedModels, followedSummary, legacyModelId, listSourceModels, parseSimpleToml, readClaudeCode, readCodex, sameUrl, sourceModel, switchToolName, whoManages } from '../src/local-gateway.js';
 import { slash } from '../src/cli.js';
 import { fakeUi, tmpdir } from './helpers.js';
 
-/** 照这台电脑上 AIS Switch 真写的那份 ~/.codex/config.toml 的形状（截了用得到的几段） */
-function codexHome({ baseUrl = 'http://127.0.0.1:15721/codex/v1', wire = 'responses', catalog = true } = {}) {
-  const home = tmpdir();
+let sqlite = null;
+try { sqlite = await import('node:sqlite'); } catch { sqlite = null; }
+
+/** Claude Code 的配置：照这台电脑上 AIS Switch 真写的那份 ~/.claude/settings.json 的形状 */
+function claudeHome(home, env) {
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ env, permissions: { allow: [] } }));
+  return home;
+}
+
+/** Codex 的配置：照 AIS Switch 真写的那份 ~/.codex/config.toml 的形状（截了用得到的几段） */
+function codexHome(home, { baseUrl = 'http://127.0.0.1:15721/codex/v1', wire = 'responses', catalog = true, auth = null, extra = '' } = {}) {
   const dir = path.join(home, '.codex');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'config.toml'), [
@@ -32,10 +42,12 @@ function codexHome({ baseUrl = 'http://127.0.0.1:15721/codex/v1', wire = 'respon
     `base_url = "${baseUrl}"`,
     `wire_api = "${wire}"`,
     'requires_openai_auth = true',
+    extra,
     '',
     '[projects."/Users/x/项目"]',
     'trust_level = "trusted"',
   ].join('\n'));
+  if (auth) fs.writeFileSync(path.join(dir, 'auth.json'), JSON.stringify(auth));
   if (catalog) {
     fs.writeFileSync(path.join(dir, 'ais-switch-model-catalog.json'), JSON.stringify({
       models: [
@@ -48,8 +60,33 @@ function codexHome({ baseUrl = 'http://127.0.0.1:15721/codex/v1', wire = 'respon
   return home;
 }
 
+/** CC Switch 一族的数据库：照 ~/.cc-switch/cc-switch.db 真的表结构（providers / proxy_config 用得到的列） */
+function switchDb(home, dirName, { providers = [], proxies = [] } = {}) {
+  const dir = path.join(home, dirName);
+  fs.mkdirSync(dir, { recursive: true });
+  const db = new sqlite.DatabaseSync(path.join(dir, 'cc-switch.db'));
+  db.exec(`CREATE TABLE providers (id TEXT, app_type TEXT, name TEXT, settings_config TEXT, website_url TEXT, category TEXT, created_at INTEGER,
+    sort_index INTEGER, notes TEXT, icon TEXT, icon_color TEXT, meta TEXT, is_current BOOLEAN, in_failover_queue BOOLEAN, cost_multiplier TEXT,
+    limit_daily_usd TEXT, limit_monthly_usd TEXT, provider_type TEXT)`);
+  db.exec(`CREATE TABLE proxy_config (app_type TEXT, proxy_enabled INTEGER, listen_address TEXT, listen_port INTEGER, enable_logging INTEGER,
+    enabled INTEGER, auto_failover_enabled INTEGER, max_retries INTEGER, live_takeover_active INTEGER)`);
+  const ins = db.prepare('INSERT INTO providers (id, app_type, name, settings_config, is_current) VALUES (?, ?, ?, ?, ?)');
+  providers.forEach((p, i) => ins.run(`p${i}`, p.app, p.name, JSON.stringify(p.config), p.current ? 1 : 0));
+  const px = db.prepare('INSERT INTO proxy_config (app_type, proxy_enabled, listen_address, listen_port, enable_logging, enabled, auto_failover_enabled, max_retries, live_takeover_active) VALUES (?, ?, ?, ?, 1, ?, 0, 3, 0)');
+  for (const p of proxies) px.run(p.app, p.enabled ? 1 : 0, p.address || '127.0.0.1', p.port || 15721, p.enabled ? 1 : 0);
+  db.close();
+}
+
+const AIS_CLAUDE_ENV = {
+  ANTHROPIC_AUTH_TOKEN: 'PROXY_MANAGED', ANTHROPIC_BASE_URL: 'http://127.0.0.1:15721',
+  ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5-5[1M]', ANTHROPIC_DEFAULT_OPUS_MODEL_NAME: 'claude-opus-5-5(llm-gateway)',
+  ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-sonnet-5[1M]', ANTHROPIC_DEFAULT_SONNET_MODEL_NAME: 'claude-sonnet-5(llm-gateway)',
+  ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-5-5', ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME: 'claude-haiku-5-5(llm-gateway)',
+  API_TIMEOUT_MS: '600000',
+};
+
 test('TOML：段名带引号和点、数组 / 内联表跳过，拿到 model_provider 和供应商那一段', () => {
-  const cfg = parseSimpleToml(fs.readFileSync(path.join(codexHome(), '.codex', 'config.toml'), 'utf8'));
+  const cfg = parseSimpleToml(fs.readFileSync(path.join(codexHome(tmpdir()), '.codex', 'config.toml'), 'utf8'));
   assert.equal(cfg.model_provider, 'custom');
   assert.equal(cfg.model_providers.custom.base_url, 'http://127.0.0.1:15721/codex/v1');
   assert.equal(cfg.model_providers.custom.requires_openai_auth, true);
@@ -57,38 +94,113 @@ test('TOML：段名带引号和点、数组 / 内联表跳过，拿到 model_pro
   assert.equal(cfg.notify, undefined);
 });
 
-test('只认本机回环地址：公司内网、公网、别的协议都不算「只在本机生效」', () => {
-  for (const ok of ['http://127.0.0.1:15721/codex/v1', 'http://localhost:8080', 'http://[::1]:1/x', 'http://127.1.2.3/']) assert.equal(isLoopbackUrl(ok), true, ok);
-  for (const no of ['http://10.0.0.5:15721', 'https://api.openai.com/v1', 'http://127.0.0.1.evil.com/', 'file:///tmp/x', 'not a url']) assert.equal(isLoopbackUrl(no), false, no);
+test('Claude Code：ANTHROPIC_BASE_URL 是哪就发到哪（远端供应商也认），模型名去掉 [1M]、窗口按 100 万，AUTH_TOKEN 走 Bearer', () => {
+  const s = readClaudeCode({ home: claudeHome(tmpdir(), AIS_CLAUDE_ENV), env: {} });
+  assert.equal(s.url, 'http://127.0.0.1:15721/v1/messages');
+  assert.equal(s.protocol, 'anthropic');
+  assert.equal(s.authHeader, 'bearer');
+  assert.deepEqual(s.models.map((m) => [m.id, m.label, m.contextWindow]), [
+    ['claude-opus-5-5', 'claude-opus-5-5(llm-gateway)', 1000000],
+    ['claude-sonnet-5', 'claude-sonnet-5(llm-gateway)', 1000000],
+    ['claude-haiku-5-5', 'claude-haiku-5-5(llm-gateway)', 200000],
+  ]);
+  // CC Switch 最常见的：远端第三方供应商、只给 API_KEY
+  const remote = readClaudeCode({ home: claudeHome(tmpdir(), { ANTHROPIC_BASE_URL: 'https://node-cf.sssaicodeapi.com/api/', ANTHROPIC_API_KEY: 'sk-x', ANTHROPIC_MODEL: 'claude-sonnet-5' }), env: {} });
+  assert.equal(remote.url, 'https://node-cf.sssaicodeapi.com/api/v1/messages');
+  assert.equal(remote.authHeader, 'x-api-key');
+  assert.equal(remote.key, 'sk-x');
+  assert.equal(readClaudeCode({ home: claudeHome(tmpdir(), { API_TIMEOUT_MS: '1' }), env: {} }), null, '没有 BASE_URL：官方登录那条路，zhiqu 用不了');
+  assert.equal(readClaudeCode({ home: tmpdir(), env: {} }), null);
 });
 
-test('找到 AIS 给 Codex 配的本机网关；不是本机地址、不是 responses、显式关掉都当没有', () => {
-  const g = findLocalGateway({ home: codexHome(), env: {} });
-  assert.equal(g.name, 'AIS Switch Proxy');
-  assert.equal(g.url, 'http://127.0.0.1:15721/codex/v1/responses');
-  assert.equal(g.modelsUrl, 'http://127.0.0.1:15721/codex/v1/models');
-  assert.equal(g.key, 'PROXY_MANAGED');
-  assert.equal(findLocalGateway({ home: codexHome({ baseUrl: 'https://gateway.corp.example/v1' }), env: {} }), null);
-  assert.equal(findLocalGateway({ home: codexHome({ wire: 'chat' }), env: {} }), null);
-  assert.equal(findLocalGateway({ home: codexHome(), env: { ZHIQU_LOCAL_GATEWAY: 'off' } }), null);
-  assert.equal(findLocalGateway({ home: tmpdir(), env: {} }), null, '没装 Codex / AIS');
+test('Codex：model_provider 那一段的 base_url / wire_api；鉴权照 Codex（env_key、auth.json），都没有就不带', () => {
+  const s = readCodex({ home: codexHome(tmpdir()), env: {} });
+  assert.equal(s.protocol, 'responses');
+  assert.equal(s.url, 'http://127.0.0.1:15721/codex/v1/responses');
+  assert.equal(s.key, '', '不再写死 AIS 的占位符');
+  const chat = readCodex({ home: codexHome(tmpdir(), { baseUrl: 'https://api.deepseek.com', wire: 'chat', catalog: false, extra: 'env_key = "DEEPSEEK_KEY"' }), env: { DEEPSEEK_KEY: 'sk-d' } });
+  assert.equal(chat.protocol, 'openai');
+  assert.equal(chat.url, 'https://api.deepseek.com/chat/completions');
+  assert.equal(chat.key, 'sk-d');
+  const withAuth = readCodex({ home: codexHome(tmpdir(), { auth: { OPENAI_API_KEY: 'sk-o' } }), env: {} });
+  assert.equal(withAuth.key, 'sk-o');
+  assert.equal(readCodex({ home: tmpdir(), env: {} }), null);
 });
 
-test('模型清单来自网关的 /models，名字、窗口、思考档位来自模型目录；拿不到就是空的', async () => {
-  const g = findLocalGateway({ home: codexHome(), env: {} });
-  const seen = [];
-  const get = async (url, opts) => { seen.push({ url, opts }); return { status: 200, text: JSON.stringify({ object: 'list', data: [{ id: 'llm-gateway--deepseek-v4-pro' }, { id: 'deepseek--deepseek-flash' }] }) }; };
-  const models = await listLocalModels(g, { get });
-  assert.equal(seen[0].url, 'http://127.0.0.1:15721/codex/v1/models');
-  assert.equal(seen[0].opts.headers.Authorization, 'Bearer PROXY_MANAGED');
-  assert.deepEqual(models.map((m) => m.id), ['local:llm-gateway--deepseek-v4-pro', 'local:deepseek--deepseek-flash']);
-  assert.equal(models[0].label, 'deepseek-v4-pro (LLM Gateway) · 本机');
-  assert.equal(models[0].contextWindowTokens, 1000000);
-  assert.deepEqual(models[0].local.efforts, ['high', 'xhigh']);
-  assert.equal(models[1].label, 'deepseek--deepseek-flash · 本机', '目录里没有的照 id 显示');
-  assert.deepEqual(await listLocalModels(g, { get: async () => { throw new Error('ECONNREFUSED'); } }), []);
-  assert.deepEqual(await listLocalModels(g, { get: async () => ({ status: 502, text: '' }) }), []);
-  assert.deepEqual(await listLocalModels(null), []);
+test('认出是谁在管：CC Switch 启用的供应商地址对得上就写它的名字，AIS Switch 的本机代理按端口认；都不对就不写', { skip: !sqlite && '这个 Node 没有 node:sqlite' }, async () => {
+  const home = tmpdir();
+  claudeHome(home, { ANTHROPIC_BASE_URL: 'https://node-cf.sssaicodeapi.com/api', ANTHROPIC_AUTH_TOKEN: 't' });
+  switchDb(home, '.cc-switch', {
+    providers: [
+      { app: 'claude', name: 'Claude Official', config: { env: {} } },
+      { app: 'claude', name: 'SSSAiCode', current: true, config: { env: { ANTHROPIC_BASE_URL: 'https://node-cf.sssaicodeapi.com/api/' } } },
+    ],
+    proxies: [{ app: 'claude', enabled: false }],
+  });
+  switchDb(home, '.ais-switch', {
+    providers: [{ app: 'claude', name: 'default', current: true, config: { env: {} } }],
+    proxies: [{ app: 'claude', enabled: true, port: 15721 }, { app: 'codex', enabled: true, port: 15721 }],
+  });
+  const cc = await whoManages(readClaudeCode({ home, env: {} }), { home, sqlite });
+  assert.deepEqual(cc, { tool: 'CC Switch', provider: 'SSSAiCode', proxy: false });
+  // 切到 AIS 的本机代理：配置指向它开着的端口
+  claudeHome(home, AIS_CLAUDE_ENV);
+  assert.deepEqual(await whoManages(readClaudeCode({ home, env: {} }), { home, sqlite }), { tool: 'AIS Switch', provider: '', proxy: true });
+  codexHome(home);
+  assert.deepEqual(await whoManages(readCodex({ home, env: {} }), { home, sqlite }), { tool: 'AIS Switch', provider: '', proxy: true });
+  // 手配的：谁都对不上
+  claudeHome(home, { ANTHROPIC_BASE_URL: 'https://api.example.com', ANTHROPIC_API_KEY: 'k' });
+  assert.equal(await whoManages(readClaudeCode({ home, env: {} }), { home, sqlite }), null);
+  // 没有 node:sqlite（老 Node）：不写是谁，照样能用
+  assert.equal(await whoManages(readClaudeCode({ home, env: {} }), { home, sqlite: null }), null);
+});
+
+test('说明怎么写：模型的出处一眼看得出，启动页一句话合并同一个工具', async () => {
+  const home = codexHome(claudeHome(tmpdir(), AIS_CLAUDE_ENV));
+  const get = async () => ({ status: 200, text: JSON.stringify({ data: [{ id: 'llm-gateway--deepseek-v4-pro' }, { id: 'deepseek--deepseek-flash' }] }) });
+  const sources = await findSources({ home, env: {}, sqlite: null });
+  for (const s of sources) s.manager = { tool: 'AIS Switch', provider: '', proxy: true };
+  const models = (await Promise.all(sources.map((s) => listSourceModels(s, { get })))).flat();
+  assert.deepEqual(models.map((m) => m.id), ['claude:claude-opus-5-5', 'claude:claude-sonnet-5', 'claude:claude-haiku-5-5', 'codex:llm-gateway--deepseek-v4-pro', 'codex:deepseek--deepseek-flash']);
+  assert.equal(models[0].label, 'claude-opus-5-5(llm-gateway)');
+  assert.equal(models[0].local.via, '跟随 Claude Code · AIS Switch 本机代理');
+  assert.equal(models[3].label, 'deepseek-v4-pro (LLM Gateway)', 'Codex 模型目录里的显示名');
+  assert.deepEqual(models[3].local.efforts, ['high', 'xhigh']);
+  assert.ok(!models.some((m) => /本机网关|· 本机$/.test(m.label)), '不再是 AIS 专用的说法');
+  assert.equal(followedSummary(models), '跟随 AIS Switch 本机代理：Claude Code 3 个、Codex 2 个模型，/model 里选（请求从这台电脑直接发）');
+  sources[0].manager = { tool: 'CC Switch', provider: 'SSSAiCode', proxy: false };
+  sources[1].manager = null;
+  const mixed = (await Promise.all(sources.map((s) => listSourceModels(s, { get })))).flat();
+  assert.equal(mixed[0].local.via, '跟随 Claude Code · CC Switch：SSSAiCode');
+  assert.equal(followedSummary(mixed), 'Claude Code（CC Switch：SSSAiCode） 3 个、Codex 2 个模型也能用，/model 里选（请求从这台电脑直接发）');
+  sources[0].manager = null;
+  const plain = (await Promise.all(sources.map((s) => listSourceModels(s, { get })))).flat();
+  assert.equal(followedSummary(plain), '跟随 Claude Code / Codex 的配置：Claude Code 3 个、Codex 2 个模型，/model 里选（请求从这台电脑直接发）');
+  assert.equal(followedSummary([]), '');
+});
+
+test('Codex 的 /models 列不出来就用配置里的 model；显式关掉、跑测试时不碰真配置', async () => {
+  const s = readCodex({ home: codexHome(tmpdir(), { catalog: false }), env: {} });
+  s.manager = null;
+  const models = await listSourceModels(s, { get: async () => { throw new Error('ECONNREFUSED'); } });
+  assert.deepEqual(models.map((m) => m.id), ['codex:llm-gateway--gpt-6.2-sol']);
+  assert.equal(models[0].contextWindowTokens, 128000);
+  const home = codexHome(claudeHome(tmpdir(), AIS_CLAUDE_ENV));
+  assert.deepEqual(await findSources({ home, env: { ZHIQU_FOLLOW_AGENTS: 'off' } }), []);
+  assert.deepEqual(await followedModels(), [], 'node --test 下默认不读这台电脑的 ~/.claude、~/.codex');
+});
+
+test('小工具：同一个地址、工具名、1.0.1 的旧 id', () => {
+  assert.equal(sameUrl('https://A.com/api/', 'https://a.com/api'), true);
+  assert.equal(sameUrl('https://a.com/api', 'https://a.com/api/v1'), false);
+  assert.equal(switchToolName('.cc-switch'), 'CC Switch');
+  assert.equal(switchToolName('.ais-switch'), 'AIS Switch');
+  assert.equal(legacyModelId('local:llm-gateway--gpt-6.2-sol'), 'codex:llm-gateway--gpt-6.2-sol');
+  assert.equal(legacyModelId(7), 7);
+  const m = sourceModel({ app: 'codex', appName: 'Codex', protocol: 'responses', url: 'u', key: '', authHeader: 'bearer', catalog: [], manager: null }, { id: 'x--y', label: 'x--y', contextWindow: 0 });
+  assert.equal(m.label, 'x--y');
+  assert.equal(m.contextWindowTokens, 128000);
+  assert.equal(m.local.via, '跟随 Codex');
 });
 
 test('思考档位取这个模型认的最近一档；instant 不发', () => {
@@ -196,10 +308,10 @@ test('Responses 流：输出到上限（incomplete / max_output_tokens）认成 
   } finally { await p.close(); }
 });
 
-test('/model 把服务器的和本机网关的模型列在一起；选本机的就从这台电脑直发，选回服务器的就走网关', async () => {
-  const home = codexHome();
-  const oldHome = process.env.HOME, oldCodex = process.env.CODEX_HOME, oldFlag = process.env.ZHIQU_LOCAL_GATEWAY, oldZ = process.env.ZHIQU_HOME;
-  // 本机网关：一个只回 /models 的假 AIS
+test('/model 把服务器的和跟随 Claude Code / Codex 的模型列在一起；选了就从这台电脑直发，选回服务器的就走网关', async () => {
+  const home = codexHome(claudeHome(tmpdir(), AIS_CLAUDE_ENV));
+  const saved = Object.fromEntries(['HOME', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'ZHIQU_FOLLOW_AGENTS', 'ZHIQU_HOME'].map((k) => [k, process.env[k]]));
+  // Codex 那边：一个只回 /models 的假代理
   const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ data: [{ id: 'llm-gateway--deepseek-v4-pro' }] }));
@@ -208,7 +320,8 @@ test('/model 把服务器的和本机网关的模型列在一起；选本机的�
   const cfg = path.join(home, '.codex', 'config.toml');
   fs.writeFileSync(cfg, fs.readFileSync(cfg, 'utf8').replace('http://127.0.0.1:15721/codex/v1', `http://127.0.0.1:${server.address().port}/codex/v1`));
   process.env.CODEX_HOME = path.join(home, '.codex');
-  process.env.ZHIQU_LOCAL_GATEWAY = 'on';
+  process.env.CLAUDE_CONFIG_DIR = path.join(home, '.claude');
+  process.env.ZHIQU_FOLLOW_AGENTS = 'on';
   process.env.ZHIQU_HOME = tmpdir();
   try {
     const ui = fakeUi(); ui.interactive = true;
@@ -219,27 +332,28 @@ test('/model 把服务器的和本机网关的模型列在一起；选本机的�
       allow: { write: false, run: false }, messages: [], todos: [], agents: null, local: { jobs: { running: () => [], list: () => [] } },
     };
     let offered;
-    ctx.ui.pick = async (options) => { offered = options; return options.items.find((i) => i.value.local).value; };
+    ctx.ui.pick = async (options) => { offered = options; return options.items.find((i) => i.value.id === 'claude:claude-sonnet-5').value; };
     await slash(ctx, '/model');
-    assert.deepEqual(offered.items.map((i) => i.label), ['Deepseek1（我的）', 'deepseek-v4-pro (LLM Gateway) · 本机']);
-    assert.match(offered.items[1].description, /本机 AIS Switch Proxy/);
-    assert.equal(ctx.model.id, 'local:llm-gateway--deepseek-v4-pro');
+    assert.deepEqual(offered.items.map((i) => i.label), ['Deepseek1（我的）', 'claude-opus-5-5(llm-gateway)', 'claude-sonnet-5(llm-gateway)', 'claude-haiku-5-5(llm-gateway)', 'deepseek-v4-pro (LLM Gateway)']);
+    assert.match(offered.items[0].description, /^服务器/);
+    assert.match(offered.items[1].description, /^跟随 Claude Code/);
+    assert.match(offered.items[4].description, /^跟随 Codex/);
+    assert.equal(ctx.model.id, 'claude:claude-sonnet-5');
     assert.ok(ctx.modelClient instanceof DirectModel);
+    assert.equal(ctx.modelClient.protocol, 'anthropic');
+    assert.equal(ctx.modelClient.url, 'http://127.0.0.1:15721/v1/messages');
+    assert.equal(ctx.modelClient.model, 'claude-sonnet-5', '[1M] 不发出去');
+    assert.deepEqual(ctx.modelClient.headers().Authorization, 'Bearer PROXY_MANAGED', '和 Claude Code 一样走 Bearer');
+    ctx.ui.pick = async (options) => options.items.find((i) => i.value.id === 'codex:llm-gateway--deepseek-v4-pro').value;
+    await slash(ctx, '/model');
     assert.equal(ctx.modelClient.protocol, 'responses');
-    assert.equal(ctx.modelClient.url, `http://127.0.0.1:${server.address().port}/codex/v1/responses`);
+    assert.equal(ctx.modelClient.headers().Authorization, undefined, 'Codex 那边没有 key 就不带');
     ctx.ui.pick = async (options) => options.items[0].value;
     await slash(ctx, '/model');
     assert.equal(ctx.model.id, 7);
     assert.equal(ctx.modelClient, null, '选回服务器的模型：不再直发');
   } finally {
     await new Promise((r) => server.close(r));
-    for (const [k, v] of [['HOME', oldHome], ['CODEX_HOME', oldCodex], ['ZHIQU_LOCAL_GATEWAY', oldFlag], ['ZHIQU_HOME', oldZ]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
-});
-
-test('localModel：目录里没有的模型照 id 显示、窗口按保守的 128k', () => {
-  const m = localModel({ name: 'G', protocol: 'responses', url: 'u', key: 'k', catalog: [] }, 'x--y');
-  assert.equal(m.label, 'x--y · 本机');
-  assert.equal(m.contextWindowTokens, 128000);
-  assert.deepEqual(m.local, { protocol: 'responses', url: 'u', key: 'k', model: 'x--y', gateway: 'G', efforts: [] });
 });

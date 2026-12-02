@@ -115,7 +115,9 @@ export class DirectModel {
   /**
    * @param {{ protocol?: 'openai'|'anthropic', url: string, key?: string, model: string, maxTokens?: number }} cfg
    */
-  constructor({ protocol = 'openai', url, key = '', model, maxTokens = 8192, efforts = [] } = {}) {
+  constructor({ protocol = 'openai', url, key = '', model, maxTokens = 8192, efforts = [], authHeader = '' } = {}) {
+    /** anthropic 协议默认 x-api-key；跟随 Claude Code 的 ANTHROPIC_AUTH_TOKEN 时是 Authorization: Bearer（和 Claude Code 一样） */
+    this.authHeader = authHeader === 'bearer' ? 'bearer' : 'x-api-key';
     this.protocol = protocol === 'anthropic' || protocol === 'responses' ? protocol : 'openai';
     /** responses 协议：这个模型认哪些思考档位（本机网关的模型目录给的），选的档位不在里面就取最近的 */
     this.efforts = Array.isArray(efforts) ? efforts : [];
@@ -141,7 +143,8 @@ export class DirectModel {
     if (this.protocol === 'anthropic') {
       return {
         'User-Agent': USER_AGENT, 'content-type': 'application/json', accept: 'text/event-stream',
-        'anthropic-version': '2023-06-01', ...(this.key ? { 'x-api-key': this.key } : {}),
+        'anthropic-version': '2023-06-01',
+        ...(this.key ? (this.authHeader === 'bearer' ? { Authorization: `Bearer ${this.key}` } : { 'x-api-key': this.key }) : {}),
       };
     }
     return {
