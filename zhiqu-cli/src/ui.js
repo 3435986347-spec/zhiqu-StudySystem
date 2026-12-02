@@ -114,6 +114,8 @@ export class Ui {
     this.composing = false;
     this.composerDirty = false;
     this.composerCols = null;
+    this.bannerRender = null;
+    this.bannerLineCount = 0;
     this.cursorHidden = false;
     this.blocks = [];
     this.log = [];
@@ -186,8 +188,8 @@ export class Ui {
   /**
    * 拖窗口改了终端宽度（SIGWINCH）：活动区的行数是按画它时的宽度数的，宽度一变就不对了 ——
    * 原来下一次刷状态行（思考中每 120ms 一次）就按旧行数往上挪，窄了擦不干净、宽了擦进上面的输出。
-   * 现在按新宽度重数、擦掉、重画。这里假设终端会把折行的文字按新宽度重排（Terminal.app、iTerm2、
-   * VS Code、Windows Terminal 都是）；不重排的老 xterm 上仍可能留一两行，它们本来也不重排输出。
+   * 现在按新宽度擦掉、重画。还在启动页时，大框和输入框作为一整页按新宽度重画，
+   * 不依赖 Terminal.app 对旧光标的重排位置；开始干活后仍按活动区的行数增量重画。
    * readline 自己也听 resize，但它按旧宽度的 prevRows 往上挪、只重画输入行 —— 和这里抢着挪光标，
    * 所以把它的监听器接过来：活动区在的时候由这里整块重画（输入行在其中）；只有输入行（在等人打字）时按新宽度挪、
    * 让它重画；屏幕上什么都没在画时照旧交给它。
@@ -199,6 +201,7 @@ export class Ui {
     for (const listener of originals) output.removeListener('resize', listener);
     this.resizeListener = () => {
       if (this.closed) return;
+      if (this.redrawBanner()) return;
       const l = this.live || this.idle;
       const composerRows = this.usesComposer() ? this.composerResizeRows() : null;
       if (!l || !l.drawn) {
@@ -207,6 +210,7 @@ export class Ui {
         this.frame(() => {
           const up = composerRows == null ? this.rl.getCursorPos().rows : composerRows;
           if (up > 0) output.write(`\u001b[${up}A`);
+          else if (up < 0) output.write(`\u001b[${-up}B`);
           output.write('\r\u001b[J');
           this.promptAgain();
           if (this.usesComposer()) this.paintComposerTail();
@@ -1024,6 +1028,7 @@ export class Ui {
 
   beginLive() {
     if (!this.interactive) return;
+    this.bannerRender = null;
     this.start();
     this.live = { partial: '', status: '', question: null, drawn: false, rowsAbove: 0 };
     this.frame(() => this.drawLive());
@@ -1075,6 +1080,7 @@ export class Ui {
       ? (this.usesComposer() ? 1 + (this.composerDirty ? this.rl.getCursorPos().rows : 0) : this.rl.getCursorPos().rows)
       : composerRows;
     if (up > 0) this.output.write(`\u001b[${up}A`);
+    else if (up < 0) this.output.write(`\u001b[${-up}B`);
     this.output.write('\r\u001b[J');
     l.drawn = false;
   }
@@ -1196,6 +1202,30 @@ export class Ui {
   }
 
   // ── 输出 ───────────────────────────────────────────────────────────────
+
+  showBanner(render) {
+    this.bannerRender = render;
+    const lines = render();
+    this.bannerLineCount = lines.length;
+    for (const line of lines) this.line(line);
+  }
+
+  redrawBanner() {
+    if (!this.bannerRender || this.live || this.idle || !this.composing) return false;
+    this.frame(() => {
+      const tail = this.log.slice(this.bannerLineCount);
+      this.output.write('\u001b[2J\u001b[H');
+      this.log = [];
+      this.hold = '';
+      const lines = this.bannerRender();
+      this.bannerLineCount = lines.length;
+      for (const line of lines) this.line(line);
+      for (const line of tail) this.line(line);
+      this.promptAgain();
+      this.paintComposerTail();
+    });
+    return true;
+  }
 
   write(text) {
     this.frame(() => this.writeNow(text));

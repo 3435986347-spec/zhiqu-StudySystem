@@ -128,6 +128,37 @@ test('输入光标是黑底白字方块，移动到字符上时字符变白', as
   assert.ok(chunks.join('').includes('\u001b[?25h'), '退出时应当恢复终端光标');
 });
 
+test('启动大框和输入框随终端连续缩放，边框不碎、内容不重复', async () => {
+  const { ui, vt, input, resize, chunks } = tty(80, { composer: true });
+  ui.showBanner(() => bannerLines({
+    cols: ui.cols(), version: '0.3.1', endpoint: 'https://zhiqustudy.com',
+    folder: 'demo', folderPath: '/tmp/demo', meta: '档位：ask',
+  }));
+  ui.note('窗口信息');
+  const pending = ui.askComposer();
+  await type(input, 'abc');
+  for (const cols of [67, 55, 100]) {
+    chunks.length = 0;
+    resize(cols);
+    await tick();
+    assert.ok(chunks.join('').includes('\u001b[2J\u001b[H'), '启动页应当整体清理后按新宽度重画');
+    const lines = vt.lines();
+    const all = lines.join('\n');
+    assert.equal(lines.filter((line) => line.startsWith('╭')).length, 2, all);
+    assert.equal(lines.filter((line) => line.startsWith('╰')).length, 2, all);
+    assert.equal((all.match(/zhiqu 0\.3\.1/g) || []).length, 1, all);
+    assert.equal((all.match(/窗口信息/g) || []).length, 1, all);
+    assert.ok(lines.every((line) => displayWidth(line) <= cols), all);
+    assert.ok(lines.every((line) => !line.startsWith('─')), all);
+    assert.equal(displayWidth(lines.at(-3)), cols, all);
+    assert.equal(displayWidth(lines.at(-1)), cols, all);
+    assert.ok(lines.at(-2).includes('abc'), all);
+  }
+  input.write('\r');
+  assert.equal(await pending, 'abc');
+  ui.close();
+});
+
 test('终端拉伸和压缩时，空框与已输入文字都按新宽度重画', async () => {
   const { ui, vt, input, resize } = tty(30, { composer: true });
   ui.beginLive();

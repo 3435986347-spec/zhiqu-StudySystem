@@ -494,13 +494,13 @@ function banner(ctx) {
   if (n) bits.push(`已加载 ${n} 份说明（${ctx.instructions.files.map((f) => displayPath(f.file, ctx.root, userDir())).join('、')}）`);
   if (ctx.skills.length) bits.push(`${ctx.skills.length} 个 skill`);
   bits.push('/help');
-  for (const line of bannerLines({
+  ui.showBanner(() => bannerLines({
     cols: ui.cols(), version: VERSION,
     endpoint: ctx.modelClient ? `直连 ${ctx.settings.direct.url}` : ctx.settings.server,
     folder: path.basename(ctx.root), folderPath: ctx.root,
     goal: ctx.goal && ctx.goal.status === 'active' ? ctx.goal.text : '',
     meta: bits.join(' · '), paint: ui.paint,
-  })) ui.line(line);
+  }));
   if (!ctx.model.contextWindowTokens) ui.note(`· ${windowLine(ctx.model)}`);
   if (ctx.system.notice) ui.note(`· ${ctx.system.notice}`);
 }
