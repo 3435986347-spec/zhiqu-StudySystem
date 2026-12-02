@@ -2,7 +2,7 @@
 
 给以后在这个仓库里干活的 coding agent 看的工作说明。
 
-**先读这一段。** 同一目录里，`zhiqu` 命令行只加载 `ZHIQU.md`，不再读 `CLAUDE.md`（`zhiqu-cli/src/instructions.js`）；但 `CLAUDE.md` 才是完整、权威的规矩，这份文件只是入口和主线，冲突时以 `CLAUDE.md` 与代码为准。`CLAUDE.md` 两万多字符，超过命令行 20K 的单文件上限，整份读进来时只有前面一段 —— 所以这里不搬运它，只留下做事前必须知道的。细节按主题在 `docs/notes/`，每一轮的经过在 `docs/rounds/round-NN.md`。`README.md`、`AGENTS.md` 里有陈旧数字（迁移版本、旧前端目录），别拿它们判断现状。下面提到的迁移号、缓存令牌这类具体值会随每一轮变化，以代码为准。
+**先读这一段。** 同一目录里，`zhiqu` 命令行只加载 `ZHIQU.md`，不再读 `CLAUDE.md`（`zhiqu-cli/src/instructions.js`）；但 `CLAUDE.md` 才是完整、权威的规矩，这份文件只是入口和主线，冲突时以 `CLAUDE.md` 与代码为准。`CLAUDE.md` 两万多字符，超过命令行 20K 的单文件上限，整份读进来时只有前面一段 —— 所以这里不搬运它，只留下做事前必须知道的。细节按主题在 `docs/notes/`，每一轮的经过在 `docs/rounds/round-NN.md`。`AGENTS.md` 里有陈旧数字（迁移版本、旧前端目录），别拿它判断现状。下面提到的迁移号、缓存令牌这类具体值会随每一轮变化，以代码为准。
 
 ## 这是什么
 
