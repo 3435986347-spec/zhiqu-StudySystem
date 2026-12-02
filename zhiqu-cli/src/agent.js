@@ -1401,6 +1401,7 @@ async function runTool(ctx, call, offered, signal) {
         // 子 agent 起的记在它自己名下：它停下之前要先停掉（subagents.js 的 settle）
         if (ctx.ownJobs) ctx.ownJobs.add(job.id);
         ui.result(`${job.id} 在后台${job.snap.running ? '跑着' : `结束了（退出码 ${job.snap.exitCode}）`}`, job.snap.running || job.snap.exitCode === 0);
+        if (ctx.ui && ctx.ui.pokeTasks) ctx.ui.pokeTasks();
         return job.content;
       }
       let tail = '';
@@ -1471,6 +1472,7 @@ async function runTool(ctx, call, offered, signal) {
       const r = name === 'shell_output' ? await local.readJob(args, { signal }) : await local.stopJob(args, { signal });
       if (r.error) { ui.result(r.error, false); stepNote(ctx, { ok: false, summary: r.error }); return r.error; }
       ui.result(r.snap.running ? `${r.snap.id} 还在跑` : `${r.snap.id} 已结束（退出码 ${r.snap.exitCode}）`);
+      if (ctx.ui && ctx.ui.pokeTasks) ctx.ui.pokeTasks();
       stepNote(ctx, { summary: r.snap.running ? `${r.snap.id} 还在跑` : `${r.snap.id} 已结束（退出码 ${r.snap.exitCode}）`, ok: r.snap.running || r.snap.exitCode === 0,
         detail: runDetail({ command: r.snap.command || '' }, { output: r.snap.output, exitCode: r.snap.running ? null : r.snap.exitCode }) });
       return r.content;

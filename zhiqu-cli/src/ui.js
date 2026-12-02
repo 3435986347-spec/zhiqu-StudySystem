@@ -26,6 +26,7 @@ import { Markdown } from './render/markdown.js';
 import { blockRows, colorEnabled, displayWidth, dumbTerminal, painter, rowsIn, termSafe } from './render/term.js';
 import { COMPOSER_MARK, composerFrame } from './render/composer.js';
 import { commandBlockLines, foldCommand, hitLogIndex } from './render/command-fold.js';
+import { taskBlockLines, taskHit } from './render/tasks.js';
 import { isImmediateMode, matchCommands } from './commands.js';
 import { monotonic } from './clock.js';
 import { OTHER_OPTION } from './decisions.js';
@@ -117,6 +118,12 @@ export class Ui {
     this.mouseBuf = '';
     this.mouseOn = false;
     this.cursorWait = null;
+    this.taskProvider = null;
+    this.taskTimer = null;
+    this.currentTasks = [];
+    this.taskSpans = [];
+    this.openTasks = new Set();
+    this.taskSig = '';
     this.framing = false;
     const self = this;
     this.status = {
@@ -1066,6 +1073,7 @@ export class Ui {
     const prompt = asking ? this.live.question : (this.usesComposer() ? this.composerPrompt() : (l.question || this.prompt));
     this.promptAgain(prompt);
     if (!asking && this.usesComposer()) this.paintComposerTail();
+    else this.paintTasksUnderPrompt();
     l.drawn = true;
   }
 
@@ -1227,6 +1235,7 @@ export class Ui {
     this.stopThinking();
     this.endLive();
     if (this.resizeListener) { this.output.removeListener('resize', this.resizeListener); this.resizeListener = null; }
+    if (this.taskTimer) { clearInterval(this.taskTimer); this.taskTimer = null; }
     if (this.rl) this.rl.close();
     if (this.pasteMode) {
       this.pasteMode = false;
@@ -1254,7 +1263,81 @@ export class Ui {
   paintComposerTail() {
     if (!this.rl || this.closed) return;
     const frame = composerFrame(this.rl.line || '', this.cols());
-    this.output.write(`${' '.repeat(frame.gap)}${this.paint.dim('│')}\n${this.paint.dim(frame.bottom)}\u001b[1A\u001b[${frame.cursorCol}G`);
+    const tasks = this.taskLines();
+    const taskRows = tasks.reduce((n, line) => n + this.rowsOf(line), 0);
+    const below = tasks.length ? `\n${tasks.join('\n')}` : '';
+    this.output.write(`${' '.repeat(frame.gap)}${this.paint.dim('│')}\n${this.paint.dim(frame.bottom)}${below}\u001b[${1 + taskRows}A\u001b[${frame.cursorCol}G`);
+  }
+
+  /** 没有输入框时，后台任务直接贴在提示符下面，再把光标送回正在打的字。 */
+  paintTasksUnderPrompt() {
+    if (!this.rl || this.closed) return;
+    const tasks = this.taskLines();
+    if (!tasks.length) return;
+    const rows = tasks.reduce((n, line) => n + this.rowsOf(line), 0);
+    const col = this.rl.getCursorPos().cols + 1;
+    this.output.write(`\n${tasks.join('\n')}\u001b[${rows}A\u001b[${col}G`);
+  }
+
+  /** 输入框在的整段时间里，隔几秒看一眼后台任务：分钟变了、新起了、结束了，才重画。 */
+  watchTasks(provider) {
+    this.taskProvider = provider;
+    if (this.taskTimer || !this.interactive) return;
+    this.taskTimer = setInterval(() => this.pokeTasks(), 5000);
+    if (this.taskTimer.unref) this.taskTimer.unref();
+  }
+
+  pokeTasks() {
+    if (!this.taskProvider || this.closed || this.framing || this.picker || this.decision) return;
+    const next = this.collectTasks();
+    const sig = next.map((task) => `${task.id}:${Math.floor((task.millis || 0) / 60000)}:${this.openTasks.has(task.id) ? String(task.output || '').length : 0}`).join('|');
+    this.currentTasks = next;
+    if (sig === this.taskSig) return;
+    this.taskSig = sig;
+    this.refreshTasks();
+  }
+
+  collectTasks() {
+    let list = [];
+    try { list = this.taskProvider ? this.taskProvider() : []; } catch { list = []; }
+    const running = (Array.isArray(list) ? list : []).filter((task) => task && task.running !== false && task.id);
+    const ids = new Set(running.map((task) => task.id));
+    for (const id of this.openTasks) if (!ids.has(id)) this.openTasks.delete(id);
+    return running;
+  }
+
+  taskLines() {
+    const tasks = this.currentTasks.length || this.taskProvider ? this.collectTasks() : [];
+    this.currentTasks = tasks;
+    const lines = [];
+    this.taskSpans = [];
+    let row = 0;
+    for (const task of tasks) {
+      const block = taskBlockLines(task, { open: this.openTasks.has(task.id), cols: this.cols(), color: this.color });
+      const head = this.rowsOf(block[0]);
+      this.taskSpans.push({ id: task.id, start: row, head });
+      for (const line of block) {
+        row += this.rowsOf(line);
+        lines.push(line);
+      }
+    }
+    return lines;
+  }
+
+  toggleTask(id) {
+    if (this.openTasks.has(id)) this.openTasks.delete(id);
+    else this.openTasks.add(id);
+    this.taskSig = '';
+    this.pokeTasks();
+  }
+
+  refreshTasks() {
+    if (this.closed || this.framing) return;
+    if (this.live || this.idle) {
+      this.frame(() => { this.eraseLive(); this.drawLive(); });
+      return;
+    }
+    if (this.composing) this.refreshComposer();
   }
 
   /** 空闲时的主输入：画出框，等一行。队列里已经有的不画框，直接拿走。 */
@@ -1332,9 +1415,13 @@ export class Ui {
   }
 
   onClick(x, y) {
-    if (!this.blocks.length || this.closed) return;
+    if (this.closed || (!this.blocks.length && !this.currentTasks.length)) return;
     this.queryCursor().then((pos) => {
       if (!pos || this.closed) return;
+      const gap = this.usesComposer() ? 2 : 1;
+      const taskId = taskHit(this.taskSpans, y - (pos.row + gap));
+      if (taskId) { this.toggleTask(taskId); return; }
+      if (y >= pos.row) return;
       const liveAbove = (this.live ? this.live.rowsAbove : 0) + (this.rl ? this.rl.getCursorPos().rows : 0);
       const index = hitLogIndex({ logHeights: this.log.map((line) => this.rowsOf(line)), liveAbove, delta: pos.row - y });
       if (index < 0) return;

@@ -52,6 +52,7 @@ export function slashHelp(commands = SLASH_COMMANDS) {
   lines.push('它干活时接着打字：回车 = 补充给这一轮（跑完当前这一步就读到），Tab = 排到下一轮；Ctrl+C 停下，没送到的放回输入框。');
   lines.push('/mode 在它跑着的时候也会马上换档。追目标（/goal）时同样能补充：回车这一轮就读到，Tab 排到目标的下一轮。');
   lines.push('很长的命令先只显示一截，用鼠标点一下以灰底展开，再点一下收起。');
+  lines.push('后台任务贴在输入框下面：名字和跑了几分钟，点名字看命令和输出，再点收起。');
   lines.push('行尾加 \\ 可以换行接着输入。Ctrl+C 打断正在做的事。');
   return lines.join('\n');
 }

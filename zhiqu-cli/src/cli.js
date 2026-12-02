@@ -565,6 +565,7 @@ async function runAgent(cwd, flags) {
     // 子 agent（第一百二十三轮）：~/.zhiqu/config.json 的 agents 是 false 时关掉
     agents: settings.agents.enabled ? new SubAgents({ runTurn, limits: settings.agents }) : null,
   };
+  if (ui.interactive && ctx.local.jobs) ui.watchTasks(() => ctx.local.jobs.runningViews());
   if (flags.maxCost != null) {
     ctx.modelGuard = () => {
       const cost = usageCost(ctx.usage, flags.price);

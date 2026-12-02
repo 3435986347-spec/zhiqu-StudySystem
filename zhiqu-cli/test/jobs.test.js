@@ -9,6 +9,7 @@ import { runTurn, toolset } from '../src/agent.js';
 import { slash } from '../src/cli.js';
 import { DraftTools } from '../src/tools/drafts.js';
 import { describeJob, ShellJobs } from '../src/tools/jobs.js';
+import { monotonic } from '../src/clock.js';
 import { DEFAULT_SHELL_SECONDS, LocalTools, MAX_SHELL_SECONDS, shellSeconds } from '../src/tools/local.js';
 import { detectSandbox, READ_ONLY } from '../src/tools/sandbox.js';
 import { SessionStore } from '../src/session.js';
@@ -105,6 +106,23 @@ test('被沙箱挡了要告诉模型；还在跑的、自己停的不说', () =>
   assert.doesNotMatch(describeJob({ ...denied, stopped: true }), /沙箱/);
   assert.doesNotMatch(describeJob({ ...denied, exitCode: 0 }), /沙箱/);
   assert.doesNotMatch(describeJob({ ...denied, output: 'AssertionError' }), /沙箱/);
+});
+
+test('输入框预览不拿走模型还没读的输出', () => {
+  const jobs = new ShellJobs();
+  const job = {
+    id: 'job-1', command: 'npm run dev', buf: Buffer.from('listening\n'), total: 10, cursor: 0,
+    started: monotonic() - 125000, exit: null, ended: null, stopped: false,
+  };
+  jobs.jobs.set(job.id, job);
+  const view = jobs.runningViews();
+  assert.equal(view.length, 1);
+  assert.equal(view[0].command, 'npm run dev');
+  assert.equal(view[0].output, 'listening\n');
+  assert.ok(view[0].millis >= 120000);
+  assert.equal(job.cursor, 0);
+  assert.equal(jobs.snapshot(job).output, 'listening\n');
+  assert.equal(job.cursor, 10);
 });
 
 test('时限：默认 120，最多 600，乱写的用默认', () => {

@@ -137,4 +137,18 @@ export class ShellJobs {
     const ids = [...this.jobs.keys()];
     return ids.length ? `现在有：${ids.join('、')}` : '现在一个都没有';
   }
+
+  /**
+   * 给输入框下面的那一行看：还在跑的命令、跑了多久、缓冲区里的输出。
+   * 不移动 cursor —— 模型用 shell_output 读的是另一份进度，界面看一眼不能把输出抢走。
+   */
+  runningViews() {
+    return this.running().map((job) => ({
+      id: job.id,
+      command: job.command || job.id,
+      millis: (job.ended ?? monotonic()) - job.started,
+      running: true,
+      output: job.buf.toString('utf8'),
+    }));
+  }
 }
