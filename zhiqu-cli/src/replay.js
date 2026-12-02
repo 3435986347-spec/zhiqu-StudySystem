@@ -99,7 +99,9 @@ export function replayTranscript(ui, entries, { verbose = false, lastTurns = REP
         const name = call.function && call.function.name;
         if (!verbose && QUIET_TOOLS.has(name)) { hiddenCalls.add(call.id); continue; }
         const parsed = parseArgs(call.function && call.function.arguments);
-        ui.step(describeCall(name, parsed.ok ? parsed.value : {}));
+        const said = describeCall(name, parsed.ok ? parsed.value : {});
+        if ((name === 'shell' || name === 'run_command') && typeof ui.command === 'function') ui.command(said);
+        else ui.step(said);
       }
       continue;
     }

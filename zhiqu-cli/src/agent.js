@@ -1225,7 +1225,8 @@ async function runTool(ctx, call, offered, signal) {
   // 安静模式下被藏起来的动作至少留一行 —— 否则一整轮屏幕上只有动画和最后那句，看着像卡死
   // （用户 2026-11-12：「cli 还是没有显示」；翻了会话记录，19 次调工具 18 次没写字）
   if (hush && QUIET_TOOLS.has(name) && !ctx.judged && ctx.ui && ctx.ui.interactive) ctx.ui.note(`· ${said}`);
-  ui.step(said);
+  if ((name === 'shell' || name === 'run_command') && typeof ui.command === 'function') ui.command(said);
+  else ui.step(said);
   ctx.steps.push(said);
   if (name !== NOTE_TOOL && name !== TODO_TOOL) workOf(ctx).step(said);
   if (ctx.turnStats && QUIET_TOOLS.has(name)) {
@@ -2547,7 +2548,7 @@ export async function verifyGoal(ctx, signal) {
  * 追一个目标：一轮接一轮，直到宣告达成且核对通过、宣告卡住、轮数用完或者被打断。
  * 返回 'achieved' | 'blocked' | 'exhausted' | 'aborted'。
  */
-export async function runGoal(ctx, { signal, maxTurns = DEFAULT_MAX_GOAL_TURNS, onTurn } = {}) {
+export async function runGoal(ctx, { signal, maxTurns = DEFAULT_MAX_GOAL_TURNS, onTurn, inbox } = {}) {
   const ui = ctx.ui;
   // 0 = 不限（用户 2026-11-12）：只有「宣告达成 + 核对通过」「宣告卡住」「Ctrl+C」三种停法
   const limit = Number(maxTurns) > 0 ? Number(maxTurns) : Infinity;
@@ -2559,10 +2560,14 @@ export async function runGoal(ctx, { signal, maxTurns = DEFAULT_MAX_GOAL_TURNS, 
   let text = goal.turns === 0 ? `目标：${goal.text}\n开始做。` : `继续朝目标推进：${goal.text}`;
   for (let i = 0; i < limit; i++) {
     if (signal && signal.aborted) return 'aborted';
+    // Tab 排到下一轮的补充：这一轮开头倒进收件箱，模型问下一次之前就看得到。/ 开头的命令留着，等目标停了再执行。
+    if (inbox && ctx.ui && typeof ctx.ui.drainSupplements === 'function') {
+      for (const t of ctx.ui.drainSupplements()) inbox.push(t);
+    }
     goal.turns += 1;
     ui.note(`· 🎯 目标第 ${goal.turns} 轮`);
     // 新目标的第一轮也是一件事的开头：换了事就先压（第一百七十轮）
-    const result = await runTurn(ctx, text, { signal, origin: 'goal', boundary: goal.turns === 1 && i === 0 });
+    const result = await runTurn(ctx, text, { signal, origin: 'goal', boundary: goal.turns === 1 && i === 0, inbox });
     for (const f of result.changedFiles) ctx.goalChangedFiles.add(f);
     if (onTurn) onTurn(text, result);
     if (signal && signal.aborted) return 'aborted';

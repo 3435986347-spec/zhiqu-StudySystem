@@ -5,7 +5,7 @@
 
 export const SLASH_COMMANDS = [
   { name: '/goal', args: '<目标>', desc: 'goal 模式：把它当圣目标，一直做到达成并核对通过（Ctrl+C 随时停）' },
-  { name: '/mode', args: '[plan|ask|auto]', desc: '选择并切换档位（只读出计划 / 逐个确认 / 全自动）' },
+  { name: '/mode', args: '[plan|ask|auto]', desc: '选择并切换档位（只读出计划 / 逐个确认 / 全自动；跑着也能换）' },
   { name: '/model', args: '[id|default]', desc: '↑↓ 选模型，←→ 选思考强度，Enter 应用' },
   { name: '/window', args: '[数，如 1m / 128k]', desc: '看 / 设当前模型的上下文窗口（没填就按默认 64K 算）' },
   { name: '/ps', desc: '后台在跑的命令' },
@@ -35,6 +35,11 @@ export function matchCommands(text, commands = SLASH_COMMANDS) {
   return commands.filter((c) => c.name.startsWith(prefix));
 }
 
+/** 干活途中马上执行的命令。其它 / 开头的仍排到这一轮结束。 */
+export function isImmediateMode(text) {
+  return /^\/mode(?:\s+\S[\s\S]*)?$/.test(String(text ?? '').trim());
+}
+
 export function slashHelp(commands = SLASH_COMMANDS) {
   const usage = (c) => (c.args ? `${c.name} ${c.args}` : c.name);
   const width = Math.max(...commands.map((c) => usage(c).length)) + 2;
@@ -45,6 +50,8 @@ export function slashHelp(commands = SLASH_COMMANDS) {
   }
   lines.push('输入 / 会弹出命令菜单：↑↓ 选、回车执行、Tab 补全后接着打参数、Esc 关掉。');
   lines.push('它干活时接着打字：回车 = 补充给这一轮（跑完当前这一步就读到），Tab = 排到下一轮；Ctrl+C 停下，没送到的放回输入框。');
+  lines.push('/mode 在它跑着的时候也会马上换档。追目标（/goal）时同样能补充：回车这一轮就读到，Tab 排到目标的下一轮。');
+  lines.push('很长的命令先只显示一截，用鼠标点一下以灰底展开，再点一下收起。');
   lines.push('行尾加 \\ 可以换行接着输入。Ctrl+C 打断正在做的事。');
   return lines.join('\n');
 }

@@ -31,6 +31,7 @@ import { McpManager } from './mcp.js';
 import { BUILTIN_SYSTEM_PROMPT } from './prompt.js';
 import { hunks } from './render/diff.js';
 import { termSafe, terminalWarnings } from './render/term.js';
+import { bannerLines } from './render/banner.js';
 import { projectMemory } from './memory.js';
 import { otherSessions } from './recall.js';
 import { exitReason, installExitRecorder, lastExit } from './exitlog.js';
@@ -487,15 +488,19 @@ export function resumeInto(ctx, id) {
 
 function banner(ctx) {
   const { ui } = ctx;
-  ui.line(`${ui.paint.bold(`zhiqu ${VERSION}`)} · ${ctx.modelClient ? `直连 ${ctx.settings.direct.url}` : ctx.settings.server}`);
-  ui.line(`📁 ${path.basename(ctx.root)}/  ${ui.paint.dim(ctx.root)}`);
-  if (ctx.goal && ctx.goal.status === 'active') ui.line(ui.paint.bold(`🎯 目标：${ctx.goal.text}`));
   const bits = [`档位：${MODE_LABEL[ctx.mode]}`, `模型：${ctx.model.label}`];
   if (ctx.model.contextWindowTokens) bits.push(windowLine(ctx.model));
   const n = ctx.instructions.files.length;
   if (n) bits.push(`已加载 ${n} 份说明（${ctx.instructions.files.map((f) => displayPath(f.file, ctx.root, userDir())).join('、')}）`);
   if (ctx.skills.length) bits.push(`${ctx.skills.length} 个 skill`);
-  ui.line(ui.paint.dim(`${bits.join(' · ')} · /help`));
+  bits.push('/help');
+  for (const line of bannerLines({
+    cols: ui.cols(), version: VERSION,
+    endpoint: ctx.modelClient ? `直连 ${ctx.settings.direct.url}` : ctx.settings.server,
+    folder: path.basename(ctx.root), folderPath: ctx.root,
+    goal: ctx.goal && ctx.goal.status === 'active' ? ctx.goal.text : '',
+    meta: bits.join(' · '), paint: ui.paint,
+  })) ui.line(line);
   if (!ctx.model.contextWindowTokens) ui.note(`· ${windowLine(ctx.model)}`);
   if (ctx.system.notice) ui.note(`· ${ctx.system.notice}`);
 }
@@ -516,7 +521,7 @@ async function runAgent(cwd, flags) {
   // exec：stdout 留给结论，进度全走 stderr；stdin 已经读过了，也没有人能回答确认
   const noInput = new PassThrough();
   if (flags.exec) noInput.end();
-  const ui = flags.exec ? new Ui({ input: noInput, output: process.stderr, interactive: false }) : new Ui({ commands: SLASH_COMMANDS });
+  const ui = flags.exec ? new Ui({ input: noInput, output: process.stderr, interactive: false }) : new Ui({ commands: SLASH_COMMANDS, composer: true });
   const root = path.resolve(cwd);
   if (broadRoot(root) && !flags.allowBroadRoot) {
     ui.error(`不在 ${root} 下运行：这里是家目录或根目录，工作区会大到把不相干的东西都卷进来。请 cd 到项目目录（确实要的话加 --allow-broad-root）`);
@@ -701,7 +706,7 @@ async function readInput(ui) {
     ui.line(`${ui.paint.bold('›')} ${briefInput(queued)}`);   // 粘贴的一大段只留一行摘要
     return queued;
   }
-  let text = await ui.ask(`${ui.paint.bold('›')} `);
+  let text = ui.composer ? await ui.askComposer() : await ui.ask(`${ui.paint.bold('›')} `);
   if (text == null) return null;
   while (text.endsWith('\\')) {
     const more = await ui.ask('  ');
@@ -807,19 +812,41 @@ async function mcpStarted(ctx) {
   }
 }
 
+function bindRunningInput(ctx, inbox) {
+  ctx.ui.steerTo = (t) => inbox.push(t);
+  ctx.onSteer = (items) => ctx.ui.steerDelivered(items);
+  ctx.ui.onLiveSlash = (text) => {
+    slash(ctx, text).catch((e) => ctx.ui.error(e.message || String(e)));
+  };
+}
+
+function unbindRunningInput(ctx, inbox) {
+  if (inbox) inbox.close();
+  ctx.onSteer = null;
+  if (!ctx.ui) return;
+  ctx.ui.onLiveSlash = null;
+  ctx.ui.reclaimSteers();
+}
+
 async function pursue(ctx, setRunning) {
   const controller = new AbortController();
   setRunning(controller);
+  // 目标和普通一轮一样能中途补充：回车进当前这一轮，Tab 排到目标的下一轮（runGoal 开头取走）。
+  // /mode 不等目标停，马上换档。
+  const inbox = new Inbox();
+  bindRunningInput(ctx, inbox);
   ctx.ui.beginLive();      // 干活时输入框一直在（见 ui.js）—— 等 MCP 启动的那一段也在
   await mcpStarted(ctx);
   try {
-    await runGoal(ctx, { signal: controller.signal, onTurn: (text, result) => { turnNote(ctx, result); archiveTurn(ctx, text, result); } });
+    await runGoal(ctx, { signal: controller.signal, inbox, onTurn: (text, result) => { turnNote(ctx, result); archiveTurn(ctx, text, result); } });
   } catch (e) {
     if (controller.signal.aborted || (e && e.name === 'AbortError')) {
       ctx.ui.note('（已停下；/goal continue 接着追）');
       return;
     }
     ctx.ui.error(e.message);
+  } finally {
+    unbindRunningInput(ctx, inbox);
   }
 }
 
@@ -829,8 +856,7 @@ export async function turn(ctx, text, setRunning) {
   // 干活中途补充（第一百五十一轮）：这一轮的收件箱在这里建好交给循环 —— 等 MCP 启动那会儿打的字也能补进来。
   // 回车 = 补充给这一轮、Tab = 排到下一轮（ui.js）；模型读到时 onSteer 在输出里留一行；收尾没读到的放回排队最前面，成为下一句
   const inbox = new Inbox();
-  ctx.ui.steerTo = (t) => inbox.push(t);
-  ctx.onSteer = (items) => ctx.ui.steerDelivered(items);
+  bindRunningInput(ctx, inbox);
   ctx.ui.beginLive();      // 干活时输入框一直在（见 ui.js）—— 等 MCP 启动的那一段也在
   try {
     await mcpStarted(ctx);
@@ -845,9 +871,7 @@ export async function turn(ctx, text, setRunning) {
     ctx.ui.error(e.message);
     if (e instanceof ApiError && e.auth) ctx.ui.note('（令牌失效了：退出后运行 zhiqu login）');
   } finally {
-    inbox.close();
-    ctx.onSteer = null;
-    ctx.ui.reclaimSteers();
+    unbindRunningInput(ctx, inbox);
   }
 }
 

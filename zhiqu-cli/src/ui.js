@@ -23,8 +23,10 @@
 // 按键从 keypress 事件上截（把 readline 自己的监听器包一层），不碰 readline 的内部方法；菜单没开时一切照旧（↑↓ 翻历史）。
 import readline from 'node:readline';
 import { Markdown } from './render/markdown.js';
-import { colorEnabled, displayWidth, painter, rowsIn, termSafe } from './render/term.js';
-import { matchCommands } from './commands.js';
+import { blockRows, colorEnabled, displayWidth, dumbTerminal, painter, rowsIn, termSafe } from './render/term.js';
+import { COMPOSER_MARK, composerFrame } from './render/composer.js';
+import { commandBlockLines, foldCommand, hitLogIndex } from './render/command-fold.js';
+import { isImmediateMode, matchCommands } from './commands.js';
 import { monotonic } from './clock.js';
 import { OTHER_OPTION } from './decisions.js';
 
@@ -35,6 +37,10 @@ const SYNC_END = '\u001b[?2026l';
 // 括号粘贴（DEC 2004）：开着它，终端把粘贴的内容包在 ESC[200~ … ESC[201~ 里，Node 的 keypress 认成 paste-start / paste-end
 const PASTE_ON = '\u001b[?2004h';
 const PASTE_OFF = '\u001b[?2004l';
+// 鼠标点一下展开命令（SGR 1006）。按住 Shift 拖选仍由终端自己处理，不会送到这里。
+const MOUSE_ON = '\u001b[?1000h\u001b[?1006h';
+const MOUSE_OFF = '\u001b[?1000l\u001b[?1006l';
+const LOG_KEEP = 3000;
 /** 粘贴超过这么长（或者有换行）就在输入行里放一个占位，回车时换回原文。 */
 const PASTE_INLINE_MAX = 500;
 const PASTE_TOKEN = /\[粘贴 #(\d+) · \d+ (?:行|字)\]/g;
@@ -74,7 +80,7 @@ export function briefInput(text) {
 }
 
 export class Ui {
-  constructor({ input = process.stdin, output = process.stdout, color, interactive, commands = [] } = {}) {
+  constructor({ input = process.stdin, output = process.stdout, color, interactive, commands = [], composer = false } = {}) {
     this.input = input;
     this.output = output;
     this.color = color ?? colorEnabled(output);
@@ -102,6 +108,15 @@ export class Ui {
     // steerTo(text) 返回 false（这一轮在收尾，箱子关了）就退回排队。steering：已经补进去、模型还没读到的（显示在输入框上方）
     this.steerTo = null;
     this.steering = [];
+    this.onLiveSlash = null;
+    this.composer = Boolean(composer) && this.interactive;
+    this.composing = false;
+    this.blocks = [];
+    this.log = [];
+    this.hold = '';
+    this.mouseBuf = '';
+    this.mouseOn = false;
+    this.cursorWait = null;
     this.framing = false;
     const self = this;
     this.status = {
@@ -130,6 +145,7 @@ export class Ui {
       this.installResize();
       this.output.write(PASTE_ON);
       this.pasteMode = true;
+      if (!dumbTerminal()) this.enableMouse();
       // 进程被异常带走时也把括号粘贴关掉（只对真终端；测试里的输出流不挂）
       if (this.output === process.stdout) process.once('exit', () => { if (this.pasteMode) process.stdout.write(PASTE_OFF); });
     }
@@ -143,6 +159,7 @@ export class Ui {
     input.removeAllListeners('keypress');
     input.on('keypress', (s, key) => {
       if (this.closed) return;
+      if (this.mouseKey(key || {})) return;
       if (this.decisionKey(s, key || {})) return;
       if (this.pickKey(s, key || {})) return;
       if (this.pasteKey(s, key || {})) return;
@@ -285,21 +302,33 @@ export class Ui {
     }
   }
 
-  /** 每次按键之后：输入还是「/ 开头、没空格」就按它筛，否则收起菜单。 */
+  /** 主提示符（含输入框）上才弹命令菜单。权限确认、选择器开着时不弹。 */
+  atMainPrompt() {
+    if (this.picker || this.decision) return false;
+    if (this.live) return !this.live.question;
+    if (this.composing) return true;
+    return plain(this.rl.getPrompt()) === plain(this.prompt);
+  }
+
+  /** 每次按键之后：输入还是「/ 开头、没空格」就按它筛，否则收起菜单。输入框开着时顺手把框的宽度画齐。 */
   afterKey() {
     if (!this.rl) return;
     const line = this.rl.line;
     if (this.dismissed !== null && line !== this.dismissed) this.dismissed = null;
-    const atMainPrompt = this.live ? !this.live.question : plain(this.rl.getPrompt()) === plain(this.prompt);
-    const items = atMainPrompt && line !== this.dismissed ? matchCommands(line, this.commands) : [];
+    const items = this.atMainPrompt() && line !== this.dismissed ? matchCommands(line, this.commands) : [];
+    let menuChanged = false;
     if (!items.length) {
-      if (this.menu) { this.menu = null; this.repaint(); }
-      return;
+      if (this.menu) { this.menu = null; menuChanged = true; }
+    } else {
+      const current = this.menu && this.menu.items[this.menu.sel];
+      const keep = current ? items.findIndex((c) => c.name === current.name) : -1;
+      const sel = keep >= 0 ? keep : 0;
+      const same = this.menu && this.menu.sel === sel && this.menu.items.length === items.length
+        && this.menu.items.every((c, i) => c.name === items[i].name);
+      if (!same) { this.menu = { items, sel }; menuChanged = true; }
+      else this.menu = { items, sel };
     }
-    const current = this.menu && this.menu.items[this.menu.sel];
-    const keep = current ? items.findIndex((c) => c.name === current.name) : -1;
-    this.menu = { items, sel: keep >= 0 ? keep : 0 };
-    this.repaint();
+    if (menuChanged || this.usesComposer()) this.refreshComposer();
   }
 
   /** 把输入行换成 text（光标在末尾）。走 rl.write 这个公开接口。 */
@@ -349,8 +378,8 @@ export class Ui {
     if (this.live) {
       // readline 在回车时已经写了 \r\n、把输入行留在了原处：先把「活动区 + 那一行」擦掉再重画。
       // 那一行的前缀是<b>当时显示的</b>那个 —— 正在问问题时是问题本身，长问题会折成几行，按「› 」算就擦少了
-      const shown = this.live.question || this.prompt;
-      this.eraseLive(this.rowsOf(shown + raw));
+      const shown = this.live.question || (this.rl && this.rl.getPrompt()) || this.prompt;
+      this.eraseLive(blockRows(shown + raw, this.cols()));
       const w = this.waiters.find((x) => x.fresh) || (this.live.question ? null : this.waiters[0]);
       if (w) {
         this.waiters.splice(this.waiters.indexOf(w), 1);
@@ -364,6 +393,14 @@ export class Ui {
           this.drawLive();
         }
         w.resolve(line);
+        return;
+      }
+      // /mode 马上换档，不等这一轮结束。其它 / 开头的仍排队。
+      if (!this.live.question && this.onLiveSlash && isImmediateMode(line)) {
+        const text = line.trim();
+        const fn = this.onLiveSlash;
+        this.drawLive();
+        setImmediate(() => fn(text));
         return;
       }
       // 回车 = 补充给这一轮（命令和同一批里跟在排队后面的那几行照旧排队）
@@ -945,6 +982,22 @@ export class Ui {
     return this.queue.shift();
   }
 
+  /**
+   * 追目标时，把排到下一轮的普通补充取走（交给那一轮的收件箱）。
+   * / 开头的命令留在队列里，等目标停了再当命令执行。
+   */
+  drainSupplements() {
+    const keep = [];
+    const out = [];
+    for (const item of this.queue.splice(0)) {
+      if (String(item).trim().startsWith('/')) keep.push(item);
+      else if (String(item).trim()) out.push(item);
+    }
+    if (keep.length) this.queue.push(...keep);
+    if (out.length && this.live) this.frame(() => { this.eraseLive(); this.drawLive(); });
+    return out;
+  }
+
   // ── 活动区 ─────────────────────────────────────────────────────────────
 
   beginLive() {
@@ -960,7 +1013,11 @@ export class Ui {
       this.eraseLive();
       const partial = this.live.partial;
       this.live = null;
-      if (partial) this.output.write(`${partial}\n`);
+      if (partial) {
+        const chunk = `${partial}\n`;
+        this.output.write(chunk);
+        this.commit(chunk);
+      }
     });
   }
 
@@ -1005,7 +1062,10 @@ export class Ui {
     for (const line of above) this.output.write(`${line}\n`);
     l.rowsAbove = above.reduce((n, line) => n + this.rowsOf(line), 0);
     // 输入行交给 readline 画：它的 prevRows 以为光标在输入行的某一行，而我们刚把光标放在了新的一行行首
-    this.promptAgain(l.question || this.prompt);
+    const asking = Boolean(this.live && this.live.question);
+    const prompt = asking ? this.live.question : (this.usesComposer() ? this.composerPrompt() : (l.question || this.prompt));
+    this.promptAgain(prompt);
+    if (!asking && this.usesComposer()) this.paintComposerTail();
     l.drawn = true;
   }
 
@@ -1114,6 +1174,7 @@ export class Ui {
         this.eraseLive();
         this.idle = null;
         this.output.write(text);
+        this.commit(text);
         if (picker) {
           this.idle = { partial: '', status: '', question: null, drawn: false, rowsAbove: 0 };
           this.setPickerPrompt();
@@ -1122,12 +1183,17 @@ export class Ui {
         return;
       }
       this.output.write(text);
+      this.commit(text);
       return;
     }
     this.eraseLive();
     const all = this.live.partial + text;
     const nl = all.lastIndexOf('\n');
-    if (nl >= 0) this.output.write(all.slice(0, nl + 1));
+    if (nl >= 0) {
+      const committed = all.slice(0, nl + 1);
+      this.output.write(committed);
+      this.commit(committed);
+    }
     this.live.partial = all.slice(nl + 1);
     this.drawLive();
   }
@@ -1166,5 +1232,192 @@ export class Ui {
       this.pasteMode = false;
       this.output.write(PASTE_OFF);
     }
+    this.disableMouse();
+  }
+
+  // ── 输入框 ─────────────────────────────────────────────────────────────
+  //
+  // 空的时候框只有「› 」加一格那么宽；字变多，框往右长。上边框和左边是 readline 的提示符，
+  // 右边框和下边框画在光标后面，再把光标送回字的末尾。
+
+  usesComposer() {
+    if (!this.composer || this.closed || dumbTerminal() || this.picker || this.decision) return false;
+    if (this.live) return !this.live.question;
+    return this.composing;
+  }
+
+  composerPrompt() {
+    const frame = composerFrame(this.rl ? this.rl.line || '' : '', this.cols());
+    return `${this.paint.dim(frame.top)}\n${this.paint.dim('│')} ${this.paint.bold(COMPOSER_MARK)} `;
+  }
+
+  paintComposerTail() {
+    if (!this.rl || this.closed) return;
+    const frame = composerFrame(this.rl.line || '', this.cols());
+    this.output.write(`${' '.repeat(frame.gap)}${this.paint.dim('│')}\n${this.paint.dim(frame.bottom)}\u001b[1A\u001b[${frame.cursorCol}G`);
+  }
+
+  /** 空闲时的主输入：画出框，等一行。队列里已经有的不画框，直接拿走。 */
+  askComposer() {
+    this.start();
+    if (!this.composer || dumbTerminal() || !this.interactive || this.closed) return this.ask(`${this.paint.bold('›')} `);
+    if (this.queue.length) return this.ask();
+    this.composing = true;
+    const pending = this.ask(this.composerPrompt());
+    this.paintComposerTail();
+    return pending.finally(() => { this.composing = false; });
+  }
+
+  refreshComposer() {
+    if (this.live || this.idle || this.menu) { this.repaint(); return; }
+    if (!this.usesComposer() || !this.rl) return;
+    this.frame(() => {
+      const up = this.rl.getCursorPos().rows;
+      if (up > 0) this.output.write(`\u001b[${up}A`);
+      this.output.write('\r\u001b[J');
+      this.promptAgain(this.composerPrompt());
+      this.paintComposerTail();
+    });
+  }
+
+  // ── 长命令：点一下展开 ─────────────────────────────────────────────────
+
+  enableMouse() {
+    if (this.mouseOn || !this.interactive || dumbTerminal()) return;
+    this.mouseOn = true;
+    this.output.write(MOUSE_ON);
+  }
+
+  disableMouse() {
+    if (!this.mouseOn) return;
+    this.mouseOn = false;
+    this.output.write(MOUSE_OFF);
+  }
+
+  /** 终端把 SGR 鼠标拆成多次 keypress。攒齐「按下」就按坐标找命令。 */
+  mouseKey(key) {
+    const seq = String(key.sequence || '');
+    const cpr = /^\u001b\[(\d+);(\d+)R$/.exec(seq);
+    if (cpr && this.cursorWait) {
+      const fn = this.cursorWait;
+      this.cursorWait = null;
+      fn({ row: Number(cpr[1]), col: Number(cpr[2]) });
+      return true;
+    }
+    if (seq !== '\u001b[<' && !this.mouseBuf) return false;
+    const next = (this.mouseBuf || '') + seq;
+    const done = /^\u001b\[<(\d+);(\d+);(\d+)([mM])$/.exec(next);
+    if (done) {
+      this.mouseBuf = '';
+      const button = Number(done[1]);
+      if (done[4] === 'M' && (button & 3) === 0) this.onClick(Number(done[2]), Number(done[3]));
+      return true;
+    }
+    if (/^\u001b\[<\d*(?:;\d*(?:;\d*)?)?$/.test(next) && next.length < 48) {
+      this.mouseBuf = next;
+      return true;
+    }
+    this.mouseBuf = '';
+    return false;
+  }
+
+  queryCursor() {
+    if (!this.interactive || this.cursorWait) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => { if (this.cursorWait) { this.cursorWait = null; resolve(null); } }, 120);
+      if (timer.unref) timer.unref();
+      this.cursorWait = (pos) => { clearTimeout(timer); resolve(pos); };
+      this.output.write('\u001b[6n');
+    });
+  }
+
+  onClick(x, y) {
+    if (!this.blocks.length || this.closed) return;
+    this.queryCursor().then((pos) => {
+      if (!pos || this.closed) return;
+      const liveAbove = (this.live ? this.live.rowsAbove : 0) + (this.rl ? this.rl.getCursorPos().rows : 0);
+      const index = hitLogIndex({ logHeights: this.log.map((line) => this.rowsOf(line)), liveAbove, delta: pos.row - y });
+      if (index < 0) return;
+      const block = this.blocks.find((b) => index >= b.lineStart && index < b.lineStart + b.lineCount);
+      if (!block) return;
+      const up = this.rowsAboveCursorFrom(block.lineStart);
+      if (up >= pos.row) return;
+      this.toggleBlock(block);
+    });
+    void x;
+  }
+
+  rowsAboveCursorFrom(index) {
+    let rows = 0;
+    for (let i = index; i < this.log.length; i++) rows += this.rowsOf(this.log[i]);
+    if (this.live) rows += this.live.rowsAbove + (this.rl ? this.rl.getCursorPos().rows : 0);
+    else if (this.rl && this.usesComposer()) rows += this.rl.getCursorPos().rows;
+    return rows;
+  }
+
+  toggleBlock(block) {
+    if (!block) return;
+    // 先按屏幕上现在的行数往上挪。展开之后日志变长，用新行数会把上面的输出一起擦掉。
+    const up = this.rowsAboveCursorFrom(block.lineStart);
+    const lines = this.paintCommand(block.text, !block.open);
+    const old = block.lineCount;
+    block.open = !block.open;
+    this.log.splice(block.lineStart, old, ...lines);
+    const shift = lines.length - old;
+    block.lineCount = lines.length;
+    for (const other of this.blocks) if (other.lineStart > block.lineStart) other.lineStart += shift;
+    this.redrawFrom(block.lineStart, up);
+  }
+
+  paintCommand(text, open) {
+    const lines = commandBlockLines(text, { open, cols: this.cols(), color: this.color });
+    return lines.map((line) => {
+      if (!line.startsWith('⏺ ')) return line;
+      const rest = line.slice(2);
+      if (!open && rest.endsWith('▸')) return `${this.paint.cyan('⏺')} ${rest.slice(0, -1)}${this.paint.dim('▸')}`;
+      return `${this.paint.cyan('⏺')} ${rest}`;
+    });
+  }
+
+  /** 短命令照旧一行。长命令先折起，记在日志里，鼠标点那一行展开。 */
+  command(text) {
+    const safe = termSafe(String(text ?? ''), { singleLine: true });
+    if (!this.interactive) { this.step(safe); return; }
+    if (!foldCommand(safe, this.cols()).clipped) { this.step(safe); return; }
+    const lines = this.paintCommand(safe, false);
+    const start = this.log.length;
+    for (const line of lines) this.line(line);
+    const count = this.log.length - start;
+    if (count > 0) this.blocks.push({ text: safe, open: false, lineStart: start, lineCount: count });
+  }
+
+  redrawFrom(index, up = this.rowsAboveCursorFrom(index)) {
+    this.frame(() => {
+      if (this.live) this.live.drawn = false;
+      if (this.idle) this.idle.drawn = false;
+      if (up > 0) this.output.write(`\u001b[${up}A`);
+      this.output.write('\r\u001b[J');
+      for (let i = index; i < this.log.length; i++) this.output.write(`${this.log[i]}\n`);
+      if (this.live || this.idle) this.drawLive();
+      else if (this.usesComposer()) {
+        this.promptAgain(this.composerPrompt());
+        this.paintComposerTail();
+      }
+    });
+  }
+
+  commit(text) {
+    if (!this.interactive) return;
+    this.hold += String(text);
+    let at;
+    while ((at = this.hold.indexOf('\n')) >= 0) {
+      this.log.push(this.hold.slice(0, at));
+      this.hold = this.hold.slice(at + 1);
+    }
+    if (this.log.length <= LOG_KEEP + 1000) return;
+    const drop = this.log.length - LOG_KEEP;
+    this.log.splice(0, drop);
+    this.blocks = this.blocks.filter((b) => b.lineStart >= drop);
+    for (const b of this.blocks) b.lineStart -= drop;
   }
 }

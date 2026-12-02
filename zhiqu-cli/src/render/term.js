@@ -72,6 +72,13 @@ export function rowsIn(text, cols) {
   return rows;
 }
 
+/** 含换行的一段占几行。rowsIn 只数一行里的折行，换行本身要另算。 */
+export function blockRows(text, cols) {
+  let n = 0;
+  for (const part of String(text).split('\n')) n += rowsIn(part, cols);
+  return n;
+}
+
 export function formatBytes(n) {
   if (n < 1024) return `${n}B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}KB`;

@@ -112,7 +112,7 @@ test('正在问确认时回车是回答，不是补充', async () => {
   ui.close();
 });
 
-test('没给 steerTo（/goal、/review 那几种）：回车照旧排队', async () => {
+test('没接上收件箱时回车照旧排队（/review 这样；/goal 由 pursue 接上）', async () => {
   const { ui, input } = tty();
   ui.beginLive();
   await type(input, '顺便改个颜色\r');
