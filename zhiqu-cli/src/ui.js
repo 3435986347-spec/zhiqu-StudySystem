@@ -360,6 +360,16 @@ export class Ui {
   }
 
   /** 把输入行换成 text（光标在末尾）。走 rl.write 这个公开接口。 */
+  /**
+   * 只换输入行的内容、不让 readline 自己重画 —— 接着由调用方整块重画活动区时用。
+   * setLine 走 rl.write，readline 会立刻在光标处补画一次提示符：决策面板收起时这一下把「│ › 」打在答案摘要
+   * 下面，紧跟着画的输入框上边框接在它后面，屏幕比记的多出一行，之后的「⎿」、步骤点全错一行（用户 2026-12-02）。
+   */
+  setLineQuiet(text) {
+    this.rl.line = String(text || '');
+    this.rl.cursor = this.rl.line.length;
+  }
+
   setLine(text) {
     this.rl.write(null, { ctrl: true, name: 'e' });
     this.rl.write(null, { ctrl: true, name: 'u' });
@@ -936,8 +946,9 @@ export class Ui {
       if (this.live) this.writeNow(summary);
       else this.output.write(summary);
       if (!this.closed) {
-        this.setLine(d.draft);
-        if (this.live) this.drawLive();
+        this.setLineQuiet(d.draft);
+        // writeNow 在干活时已经擦掉、写摘要、把活动区（含输入框）重画过一次；再画就在光标处叠出第二个框
+        if (this.live) { if (!this.live.drawn) this.drawLive(); }
         else this.promptAgain();
       }
       d.resolve(outcome);
@@ -1649,28 +1660,42 @@ export class Ui {
     return rows;
   }
 
-  /** Ctrl+O：展开 / 收起最近一条长命令。它已经滚出屏幕顶就不动（往上挪不到那里，重画会擦错地方）。 */
+  /**
+   * Ctrl+O：屏幕上还看得见的长命令一起展开 / 收起（跟着最近那一条：它折着就全展开，开着就全收起）。
+   * 原来只管最近一条，可每条折起的命令后面都只有一个「▸」，看不出该按什么、按了动哪条（用户 2026-12-02：
+   * 「点击不能展示完整的，也不知道能不能收回去」—— 鼠标上报默认关了以后点不开）。现在每条后面写着「Ctrl+O 展开 / 收起」。
+   * 已经滚出屏幕的不动：往上挪不到那里，重画会擦错地方。
+   */
   toggleLatestBlock() {
-    const block = this.blocks[this.blocks.length - 1];
-    if (!block || this.closed) return;
+    if (this.closed || !this.blocks.length) return;
     const rows = this.output.rows || 0;
-    if (rows && this.rowsAboveCursorFrom(block.lineStart) >= rows - 1) return;
-    this.toggleBlock(block);
+    const visible = this.blocks.filter((b) => !rows || this.rowsAboveCursorFrom(b.lineStart) < rows - 1);
+    if (!visible.length) return;
+    const open = !visible[visible.length - 1].open;
+    const first = visible.reduce((m, b) => (b.lineStart < m.lineStart ? b : m), visible[0]);
+    const up = this.rowsAboveCursorFrom(first.lineStart);
+    for (const block of [...visible].sort((x, y) => y.lineStart - x.lineStart)) if (block.open !== open) this.applyBlock(block, open);
+    this.redrawFrom(first.lineStart, up);
   }
 
   toggleBlock(block) {
     if (!block) return;
     // 先按屏幕上现在的行数往上挪。展开之后日志变长，用新行数会把上面的输出一起擦掉。
     const up = this.rowsAboveCursorFrom(block.lineStart);
-    const lines = this.paintCommand(block.text, !block.open, block.dot);
+    this.applyBlock(block, !block.open);
+    this.redrawFrom(block.lineStart, up);
+  }
+
+  /** 只改日志：换成展开 / 折起的那几行，后面的块跟着挪。重画由调用方做。 */
+  applyBlock(block, open) {
+    const lines = this.paintCommand(block.text, open, block.dot);
     if (this.pendingStep && this.log[block.lineStart] === this.pendingStep.line) this.pendingStep.line = lines[0];
     const old = block.lineCount;
-    block.open = !block.open;
+    block.open = open;
     this.log.splice(block.lineStart, old, ...lines);
     const shift = lines.length - old;
     block.lineCount = lines.length;
-    for (const other of this.blocks) if (other.lineStart > block.lineStart) other.lineStart += shift;
-    this.redrawFrom(block.lineStart, up);
+    for (const other of this.blocks) if (other !== block && other.lineStart > block.lineStart) other.lineStart += shift;
   }
 
   paintCommand(text, open, dot = this.stepDot('run')) {
@@ -1678,7 +1703,13 @@ export class Ui {
     return lines.map((line) => {
       if (!line.startsWith('⏺ ')) return line;
       const rest = line.slice(2);
-      if (!open && rest.endsWith('▸')) return `${dot} ${rest.slice(0, -1)}${this.paint.dim('▸')}`;
+      // 行尾写明怎么展开 / 收起；放不下就只留箭头（窄终端里不折行）
+      const hint = (arrow, word) => {
+        const tip = `${arrow} Ctrl+O ${word}`;
+        return displayWidth(`⏺ ${rest.slice(0, -1)}${tip}`) <= this.cols() - 1 ? this.paint.dim(tip) : this.paint.dim(arrow);
+      };
+      if (!open && rest.endsWith('▸')) return `${dot} ${rest.slice(0, -1)}${hint('▸', '展开')}`;
+      if (open && rest.endsWith('▾')) return `${dot} ${rest.slice(0, -1)}${hint('▾', '收起')}`;
       return `${dot} ${rest}`;
     });
   }

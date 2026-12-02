@@ -25,7 +25,7 @@ Windows 第一百五十八轮使用同一宿主与 `zqLocal` 桥；auto / EXEC �
 
 ```bash
 deploy/desktop/package-macos-native.sh          # → build/desktop-native/{知趣象限.app, 知趣象限-1.0.0.dmg}
-deploy/desktop/package-macos-native.sh 1.2.0
+deploy/desktop/package-macos-native.sh 1.7.0
 ```
 
 打开哪个网站：默认 `https://zhiqustudy.com`。开发时指到本机的后端（只认 https，http 只给本机）：
@@ -73,7 +73,7 @@ Node 官方 ZIP 首次从 nodejs.org 下载；离线时 `-NodeZip C:\路径\node
 
 ```powershell
 $env:DOTNET_EXE='C:\development\dotnet\dotnet.exe'
-.\package-windows-native.ps1 1.6.0
+.\package-windows-native.ps1 1.7.0
 # 已有打包产物后跑真 C# / Node / WebView2 / 更新检查（Maven 要能找到 JDK）：
 mvn -Dtest=WindowsDesktopShellTest test
 ```

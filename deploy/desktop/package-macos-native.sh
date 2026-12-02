@@ -15,7 +15,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SHELL_DIR="$ROOT/deploy/desktop/macos-shell"
 OUT="$ROOT/build/desktop-native"
 NAME="知趣象限"
-VERSION="${1:-1.0.0}"
+VERSION="${1:-1.7.0}"
 BUNDLE_ID="com.zhiqu.quadrant"
 
 # 不直接搬 PATH 上的 Homebrew node：它可能依赖 libnode / OpenSSL / ICU，离开本机就缺库。

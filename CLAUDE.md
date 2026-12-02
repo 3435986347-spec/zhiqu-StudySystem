@@ -207,4 +207,4 @@ cd ../zhiqu-cli && npm test
 - [第二百二十轮](docs/rounds/round-220.md) log-compaction 明确 JSON 顶层数组和段格式；新 A/B 各 5/5，原格式错误消失
 - [第二百二十一轮](docs/rounds/round-221.md) E0 补齐 6 道新题和 13 + 2 判别子集，56/56 对照组成立
 - [第二百二十二轮](docs/rounds/round-222.md) L5 提示句已加；正式 SWE A/B 等 Docker，未出结果前不宣称完成
-- [第二百二十三轮](docs/rounds/round-223.md) 命令行 0.3.0，提交并推送；L5 仍待正式 A/B，npm publish 未执行
+- [第二百二十三轮](docs/rounds/round-223.md) 命令行 0.3.0，提交并推送；L5 仍待正式 A/B，npm publish 未执行；[第二百二十四轮](docs/rounds/round-224.md) 本机模型网关（AIS Switch，只认本机回环地址）进 /model、Responses 直发，命令行 1.0.1、桌面版号 1.7.0

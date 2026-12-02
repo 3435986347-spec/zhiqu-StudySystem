@@ -29,6 +29,12 @@ export async function setWindow(ctx, arg) {
   if (!tokens || tokens < MIN_WINDOW || tokens > MAX_WINDOW) {
     return `上下文窗口要在 ${fmt(MIN_WINDOW)}–${fmt(MAX_WINDOW)} token 之间，比如 /window 128k、/window 1m`;
   }
+  if (ctx.model.local) {
+    // 本机网关的模型不在服务器上：只改这次进程里的
+    ctx.model.contextWindowTokens = tokens;
+    ctx.model.effectiveContextWindow = tokens;
+    return `已把「${ctx.model.label}」的上下文窗口设为 ${fmt(tokens)} token（本机模型，只在这次运行里有效）`;
+  }
   const r = await ctx.api.post(`/api/harness/models/${ctx.model.id}/context-window`, { tokens });
   ctx.model.contextWindowTokens = r.contextWindowTokens;
   ctx.model.effectiveContextWindow = r.effectiveContextWindow;

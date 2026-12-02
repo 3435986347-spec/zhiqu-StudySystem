@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Api, ApiError } from './api.js';
 import { DirectModel } from './direct.js';
+import { findLocalGateway, listLocalModels } from './local-gateway.js';
 import { StepLog } from './steps.js';
 import { archiveStep, archiveTurn, cacheNote, compactNow, flushArchive, hostName, recordGoal, runGoal, runTurn, setMode, statsNote, TurnBusyError, usageNote, workOf } from './agent.js';
 import { Inbox } from './steer.js';
@@ -351,7 +352,12 @@ function broadRoot(dir) {
 }
 
 async function pickModel(ctx, wanted) {
-  const { models, defaultModelId } = await ctx.api.get('/api/harness/models', { timeoutMs: STARTUP_TIMEOUT_MS });
+  const [{ models: remote, defaultModelId }, local] = await Promise.all([
+    ctx.api.get('/api/harness/models', { timeoutMs: STARTUP_TIMEOUT_MS }),
+    ctx.localModelsReady || Promise.resolve(ctx.localModels || []),
+  ]);
+  ctx.localModels = local;
+  const models = [...remote, ...local];
   ctx.models = models;
   if (!models.length) throw new Error('这个账号还没有可用的模型：请先在网页「设置 → AI 模型」里配一个');
   let model = null;
@@ -359,9 +365,22 @@ async function pickModel(ctx, wanted) {
     model = models.find((m) => String(m.id) === String(wanted));
     if (!model) ctx.ui.warn(`没有 id 为 ${wanted} 的模型，用默认模型`);
   }
-  ctx.model = model || models.find((m) => m.id === defaultModelId) || models[0];
+  useModel(ctx, model || remote.find((m) => m.id === defaultModelId) || remote[0] || models[0]);
   if (!ctx.model.toolCalling) {
     ctx.ui.warn(`模型「${ctx.model.label}」不支持工具调用 —— 读写文件、跑命令都靠它。用 /model 换一个 OpenAI 兼容或 Anthropic 的模型`);
+  }
+}
+
+/**
+ * 换模型。本机网关的模型（local-gateway.js）请求从这台电脑直接发：给一个 DirectModel；服务器上的模型走网关（modelClient 为空）。
+ * 配了 direct（整个不登录的直连）时照旧用它。子 agent 下次接活时跟着换（subagents.sendInput）。
+ */
+function useModel(ctx, model) {
+  ctx.model = model;
+  if (model && model.local) {
+    ctx.modelClient = new DirectModel({ protocol: model.local.protocol, url: model.local.url, key: model.local.key, model: model.local.model, efforts: model.local.efforts });
+  } else {
+    ctx.modelClient = ctx.settings && ctx.settings.direct ? new DirectModel(ctx.settings.direct) : null;
   }
 }
 
@@ -496,12 +515,16 @@ function banner(ctx) {
   bits.push('/help');
   ui.showBanner(() => bannerLines({
     cols: ui.cols(), version: VERSION,
-    endpoint: ctx.modelClient ? `直连 ${ctx.settings.direct.url}` : ctx.settings.server,
+    endpoint: ctx.settings.direct ? `直连 ${ctx.settings.direct.url}` : ctx.settings.server,
     folder: path.basename(ctx.root), folderPath: ctx.root,
     goal: ctx.goal && ctx.goal.status === 'active' ? ctx.goal.text : '',
     meta: bits.join(' · '), paint: ui.paint,
   }));
   if (!ctx.model.contextWindowTokens) ui.note(`· ${windowLine(ctx.model)}`);
+  if (ctx.localModels && ctx.localModels.length) {
+    const gw = ctx.localModels[0].local.gateway;
+    ui.note(`· 本机网关「${gw}」：${ctx.localModels.length} 个模型，/model 里选（请求从这台电脑直接发，只在本机生效）`);
+  }
   if (ctx.system.notice) ui.note(`· ${ctx.system.notice}`);
 }
 
@@ -591,6 +614,8 @@ async function runAgent(cwd, flags) {
     ctx.remoteTools = [];
     ui.note(`· 直连模型：${settings.direct.model} → ${settings.direct.url}（不经服务器；任务 / Wiki / 网页存档用不了）`);
   } else {
+    // 本机网关（AIS Switch 这类 CC Switch 给 Codex 写的配置）：和下面几个请求一起查，3 秒拿不到就当没有
+    ctx.localModelsReady = listLocalModels(findLocalGateway());
     try {
       // 三个请求互不依赖，一起发（原来一个等一个，服务器远的时候启动慢一倍多）
       // 启动时的这几个平常几十毫秒就回：等 15 秒还没回就是服务器卡住了，再等一次就说（原来每个等 30 秒、重来两次）
@@ -912,11 +937,17 @@ function applyMode(ctx, mode) {
 async function chooseModel(ctx) {
   const { ui } = ctx;
   let models = Array.isArray(ctx.models) ? ctx.models : [], defaultModelId = ctx.model && ctx.model.id;
-  if (!ctx.modelClient) {
+  const direct = Boolean(ctx.settings && ctx.settings.direct);
+  if (!direct) {
     try {
-      const data = await ctx.api.get('/api/harness/models', { timeoutMs: STARTUP_TIMEOUT_MS });
-      if (!data || !Array.isArray(data.models) || !data.models.length) throw new Error('这个账号还没有可用的模型');
-      models = data.models; defaultModelId = data.defaultModelId;
+      // 服务器上的和本机网关的一起列（本机的每次重查：在 AIS 里换了供应商，这里马上看得到）
+      const [data, local] = await Promise.all([
+        ctx.api.get('/api/harness/models', { timeoutMs: STARTUP_TIMEOUT_MS }),
+        listLocalModels(findLocalGateway()),
+      ]);
+      if (!data || !Array.isArray(data.models) || (!data.models.length && !local.length)) throw new Error('这个账号还没有可用的模型');
+      ctx.localModels = local;
+      models = [...data.models, ...local]; defaultModelId = data.defaultModelId;
     } catch (e) { ui.error(`模型清单没取到：${e.message}`); return; }
   } else models = [ctx.model];
   if (!models.length) { ui.line('没有可选模型。'); return; }
@@ -924,16 +955,16 @@ async function chooseModel(ctx) {
   if (initial < 0) initial = Math.max(0, models.findIndex((m) => m.id === defaultModelId));
   let effort = Math.max(0, EFFORTS.indexOf(normalizeEffort(ctx.effort) || 'instant'));
   const picked = await ui.pick({
-    title: ctx.modelClient ? '思考强度（直连模型在本地配置中修改）' : '选择模型与思考强度',
+    title: direct ? '思考强度（直连模型在本地配置中修改）' : '选择模型与思考强度',
     selected: initial,
     items: models.map((m) => ({ label: m.label, value: m, current: ctx.model && m.id === ctx.model.id,
-      description: `${m.modelName || ''}${m.toolCalling === false ? ' · 不支持工具调用' : ''}`, muted: Boolean(ctx.modelClient) })),
+      description: `${m.local ? `本机 ${m.local.gateway} · ` : ''}${m.modelName || ''}${m.toolCalling === false ? ' · 不支持工具调用' : ''}`, muted: direct })),
     detail: () => `思考强度：${EFFORTS.map((name, i) => i === effort ? `[${name}]` : name).join('  ')}`,
     horizontal: (delta) => { effort = (effort + delta + EFFORTS.length) % EFFORTS.length; },
   });
   if (picked == null) return;
   ctx.models = models;
-  ctx.model = picked;
+  useModel(ctx, picked);
   ctx.effort = EFFORTS[effort];
   saveUserConfig({ effort: ctx.effort });
   ui.line(`模型：${picked.label}\n思考强度：${ctx.effort}`);
@@ -945,7 +976,7 @@ export async function slash(ctx, text) {
   const [cmd, ...rest] = text.split(/\s+/);
   const arg = rest.join(' ').trim();
   // 直连模式下这两条要改本地配置，不走服务器（第一百二十九轮）
-  if (ctx.modelClient) {
+  if (ctx.settings && ctx.settings.direct) {
     const local = {
       '/model': '直连模式：模型名在 ~/.zhiqu/config.json 的 direct.model 里改（或者重跑一次 zhiqu model）',
       '/window': '直连模式：上下文窗口在 ~/.zhiqu/config.json 的 direct.contextWindow 里改',

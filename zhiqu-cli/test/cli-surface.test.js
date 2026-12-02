@@ -169,7 +169,7 @@ const settle = () => new Promise((r) => setTimeout(r, 220));
 
 function showStartup(ui) {
   ui.showBanner(() => bannerLines({
-    cols: ui.cols(), version: '1.0.0', endpoint: 'https://zhiqustudy.com',
+    cols: ui.cols(), version: '1.0.1', endpoint: 'https://zhiqustudy.com',
     folder: 'demo', folderPath: '/tmp/demo', meta: '档位：ask',
   }));
   ui.note('窗口信息');
@@ -180,7 +180,7 @@ function assertOneStartup(vt, cols) {
   const all = lines.join('\n');
   assert.equal(lines.filter((line) => line.startsWith('╭')).length, 2, all);
   assert.equal(lines.filter((line) => line.startsWith('╰')).length, 2, all);
-  assert.equal((all.match(/zhiqu 1\.0\.0/g) || []).length, 1, all);
+  assert.equal((all.match(/zhiqu 1\.0\.1/g) || []).length, 1, all);
   assert.equal((all.match(/窗口信息/g) || []).length, 1, all);
   assert.ok(lines.every((line) => displayWidth(line) <= cols), all);
   assert.ok(lines.every((line) => !line.startsWith('─')), all);
@@ -227,7 +227,7 @@ test('缩放把框顶挤进了滚动历史（Terminal.app）：连历史一起�
 test('启动框里放不下的字折行，不截成省略号', () => {
   const meta = '档位：ask（写文件、跑命令逐个确认） · 模型：Deepseek1（我的） · 上下文 1M token · 8 个 skill · /help';
   for (const cols of [120, 80, 60, 40]) {
-    const lines = bannerLines({ cols, version: '1.0.0', endpoint: 'https://zhiqustudy.com', folder: 'Desktop', folderPath: '/Users/someone/Desktop', meta });
+    const lines = bannerLines({ cols, version: '1.0.1', endpoint: 'https://zhiqustudy.com', folder: 'Desktop', folderPath: '/Users/someone/Desktop', meta });
     const all = lines.join('\n');
     assert.ok(!all.includes('…'), all);
     assert.ok(lines.every((line) => displayWidth(line) <= Math.min(cols, 88)), all);
@@ -341,6 +341,57 @@ test('输入框开着时 Ctrl+O 展开长命令，不留半截旧行', async () 
   assert.equal(lines.filter((l) => l.includes('读 a.txt')).length, 1, lines.join('\n'));
   assert.equal(lines.filter((l) => l.includes('运行 npm')).length, 1, lines.join('\n'));
   assert.equal(lines.filter((l) => l.startsWith('╭')).length, 1, lines.join('\n'));
+  ui.close();
+});
+
+test('输入框开着时回答决策（含其他输入）：只剩一个输入框，摘要、⎿、步骤点各在自己那一行', async () => {
+  const { normalizeDecisionQuestions } = await import('../src/decisions.js');
+  const { questions } = normalizeDecisionQuestions({ questions: [{ header: 'Agent', question: '要把 AIS Switch 接入哪个 Agent？', options: [{ label: 'Codex', recommended: true }, { label: 'Claude Code' }] }] });
+  for (const other of [false, true]) {
+    const { ui, vt, input } = tty(70, { color: true, composer: true });
+    const dotOf = (text) => /\u001b\[38;5;(\d+)m⏺/.exec(ui.log.find((l) => l.includes(text)) || '')?.[1];
+    ui.beginLive();
+    ui.step('等待你决定（1 个问题）');
+    const pending = ui.decide(questions);
+    await new Promise((r) => setTimeout(r, 560));          // 面板开着时点也在闪
+    if (other) { await type(input, '\u001b[B'); await type(input, '\u001b[B'); await type(input, '\r'); await type(input, 'zhiqu coding agent\r'); }
+    else await type(input, '\r');
+    await type(input, '\r');
+    await pending;
+    await new Promise((r) => setTimeout(r, 560));
+    ui.result('用户已回答 1 个问题');
+    ui.step('读 README.md');
+    const lines = vt.lines();
+    const all = lines.join('\n');
+    assert.equal(lines.filter((l) => l.startsWith('╭')).length, 1, all);
+    assert.ok(!all.includes('│ › ╭'), all);
+    assert.ok(lines.some((l) => l.startsWith('已提交 1 个问题的答案')), all);
+    const at = lines.findIndex((l) => l.includes('等待你决定'));
+    assert.ok(lines[at].startsWith('⏺ '), all);
+    assert.ok(lines.findIndex((l) => l.includes('用户已回答')) > at, all);
+    assert.ok(lines[lines.findIndex((l) => l.includes('用户已回答')) + 1].startsWith('⏺ 读 README.md'), all);
+    assert.equal(dotOf('等待你决定'), '71', all);
+    if (other) assert.ok(all.includes('其他输入：zhiqu coding agent'), all);
+    ui.close();
+  }
+});
+
+test('长命令后面写着 Ctrl+O 展开 / 收起，按一下屏幕上的都展开，再按都收起', async () => {
+  const { ui, vt, input } = tty(90, { color: true, composer: true });
+  ui.beginLive();
+  ui.command(`运行 cd /Users/someone/Desktop/test && python3 ais-switch-zhiqu/build_providers.py ${'--x '.repeat(10)}`);
+  ui.result('ok');
+  ui.command(`运行 ${'npm test --reporter=spec '.repeat(8)}`);
+  const screen = () => vt.lines().join('\n');
+  assert.equal((screen().match(/▸ Ctrl\+O 展开/g) || []).length, 2, screen());
+  await type(input, '\u000f');
+  assert.equal((screen().match(/▾ Ctrl\+O 收起/g) || []).length, 2, screen());
+  assert.ok(screen().includes('build_providers.py'), screen());
+  assert.ok((screen().match(/reporter=spec/g) || []).length >= 6, screen());
+  await type(input, '\u000f');
+  assert.equal((screen().match(/▸ Ctrl\+O 展开/g) || []).length, 2, screen());
+  assert.equal(vt.lines().filter((l) => l.startsWith('╭')).length, 1, screen());
+  assert.equal(vt.lines().filter((l) => l.includes('ok')).length, 1, screen());
   ui.close();
 });
 

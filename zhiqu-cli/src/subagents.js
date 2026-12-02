@@ -603,7 +603,7 @@ export class SubAgents {
     if (room) return { error: room };
     // 这期间主 agent 可能换了模型、思考档位、档位：跟着现在的走（权限不超过主 agent 现在的）
     Object.assign(agent.ctx, {
-      model: parent.model, effort: parent.effort, allow: copyAllow(parent.allow),
+      model: parent.model, modelClient: parent.modelClient, effort: parent.effort, allow: copyAllow(parent.allow),
       mode: agent.role === 'explorer' ? 'plan' : parent.mode, execReadOnly: agent.role === 'explorer' ? true : parent.execReadOnly,
     });
     agent.parent = parent;

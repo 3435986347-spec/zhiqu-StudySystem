@@ -115,17 +115,20 @@ export class DirectModel {
   /**
    * @param {{ protocol?: 'openai'|'anthropic', url: string, key?: string, model: string, maxTokens?: number }} cfg
    */
-  constructor({ protocol = 'openai', url, key = '', model, maxTokens = 8192 } = {}) {
-    this.protocol = protocol === 'anthropic' ? 'anthropic' : 'openai';
+  constructor({ protocol = 'openai', url, key = '', model, maxTokens = 8192, efforts = [] } = {}) {
+    this.protocol = protocol === 'anthropic' || protocol === 'responses' ? protocol : 'openai';
+    /** responses 协议：这个模型认哪些思考档位（本机网关的模型目录给的），选的档位不在里面就取最近的 */
+    this.efforts = Array.isArray(efforts) ? efforts : [];
     this.url = url;
     this.key = key;
     this.model = model;
     this.maxTokens = maxTokens;
     /** 2 = 标断点、最前一段 1 小时；1 = 标断点、都是 5 分钟；0 = 不标。被拒了往下退并记住 */
-    this.cacheMode = this.protocol === 'anthropic' || /claude/i.test(String(model || '')) ? 2 : 0;
+    this.cacheMode = this.protocol === 'responses' ? 0 : this.protocol === 'anthropic' || /claude/i.test(String(model || '')) ? 2 : 0;
   }
 
   payload(body, mode, dropReasoning = false) {
+    if (this.protocol === 'responses') return responsesBody(this, body, dropReasoning);
     const plain = this.protocol === 'anthropic' ? anthropicBody(this, body, dropReasoning) : openaiBody(this, body, dropReasoning);
     if (!mode) return plain;
     return this.protocol === 'anthropic' ? markAnthropic(plain, mode === 2) : markOpenAi(plain, mode === 2);
@@ -193,6 +196,7 @@ export class DirectModel {
     const emit = (name, data) => { if (name !== 'start') substantive = true; onEvent(name, data); };
     try {
       if (this.protocol === 'anthropic') return await readAnthropic(res, emit, this.maxTokens, this.model);
+      if (this.protocol === 'responses') return await readResponses(res, emit, this.maxTokens, this.model);
       return await readOpenAI(res, emit, this.maxTokens, this.model);
     } catch (e) {
       if (e && e.name === 'AbortError') throw e;
@@ -301,7 +305,7 @@ function openaiBody(self, body, dropReasoning = false) {
   };
 }
 
-const payloadHasReasoning = (payload) => Boolean(payload && (payload.thinking || payload.reasoning_effort || payload.output_config));
+const payloadHasReasoning = (payload) => Boolean(payload && (payload.thinking || payload.reasoning_effort || payload.output_config || payload.reasoning));
 const reasoningRejected = (status, text) => {
   if (status !== 400 && status !== 422) return false;
   const t = String(text || '').toLowerCase();
@@ -530,4 +534,152 @@ async function readAnthropic(res, onEvent, maxTokens, modelName) {
   }));
   const thoughtBlocks = [...thoughts.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
   onEvent('done', doneEvent({ text, calls, finishReason: anthropicFinish(finish), usage, maxTokens, blocks: thoughtBlocks, model: modelName }));
+}
+
+// ── OpenAI Responses（本机网关：AIS Switch 这类 CC Switch 给 Codex 配的那条路）────────────────
+
+const RESPONSES_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+
+/**
+ * 我们的档位 → Responses 的 reasoning.effort。模型目录说了认哪几档就在里面取最近的（deepseek-v4-pro 只认 high / xhigh，
+ * 发 medium 会被拒）；没说就照常发。instant（关）不发 —— 有的模型关不掉，发了反而 400。
+ */
+export function responsesEffort(effort, supported = []) {
+  const level = effortLevel(effort);
+  if (level == null || level === 'off') return null;
+  const want = level === 'medium' ? 'medium' : level === 'extra' ? 'xhigh' : level === 'max' ? 'max' : 'high';
+  const allowed = (supported || []).filter((e) => RESPONSES_EFFORTS.includes(e));
+  if (!allowed.length || allowed.includes(want)) return want;
+  const at = RESPONSES_EFFORTS.indexOf(want);
+  return allowed.slice().sort((x, y) => Math.abs(RESPONSES_EFFORTS.indexOf(x) - at) - Math.abs(RESPONSES_EFFORTS.indexOf(y) - at)
+    || RESPONSES_EFFORTS.indexOf(y) - RESPONSES_EFFORTS.indexOf(x))[0];
+}
+
+function responsesUserContent(content) {
+  const parts = [];
+  if (Array.isArray(content)) {
+    for (const p of content) {
+      if (!p || typeof p !== 'object') continue;
+      if (p.type === 'image_url') {
+        const url = String((p.image_url && typeof p.image_url === 'object' ? p.image_url.url : p.image_url) ?? '');
+        if (url.startsWith('data:')) parts.push({ type: 'input_image', image_url: url });
+        continue;
+      }
+      if (typeof p.text === 'string' && p.text.trim()) parts.push({ type: 'input_text', text: p.text });
+    }
+  } else {
+    const text = String(content ?? '');
+    if (text.trim()) parts.push({ type: 'input_text', text });
+  }
+  return parts.length ? parts : [{ type: 'input_text', text: '（空）' }];
+}
+
+/**
+ * 我们的历史（OpenAI Chat 那套）→ Responses 的 input：system 合进 instructions；助手的话是 output_text；
+ * tool_calls 拆成 function_call 项；role:'tool' 是 function_call_output。
+ * 这个模型自己想的推理（reasoning_blocks，形状是 Responses 的 reasoning 项）原样放回它那一轮前面 ——
+ * DeepSeek 一类带着工具调用的思考不回传会被拒（和 Chat 那条路的 reasoning_content 回传同一个道理）。
+ */
+export function toResponsesInput(messages, modelName = '') {
+  const instructions = messages.filter((m) => m.role === 'system').map((m) => String(m.content || '')).filter(Boolean).join('\n\n');
+  const input = [];
+  for (const m of messages) {
+    if (!m || m.role === 'system') continue;
+    if (m.role === 'tool') {
+      input.push({ type: 'function_call_output', call_id: m.tool_call_id, output: String(m.content ?? '') });
+      continue;
+    }
+    if (m.role === 'assistant') {
+      if (modelName && m.reasoning_model === modelName && Array.isArray(m.reasoning_blocks)) {
+        for (const b of m.reasoning_blocks) if (b && b.type === 'reasoning') input.push({ type: 'reasoning', summary: Array.isArray(b.summary) ? b.summary : [], ...(Array.isArray(b.content) ? { content: b.content } : {}), ...(b.encrypted_content ? { encrypted_content: b.encrypted_content } : {}) });
+      }
+      if (m.content) input.push({ role: 'assistant', content: [{ type: 'output_text', text: String(m.content) }] });
+      for (const c of m.tool_calls || []) {
+        input.push({ type: 'function_call', call_id: c.id, name: c.function.name, arguments: c.function.arguments || '{}' });
+      }
+      continue;
+    }
+    input.push({ role: 'user', content: responsesUserContent(m.content) });
+  }
+  return { instructions, input };
+}
+
+function responsesBody(self, body, dropReasoning = false) {
+  const effort = dropReasoning ? null : responsesEffort(body.reasoning, self.efforts);
+  const { instructions, input } = toResponsesInput(body.messages || [], effort ? self.model : '');
+  const tools = (body.tools || []).filter(Boolean).map((t) => ({
+    type: 'function', name: t.function.name, description: t.function.description || '', parameters: t.function.parameters || { type: 'object', properties: {} },
+  }));
+  return {
+    model: self.model,
+    ...(instructions ? { instructions } : {}),
+    input,
+    stream: true,
+    store: false,
+    ...(tools.length ? { tools, tool_choice: 'auto' } : {}),
+    ...(body.maxTokens ? { max_output_tokens: body.maxTokens } : {}),
+    ...(effort ? { reasoning: { effort } } : {}),
+  };
+}
+
+/** Responses 的流：文字、推理、工具调用分别来，最后 response.completed 带用量和状态。翻成和另外两家同一套事件。 */
+async function readResponses(res, onEvent, maxTokens, modelName) {
+  let text = '';
+  let reasoning = '';
+  let usage = null;
+  let incomplete = null;
+  const calls = new Map();       // output_index → { id, name, arguments }
+  const thoughts = new Map();    // output_index → 原样回放的 reasoning 项
+  const parser = new SseParser((_name, raw) => {
+    let json;
+    try { json = raw ? JSON.parse(raw) : {}; } catch { return; }
+    const type = json.type || _name;
+    if (type === 'error' || type === 'response.failed') {
+      throw streamError((json.response && json.response.error) || json.error || json);
+    }
+    if (type === 'response.output_text.delta' && json.delta) { text += json.delta; onEvent('delta', { text: String(json.delta) }); return; }
+    if ((type === 'response.reasoning_text.delta' || type === 'response.reasoning_summary_text.delta') && json.delta) {
+      reasoning += json.delta; onEvent('reasoning', { text: String(json.delta) }); return;
+    }
+    if (type === 'response.output_item.added' || type === 'response.output_item.done') {
+      const item = json.item || {};
+      const index = Number.isInteger(json.output_index) ? json.output_index : calls.size + thoughts.size;
+      if (item.type === 'function_call') {
+        const slot = calls.get(index) || { id: '', name: '', arguments: '' };
+        if (item.call_id) slot.id = item.call_id;
+        if (item.name) slot.name = item.name;
+        if (type === 'response.output_item.done' && typeof item.arguments === 'string') slot.arguments = item.arguments;
+        if (!calls.has(index)) { calls.set(index, slot); onEvent('tool_call', { index, name: slot.name }); }
+      } else if (item.type === 'reasoning' && type === 'response.output_item.done') {
+        thoughts.set(index, { type: 'reasoning', summary: Array.isArray(item.summary) ? item.summary : [], ...(Array.isArray(item.content) ? { content: item.content } : {}), ...(item.encrypted_content ? { encrypted_content: item.encrypted_content } : {}) });
+      }
+      return;
+    }
+    if (type === 'response.function_call_arguments.delta' && json.delta != null) {
+      const slot = calls.get(json.output_index);
+      if (slot) slot.arguments += json.delta;
+      return;
+    }
+    if (type === 'response.completed' || type === 'response.incomplete') {
+      const r = json.response || {};
+      if (r.usage) usage = responsesUsage(r.usage);
+      if (type === 'response.incomplete' || r.status === 'incomplete') incomplete = (r.incomplete_details && r.incomplete_details.reason) || 'incomplete';
+    }
+  });
+  for await (const chunk of res.body) parser.feed(chunk);
+  parser.end();
+  const list = [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([i, s]) => ({
+    id: s.id || `call_${i}`, type: 'function', function: { name: s.name, arguments: s.arguments || '{}' },
+  }));
+  const finishReason = incomplete === 'max_output_tokens' ? 'length' : incomplete ? incomplete : list.length ? 'tool_calls' : 'stop';
+  const blocks = [...thoughts.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+  onEvent('done', doneEvent({ text, calls: list, finishReason, usage, maxTokens, reasoning: blocks.length ? '' : reasoning, blocks, model: modelName }));
+}
+
+function responsesUsage(u) {
+  return {
+    promptTokens: u.input_tokens || 0,
+    completionTokens: u.output_tokens || 0,
+    cachedTokens: (u.input_tokens_details && u.input_tokens_details.cached_tokens) || 0,
+  };
 }
