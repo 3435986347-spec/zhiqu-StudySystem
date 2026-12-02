@@ -520,10 +520,10 @@ async function readDebugPort(profile, timeoutMs) {
   throw new Error('浏览器没有打开调试端口');
 }
 
-async function fetchJson(url) {
+async function fetchJson(url, { method = 'GET' } = {}) {
   const http = (await import('node:http')).default;
   return new Promise((resolve, reject) => {
-    const req = http.get(url, (res) => {
+    const req = http.request(url, { method }, (res) => {
       let body = '';
       res.on('data', (c) => { body += c; });
       res.on('end', () => {
@@ -531,6 +531,7 @@ async function fetchJson(url) {
       });
     });
     req.on('error', reject);
+    req.end();
   });
 }
 
@@ -577,6 +578,13 @@ export class PreviewSession {
     throw last || new Error('浏览器起不来');
   }
 
+  async createTarget(port) {
+    const createdRaw = await this.fetchJson(`http://127.0.0.1:${port}/json/new?${encodeURIComponent('about:blank')}`, { method: 'PUT' });
+    const created = Array.isArray(createdRaw) ? createdRaw[0] : createdRaw;
+    if (!created || !created.webSocketDebuggerUrl) throw new Error('浏览器没有给出调试连接');
+    return created;
+  }
+
   async launch(gl, width, height) {
     if (this.startBrowser) {
       const started = await this.startBrowser(gl, { width, height });
@@ -597,9 +605,7 @@ export class PreviewSession {
     if (child.stderr) child.stderr.unref();
     this.child = child;
     const port = await readDebugPort(this.profile, 8000);
-    const createdRaw = await this.fetchJson(`http://127.0.0.1:${port}/json/new?${encodeURIComponent('about:blank')}`);
-    const created = Array.isArray(createdRaw) ? createdRaw[0] : createdRaw;
-    if (!created || !created.webSocketDebuggerUrl) throw new Error('浏览器没有给出调试连接');
+    const created = await this.createTarget(port);
     this.cdp = await this.connect(created.webSocketDebuggerUrl);
     await this.cdp.call('Page.enable');
     await this.cdp.call('Runtime.enable');

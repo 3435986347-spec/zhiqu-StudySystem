@@ -37,6 +37,20 @@ test('预览地址只认这一轮拉起的 127.0.0.1 / localhost', () => {
   assert.deepEqual([...ports].sort((a, b) => a - b), [8765, 9000]);
 });
 
+test('新版 Chrome：用 PUT /json/new 创建预览标签页', async () => {
+  let request;
+  const session = new PreviewSession({
+    async fetchJson(url, options) {
+      request = { url, options };
+      return { webSocketDebuggerUrl: 'ws://127.0.0.1/devtools/page/1' };
+    },
+  });
+  const target = await session.createTarget(9222);
+  assert.equal(new URL(request.url).pathname, '/json/new');
+  assert.equal(request.options && request.options.method, 'PUT');
+  assert.equal(target.webSocketDebuggerUrl, 'ws://127.0.0.1/devtools/page/1');
+});
+
 test('调试端口：文本帧来回，服务端的应答能对上发出去的方法', async () => {
   const server = net.createServer((sock) => {
     let buf = Buffer.alloc(0);
