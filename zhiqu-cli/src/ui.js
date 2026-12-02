@@ -24,7 +24,7 @@
 import readline from 'node:readline';
 import { Markdown } from './render/markdown.js';
 import { blockRows, colorEnabled, displayWidth, dumbTerminal, painter, rowsIn, termSafe } from './render/term.js';
-import { COMPOSER_MARK, composerFrame } from './render/composer.js';
+import { COMPOSER_MARK, composerFrame, composerWindow } from './render/composer.js';
 import { commandBlockLines, foldCommand, hitLogIndex } from './render/command-fold.js';
 import { taskBlockLines, taskHit } from './render/tasks.js';
 import { isImmediateMode, matchCommands } from './commands.js';
@@ -112,6 +112,9 @@ export class Ui {
     this.onLiveSlash = null;
     this.composer = Boolean(composer) && this.interactive;
     this.composing = false;
+    this.composerDirty = false;
+    this.composerCols = null;
+    this.cursorHidden = false;
     this.blocks = [];
     this.log = [];
     this.hold = '';
@@ -154,7 +157,10 @@ export class Ui {
       this.pasteMode = true;
       if (!dumbTerminal()) this.enableMouse();
       // 进程被异常带走时也把括号粘贴关掉（只对真终端；测试里的输出流不挂）
-      if (this.output === process.stdout) process.once('exit', () => { if (this.pasteMode) process.stdout.write(PASTE_OFF); });
+      if (this.output === process.stdout) process.once('exit', () => {
+        if (this.pasteMode) process.stdout.write(PASTE_OFF);
+        if (this.cursorHidden) process.stdout.write('\u001b[?25h');
+      });
     }
   }
 
@@ -194,20 +200,22 @@ export class Ui {
     this.resizeListener = () => {
       if (this.closed) return;
       const l = this.live || this.idle;
+      const composerRows = this.usesComposer() ? this.composerResizeRows() : null;
       if (!l || !l.drawn) {
         if (!this.waiters.length) { for (const listener of originals) listener.call(output); return; }
         // 只有输入行在屏幕上：readline 自己重画时按旧宽度的行数往上挪，重排之后差一行就留一份打了一半的字。按新宽度挪
         this.frame(() => {
-          const up = this.rl.getCursorPos().rows;
+          const up = composerRows == null ? this.rl.getCursorPos().rows : composerRows;
           if (up > 0) output.write(`\u001b[${up}A`);
           output.write('\r\u001b[J');
           this.promptAgain();
+          if (this.usesComposer()) this.paintComposerTail();
         });
         return;
       }
       this.frame(() => {
         l.rowsAbove = this.aboveLines().reduce((n, line) => n + this.rowsOf(line), 0);
-        this.eraseLive();
+        this.eraseLive(0, composerRows);
         this.drawLive();
       });
     };
@@ -335,7 +343,10 @@ export class Ui {
       if (!same) { this.menu = { items, sel }; menuChanged = true; }
       else this.menu = { items, sel };
     }
-    if (menuChanged || this.usesComposer()) this.refreshComposer();
+    if (menuChanged || this.usesComposer()) {
+      if (this.usesComposer()) this.composerDirty = true;
+      this.refreshComposer();
+    }
   }
 
   /** 把输入行换成 text（光标在末尾）。走 rl.write 这个公开接口。 */
@@ -386,7 +397,8 @@ export class Ui {
       // readline 在回车时已经写了 \r\n、把输入行留在了原处：先把「活动区 + 那一行」擦掉再重画。
       // 那一行的前缀是<b>当时显示的</b>那个 —— 正在问问题时是问题本身，长问题会折成几行，按「› 」算就擦少了
       const shown = this.live.question || (this.rl && this.rl.getPrompt()) || this.prompt;
-      this.eraseLive(blockRows(shown + raw, this.cols()));
+      const inputRows = this.usesComposer() ? 2 : blockRows(shown + raw, this.cols());
+      this.eraseLive(inputRows);
       const w = this.waiters.find((x) => x.fresh) || (this.live.question ? null : this.waiters[0]);
       if (w) {
         this.waiters.splice(this.waiters.indexOf(w), 1);
@@ -565,9 +577,12 @@ export class Ui {
           this.drawLive();
         });
       } else if (this.interactive) {
-        this.rl.setPrompt(prompt || this.prompt);
         // 保留光标（第一百五十一轮）：Ctrl+C 放回输入框的字（排队的、没送到的补充）光标原来回到行首，接着打的字跑到前面去
-        this.rl.prompt(true);
+        if (this.usesComposer()) this.promptAgain(prompt || this.prompt);
+        else {
+          this.rl.setPrompt(prompt || this.prompt);
+          this.rl.prompt(true);
+        }
       } else if (prompt) {
         this.output.write(prompt);
       }
@@ -1052,11 +1067,13 @@ export class Ui {
   }
 
   /** 擦掉活动区。extraRows：readline 回车时已经往下走的那几行。 */
-  eraseLive(extraRows = 0) {
+  eraseLive(extraRows = 0, composerRows = null) {
     const l = this.live || this.idle;
     if (!l || !l.drawn) return;
     let up = l.rowsAbove + extraRows;
-    if (!extraRows && this.rl) up += this.rl.getCursorPos().rows;
+    if (!extraRows && this.rl) up += composerRows == null
+      ? (this.usesComposer() ? 1 + (this.composerDirty ? this.rl.getCursorPos().rows : 0) : this.rl.getCursorPos().rows)
+      : composerRows;
     if (up > 0) this.output.write(`\u001b[${up}A`);
     this.output.write('\r\u001b[J');
     l.drawn = false;
@@ -1085,6 +1102,17 @@ export class Ui {
   promptAgain(prompt) {
     if (this.closed) return;
     this.rl.prevRows = 0;
+    if (this.usesComposer()) {
+      const frame = composerFrame(this.rl.line || '', this.cols());
+      const view = composerWindow(this.rl.line || '', this.rl.cursor, this.cols());
+      const text = this.color
+        ? `${view.before}\u001b[40m\u001b[97m${view.cursorText}\u001b[39m\u001b[49m${view.after}`
+        : view.text;
+      this.rl.setPrompt(this.composerPrompt());
+      this.output.write(`${this.paint.dim(frame.top)}\n${this.rl.getPrompt()}${text}`);
+      return;
+    }
+    this.showTerminalCursor();
     if (prompt != null) this.rl.setPrompt(prompt);
     this.rl.prompt(true);
   }
@@ -1234,6 +1262,7 @@ export class Ui {
   close() {
     this.stopThinking();
     this.endLive();
+    this.showTerminalCursor();
     if (this.resizeListener) { this.output.removeListener('resize', this.resizeListener); this.resizeListener = null; }
     if (this.taskTimer) { clearInterval(this.taskTimer); this.taskTimer = null; }
     if (this.rl) this.rl.close();
@@ -1246,8 +1275,8 @@ export class Ui {
 
   // ── 输入框 ─────────────────────────────────────────────────────────────
   //
-  // 空的时候框只有「› 」加一格那么宽；字变多，框往右长。上边框和左边是 readline 的提示符，
-  // 右边框和下边框画在光标后面，再把光标送回字的末尾。
+  // 框始终铺满终端。长输入只显示光标附近的一段，rl.line 里仍保留完整原文。
+  // readline 重画后由这里再收进框内；其它输出重画时按当前可见的一行输入计算高度。
 
   usesComposer() {
     if (!this.composer || this.closed || dumbTerminal() || this.picker || this.decision) return false;
@@ -1256,17 +1285,37 @@ export class Ui {
   }
 
   composerPrompt() {
-    const frame = composerFrame(this.rl ? this.rl.line || '' : '', this.cols());
-    return `${this.paint.dim(frame.top)}\n${this.paint.dim('│')} ${this.paint.bold(COMPOSER_MARK)} `;
+    return `${this.paint.dim('│')} ${this.paint.bold(COMPOSER_MARK)} `;
+  }
+
+  composerResizeRows() {
+    const oldCols = this.composerCols || this.cols();
+    const frame = composerFrame(this.rl.line || '', oldCols);
+    const view = composerWindow(this.rl.line || '', this.rl.cursor, oldCols);
+    return rowsIn(frame.top, this.cols()) + rowsIn(`${this.rl.getPrompt()}${view.before}`, this.cols()) - 1;
+  }
+
+  showTerminalCursor() {
+    if (!this.cursorHidden) return;
+    this.cursorHidden = false;
+    this.output.write('\u001b[?25h');
   }
 
   paintComposerTail() {
     if (!this.rl || this.closed) return;
     const frame = composerFrame(this.rl.line || '', this.cols());
+    const view = composerWindow(this.rl.line || '', this.rl.cursor, this.cols());
     const tasks = this.taskLines();
     const taskRows = tasks.reduce((n, line) => n + this.rowsOf(line), 0);
     const below = tasks.length ? `\n${tasks.join('\n')}` : '';
-    this.output.write(`${' '.repeat(frame.gap)}${this.paint.dim('│')}\n${this.paint.dim(frame.bottom)}${below}\u001b[${1 + taskRows}A\u001b[${frame.cursorCol}G`);
+    this.output.write(`${' '.repeat(view.gap)}${this.paint.dim('│')}\n${this.paint.dim(frame.bottom)}${below}\u001b[${1 + taskRows}A\u001b[${view.cursorCol}G`);
+    if (this.color && !this.cursorHidden) {
+      this.cursorHidden = true;
+      this.output.write('\u001b[?25l');
+    }
+    this.rl.prevRows = 1;
+    this.composerDirty = false;
+    this.composerCols = this.cols();
   }
 
   /** 没有输入框时，后台任务直接贴在提示符下面，再把光标送回正在打的字。 */
@@ -1355,7 +1404,7 @@ export class Ui {
     if (this.live || this.idle || this.menu) { this.repaint(); return; }
     if (!this.usesComposer() || !this.rl) return;
     this.frame(() => {
-      const up = this.rl.getCursorPos().rows;
+      const up = 1 + (this.composerDirty ? this.rl.getCursorPos().rows : 0);
       if (up > 0) this.output.write(`\u001b[${up}A`);
       this.output.write('\r\u001b[J');
       this.promptAgain(this.composerPrompt());

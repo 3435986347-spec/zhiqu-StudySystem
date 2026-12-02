@@ -1,4 +1,4 @@
-// 命令行表面：启动牌子、会变宽的输入框、长命令点开展开、跑着的时候 /mode 马上换、目标的下一轮补充。
+// 命令行表面：启动牌子、铺满终端的输入框、长命令点开展开、跑着的时候 /mode 马上换、目标的下一轮补充。
 import './xterm-env.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,7 +20,8 @@ import { Vt } from './vt.js';
 
 function tty(cols = 60, { composer = false, color = false } = {}) {
   const vt = new Vt(cols);
-  const output = new Writable({ write(chunk, _e, cb) { vt.feed(chunk.toString()); cb(); } });
+  const chunks = [];
+  const output = new Writable({ write(chunk, _e, cb) { const text = chunk.toString(); chunks.push(text); vt.feed(text); cb(); } });
   output.columns = cols;
   output.rows = 24;
   output.isTTY = true;
@@ -28,7 +29,8 @@ function tty(cols = 60, { composer = false, color = false } = {}) {
   input.isTTY = true;
   const ui = new Ui({ input, output, color, interactive: true, composer });
   ui.start();
-  return { ui, vt, input };
+  const resize = (n) => { vt.resize(n); output.columns = n; output.emit('resize'); };
+  return { ui, vt, input, resize, chunks };
 }
 const tick = () => new Promise((r) => setImmediate(r));
 async function type(input, text) { input.write(text); await tick(); await tick(); await tick(); }
@@ -57,15 +59,15 @@ test('窄终端牌子改成上下排，图标还在', () => {
   assert.ok(lines.every((line) => displayWidth(line) <= 20), lines.join('\n'));
 });
 
-test('输入框一开始只有一行字那么宽，字变多框变宽', () => {
-  const empty = composerFrame('', 80);
-  const hello = composerFrame('hello', 80);
-  const more = composerFrame('hello world', 80);
-  assert.ok(empty.inner < hello.inner && hello.inner < more.inner);
-  assert.equal(empty.inner, displayWidth(' › ') + 1);
-  assert.equal(displayWidth(empty.top), empty.inner + 2);
-  assert.equal(displayWidth(hello.top), hello.inner + 2);
-  assert.ok(more.inner <= 78);
+test('输入框始终铺满终端，不随已输入文字改变宽度', () => {
+  for (const cols of [20, 80]) {
+    for (const line of ['', 'hello', 'hello world']) {
+      const frame = composerFrame(line, cols);
+      assert.equal(frame.inner, cols - 2);
+      assert.equal(displayWidth(frame.top), cols);
+      assert.equal(displayWidth(frame.bottom), cols);
+    }
+  }
 });
 
 test('空闲时也是这个框，回车交回打的字', async () => {
@@ -96,16 +98,53 @@ test('鼠标按下攒齐坐标后展开那一行命令', async () => {
   ui.close();
 });
 
-test('交互输入框画出来，打字之后右边框跟着走', async () => {
-  const { ui, vt, input } = tty(40, { composer: true });
+test('交互输入框铺满终端，长输入在框内横向滚动且不越界', async () => {
+  const { ui, vt, input } = tty(30, { composer: true });
   ui.beginLive();
-  const before = vt.lines().filter((line) => line.includes('╭') || line.includes('╰') || line.includes('›'));
-  assert.equal(before.length, 3, vt.lines().join('\n'));
-  const width = displayWidth(before[0]);
-  await type(input, 'hello');
-  const after = vt.lines().filter((line) => line.includes('╭') || line.includes('╰') || line.includes('›'));
-  assert.ok(after.some((line) => line.includes('hello')), after.join('\n'));
-  assert.ok(displayWidth(after[0]) > width, after.join('\n'));
+  const text = 'abcdefghijklmnopqrstuvwxyz1234567890';
+  await type(input, text);
+  const lines = vt.lines();
+  const all = lines.join('\n');
+  assert.equal(lines.filter((line) => line.startsWith('╭')).length, 1, all);
+  assert.equal(lines.filter((line) => line.startsWith('╰')).length, 1, all);
+  assert.ok(lines.every((line) => displayWidth(line) <= 30), all);
+  assert.ok(all.includes('›'), all);
+  assert.ok(all.includes('7890'), all);
+  assert.ok(lines.slice(1, -1).every((line) => line.endsWith('│')), all);
+  assert.equal(ui.rl.line, text);
+  ui.close();
+});
+
+test('输入光标是黑底白字方块，移动到字符上时字符变白', async () => {
+  const { ui, input, chunks } = tty(20, { composer: true, color: true });
+  ui.beginLive();
+  await type(input, 'abc');
+  assert.ok(chunks.join('').includes('\u001b[40m\u001b[97m \u001b[39m\u001b[49m'), '末尾应当黑色空方块');
+  assert.ok(chunks.join('').includes('\u001b[?25l'), '应当隐藏终端默认光标');
+  chunks.length = 0;
+  await type(input, '\u001b[D');
+  assert.ok(chunks.join('').includes('\u001b[40m\u001b[97mc\u001b[39m\u001b[49m'), chunks.join(''));
+  ui.close();
+  assert.ok(chunks.join('').includes('\u001b[?25h'), '退出时应当恢复终端光标');
+});
+
+test('终端拉伸和压缩时，空框与已输入文字都按新宽度重画', async () => {
+  const { ui, vt, input, resize } = tty(30, { composer: true });
+  ui.beginLive();
+  await type(input, 'abcdefghijklmnopqrstuvwxyz1234567890');
+  for (const cols of [18, 45]) {
+    resize(cols);
+    await tick();
+    const lines = vt.lines();
+    const all = lines.join('\n');
+    assert.equal(lines.filter((line) => line.startsWith('╭')).length, 1, all);
+    assert.equal(lines.filter((line) => line.startsWith('╰')).length, 1, all);
+    assert.ok(lines.every((line) => displayWidth(line) <= cols), all);
+    assert.equal(displayWidth(lines[0]), cols, all);
+    assert.equal(displayWidth(lines.at(-1)), cols, all);
+    assert.ok(all.includes('7890'), all);
+    assert.equal(ui.rl.line, 'abcdefghijklmnopqrstuvwxyz1234567890');
+  }
   ui.close();
 });
 
