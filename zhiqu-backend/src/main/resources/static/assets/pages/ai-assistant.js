@@ -380,13 +380,13 @@ var AI_EXAMPLES = ['总结一下我上传的资料，列出要点', '根据这�
 function aiEmptyState() {
   if (state.aiNoModel) {
     return '<div data-ai-empty class="zq-ai-empty">'
-      + '<div class="zq-ai-empty-title">还没有可用的 AI 模型</div>'
-      + '到「设置 → AI 模型」里填一个（OpenAI 兼容、Anthropic、本地 Ollama 都行），回来就能用。'
-      + '<div class="zq-ai-empty-actions"><a class="zq-btn" href="#settings/models">去配置模型 →</a></div></div>';
+      + '<div class="zq-ai-empty-title">先接上一个模型</div>'
+      + '接上之后，直接说今天要做的事就行。'
+      + '<div class="zq-ai-empty-actions"><a class="zq-btn" href="#settings/models">去配置模型</a></div></div>';
   }
   return '<div data-ai-empty class="zq-ai-empty">'
-    + '<div class="zq-ai-empty-title">可以这样开始</div>'
-    + '左边新建 Notebook、上传资料，它就会照着你的资料回答；计划和知识库的改动都先给你确认。'
+    + '<div class="zq-ai-empty-title">今天先做哪一件</div>'
+    + '说一句就行。计划和写进知识库的改动，都会先给你看过再落地。'
     + '<div class="zq-ai-empty-actions is-examples">' + AI_EXAMPLES.map(function (t) {
       return '<button type="button" class="zq-btn-ghost" data-ai-example="' + esc(t) + '">' + esc(t) + '</button>';
     }).join('') + '</div></div>';
@@ -1810,6 +1810,7 @@ function renderAiMessages(opts) {
     var me = m.role === 'user';
     return '<div data-msg-idx="' + i + '" class="zq-msg ' + (me ? 'is-me' : 'is-ai') + '"><div data-msg-body="' + i + '" class="zq-msg-body">' + messageBodyHtml(m, i) + '</div></div>';
   }).join('');
+  host.classList.toggle('is-empty', !state.messages.length && historyLoaded());
   if (!state.messages.length) {
     host.innerHTML = moreRow + (historyLoaded() ? aiEmptyState() : '');
     $all('[data-ai-example]', host).forEach(function (b) {
