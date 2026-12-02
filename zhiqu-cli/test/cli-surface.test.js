@@ -9,7 +9,7 @@ import { runGoal } from '../src/agent.js';
 import { bannerLines, PIXEL_MARK } from '../src/render/banner.js';
 import { composerFrame } from '../src/render/composer.js';
 import { foldCommand, hitLogIndex } from '../src/render/command-fold.js';
-import { displayWidth } from '../src/render/term.js';
+import { displayWidth, painter } from '../src/render/term.js';
 import { Inbox } from '../src/steer.js';
 import { newGoal } from '../src/goal.js';
 import { SessionStore } from '../src/session.js';
@@ -18,14 +18,25 @@ import { Ui } from '../src/ui.js';
 import { fakeApi, fakeUi, tmpdir } from './helpers.js';
 import { Vt } from './vt.js';
 
-function tty(cols = 60, { composer = false, color = false } = {}) {
+// cpr：像真终端那样回答 ESC[6n（光标第几行）；给函数就按它改写行号（模拟 Terminal.app 把框顶挤进滚动历史）
+function tty(cols = 60, { composer = false, color = false, cpr = null } = {}) {
   const vt = new Vt(cols);
   const chunks = [];
-  const output = new Writable({ write(chunk, _e, cb) { const text = chunk.toString(); chunks.push(text); vt.feed(text); cb(); } });
+  let input;
+  const output = new Writable({ write(chunk, _e, cb) {
+    const text = chunk.toString();
+    chunks.push(text);
+    vt.feed(text);
+    if (cpr && text.includes('\u001b[6n')) {
+      const row = typeof cpr === 'function' ? cpr(vt.r + 1) : vt.r + 1;
+      setImmediate(() => input.write(`\u001b[${row};${vt.c + 1}R`));
+    }
+    cb();
+  } });
   output.columns = cols;
   output.rows = 24;
   output.isTTY = true;
-  const input = new PassThrough();
+  input = new PassThrough();
   input.isTTY = true;
   const ui = new Ui({ input, output, color, interactive: true, composer });
   ui.start();
@@ -51,12 +62,21 @@ test('牌子把图标、版本、目录和档位放在同一个框里', () => {
   assert.ok(lines.every((line) => displayWidth(line) <= 80));
 });
 
-test('窄终端牌子改成上下排，图标还在', () => {
+test('窄终端牌子改成上下排，图标还在；窄到放不下图就只留字', () => {
+  const mid = bannerLines({ cols: 30, version: '0.3.0', endpoint: 'https://zhiqustudy.com', folder: 'demo', folderPath: '/tmp/demo', meta: '档位：ask' });
+  assert.ok(mid.join('\n').includes(PIXEL_MARK[2].trim()), mid.join('\n'));
+  assert.ok(mid.every((line) => displayWidth(line) <= 30), mid.join('\n'));
   const lines = bannerLines({ cols: 20, version: '0.3.0', endpoint: 'https://zhiqustudy.com', folder: 'demo', folderPath: '/tmp/demo', meta: '档位：ask' });
   const text = lines.join('\n');
-  assert.ok(text.includes(PIXEL_MARK[2].trim()));
   assert.ok(text.includes('zhiqu 0.3.0'));
   assert.ok(lines.every((line) => displayWidth(line) <= 20), lines.join('\n'));
+});
+
+test('上色的鹦鹉螺：颜色码不占宽度，框照样对齐', () => {
+  const lines = bannerLines({ cols: 80, version: '0.3.0', endpoint: 'https://zhiqustudy.com', folder: 'demo', folderPath: '/tmp/demo', meta: '档位：ask', paint: painter(true) });
+  assert.ok(lines.join('').includes('\u001b[38;5;166m'), '虎纹的颜色');
+  const widths = new Set(lines.map((line) => displayWidth(line)));
+  assert.equal(widths.size, 1, lines.join('\n'));
 });
 
 test('输入框始终铺满终端，不随已输入文字改变宽度', () => {
@@ -77,6 +97,23 @@ test('空闲时也是这个框，回车交回打的字', async () => {
   assert.ok(vt.lines().some((line) => line.includes('╭')), vt.lines().join('\n'));
   await type(input, '你好\r');
   assert.equal(await got, '你好');
+  ui.close();
+});
+
+test('空闲提交后旧框变成普通历史行，开工后只剩当前输入框', async () => {
+  const { ui, vt, input } = tty(50, { composer: true });
+  const pending = ui.askComposer();
+  await type(input, 'preview_page\r');
+  assert.equal(await pending, 'preview_page');
+  ui.beginLive();
+  ui.step('preview_page');
+  const lines = vt.lines();
+  const all = lines.join('\n');
+  assert.equal(lines.filter((line) => line.startsWith('╭')).length, 1, all);
+  assert.equal(lines.filter((line) => line.startsWith('╰')).length, 1, all);
+  assert.ok(lines.includes('› preview_page'), all);
+  assert.ok(lines.includes('⏺ preview_page'), all);
+  assert.ok(!all.includes('│ › ╭'), all);
   ui.close();
 });
 
@@ -128,35 +165,75 @@ test('输入光标是黑底白字方块，移动到字符上时字符变白', as
   assert.ok(chunks.join('').includes('\u001b[?25h'), '退出时应当恢复终端光标');
 });
 
-test('启动大框和输入框随终端连续缩放，边框不碎、内容不重复', async () => {
-  const { ui, vt, input, resize, chunks } = tty(80, { composer: true });
+const settle = () => new Promise((r) => setTimeout(r, 220));
+
+function showStartup(ui) {
   ui.showBanner(() => bannerLines({
     cols: ui.cols(), version: '0.3.2', endpoint: 'https://zhiqustudy.com',
     folder: 'demo', folderPath: '/tmp/demo', meta: '档位：ask',
   }));
   ui.note('窗口信息');
+}
+
+function assertOneStartup(vt, cols) {
+  const lines = vt.lines();
+  const all = lines.join('\n');
+  assert.equal(lines.filter((line) => line.startsWith('╭')).length, 2, all);
+  assert.equal(lines.filter((line) => line.startsWith('╰')).length, 2, all);
+  assert.equal((all.match(/zhiqu 0\.3\.2/g) || []).length, 1, all);
+  assert.equal((all.match(/窗口信息/g) || []).length, 1, all);
+  assert.ok(lines.every((line) => displayWidth(line) <= cols), all);
+  assert.ok(lines.every((line) => !line.startsWith('─')), all);
+  assert.equal(displayWidth(lines.at(-3)), cols, all);
+  assert.equal(displayWidth(lines.at(-1)), cols, all);
+  assert.ok(lines.at(-2).includes('abc'), all);
+}
+
+test('启动大框和输入框随终端连续缩放，边框不碎、内容不重复', async () => {
+  const { ui, vt, input, resize, chunks } = tty(80, { composer: true, cpr: true });
+  showStartup(ui);
   const pending = ui.askComposer();
   await type(input, 'abc');
   for (const cols of [67, 55, 100]) {
     chunks.length = 0;
     resize(cols);
-    await tick();
-    assert.ok(chunks.join('').includes('\u001b[2J\u001b[H'), '启动页应当整体清理后按新宽度重画');
-    const lines = vt.lines();
-    const all = lines.join('\n');
-    assert.equal(lines.filter((line) => line.startsWith('╭')).length, 2, all);
-    assert.equal(lines.filter((line) => line.startsWith('╰')).length, 2, all);
-    assert.equal((all.match(/zhiqu 0\.3\.2/g) || []).length, 1, all);
-    assert.equal((all.match(/窗口信息/g) || []).length, 1, all);
-    assert.ok(lines.every((line) => displayWidth(line) <= cols), all);
-    assert.ok(lines.every((line) => !line.startsWith('─')), all);
-    assert.equal(displayWidth(lines.at(-3)), cols, all);
-    assert.equal(displayWidth(lines.at(-1)), cols, all);
-    assert.ok(lines.at(-2).includes('abc'), all);
+    await settle();
+    const out = chunks.join('');
+    assert.ok(!out.includes('\u001b[2J'), '框还整个在屏幕上时不清屏（Terminal.app 会把整屏推进滚动历史）');
+    assertOneStartup(vt, cols);
   }
   input.write('\r');
   assert.equal(await pending, 'abc');
   ui.close();
+});
+
+test('缩放把框顶挤进了滚动历史（Terminal.app）：连历史一起清掉再画，不留半截旧框', async () => {
+  // Terminal.app 拖窄时钉住最后一行、多出来的行往上挤：光标行号比框的行数还小
+  const { ui, vt, input, resize, chunks } = tty(80, { composer: true, cpr: () => 3 });
+  showStartup(ui);
+  const pending = ui.askComposer();
+  await type(input, 'abc');
+  chunks.length = 0;
+  resize(55);
+  await settle();
+  const out = chunks.join('');
+  assert.ok(out.includes('\u001b[3J'), '框顶出了屏幕：清滚动历史');
+  assertOneStartup(vt, 55);
+  input.write('\r');
+  assert.equal(await pending, 'abc');
+  ui.close();
+});
+
+test('启动框里放不下的字折行，不截成省略号', () => {
+  const meta = '档位：ask（写文件、跑命令逐个确认） · 模型：Deepseek1（我的） · 上下文 1M token · 8 个 skill · /help';
+  for (const cols of [120, 80, 60, 40]) {
+    const lines = bannerLines({ cols, version: '0.3.2', endpoint: 'https://zhiqustudy.com', folder: 'Desktop', folderPath: '/Users/someone/Desktop', meta });
+    const all = lines.join('\n');
+    assert.ok(!all.includes('…'), all);
+    assert.ok(lines.every((line) => displayWidth(line) <= Math.min(cols, 88)), all);
+    const flat = lines.map((line) => line.replace(/^│[^ -~]*\s*/u, '').replace(/│$/, '')).join('');
+    for (const bit of ['8 个 skill', '/help', 'Deepseek1']) assert.ok(flat.replace(/\s+/g, '').includes(bit.replace(/\s+/g, '')), `${cols}: ${bit}\n${all}`);
+  }
 });
 
 test('终端拉伸和压缩时，空框与已输入文字都按新宽度重画', async () => {
@@ -195,6 +272,86 @@ test('长命令先折起，点一下展开灰底全文，再点一下收回', as
   ui.toggleBlock(ui.blocks[0]);
   assert.ok(count(vt.lines()) < 4, vt.lines().join('\n'));
   assert.ok(vt.lines().some((line) => line.includes('▸')));
+  ui.close();
+});
+
+test('默认不接管鼠标（终端里能拖选复制），Ctrl+O 展开 / 收起最近一条长命令', async () => {
+  const saved = process.env.ZHIQU_MOUSE;
+  delete process.env.ZHIQU_MOUSE;
+  try {
+    const { ui, vt, input, chunks } = tty(60, { color: true });
+    assert.ok(!chunks.join('').includes('\u001b[?1000h'), '开着鼠标上报，终端就不让选字了');
+    ui.beginLive();
+    ui.command(`运行 ${'npm test --reporter=spec '.repeat(8)}`);
+    const count = () => (vt.lines().join('\n').match(/reporter=spec/g) || []).length;
+    assert.ok(count() < 4, vt.lines().join('\n'));
+    await type(input, '\u000f');
+    assert.ok(count() >= 6, vt.lines().join('\n'));
+    await type(input, '\u000f');
+    assert.ok(count() < 4, vt.lines().join('\n'));
+    ui.close();
+    process.env.ZHIQU_MOUSE = '1';
+    const on = tty(60);
+    assert.ok(on.chunks.join('').includes('\u001b[?1000h'), 'ZHIQU_MOUSE=1 才开');
+    on.ui.close();
+  } finally {
+    if (saved === undefined) delete process.env.ZHIQU_MOUSE; else process.env.ZHIQU_MOUSE = saved;
+  }
+});
+
+test('步骤前的点：跑着时闪，成功变绿、失败变红，只改那一个字、不挪别的', async () => {
+  const { ui, vt } = tty(60, { color: true, composer: true });
+  const dotOf = (text) => { const line = ui.log.find((l) => l.includes(text)); return /\u001b\[38;5;(\d+)m⏺/.exec(line)?.[1]; };
+  ui.beginLive();
+  ui.step('读 a.txt');
+  assert.equal(dotOf('读 a.txt'), '252', '跑着：亮灰');
+  await new Promise((r) => setTimeout(r, 560));
+  assert.equal(dotOf('读 a.txt'), '240', '0.5 秒后：暗灰（闪）');
+  ui.result('120 行');
+  assert.equal(dotOf('读 a.txt'), '71', '成功：绿');
+  ui.step('运行 npm test');
+  ui.result('2 个失败', false);
+  assert.equal(dotOf('运行 npm test'), '203', '失败：红');
+  ui.step('搜索 foo');
+  ui.step('读 b.txt');
+  assert.equal(dotOf('搜索 foo'), '245', '没等到结果就开始下一步：收成灰');
+  ui.endLive();
+  assert.equal(dotOf('读 b.txt'), '245', '一轮结束还没结果的不再闪');
+  // 改点的时候屏幕上别的东西没动：每一步还在自己那一行，⎿ 结果紧跟着
+  const lines = vt.lines();
+  const at = (t) => lines.findIndex((l) => l.includes(t));
+  assert.ok(lines[at('读 a.txt')].startsWith('⏺ '), lines.join('\n'));
+  assert.ok(lines[at('读 a.txt') + 1].includes('120 行'), lines.join('\n'));
+  assert.ok(lines[at('运行 npm test') + 1].includes('2 个失败'), lines.join('\n'));
+  assert.equal(lines.filter((l) => l.startsWith('⏺')).length, 4, lines.join('\n'));
+  ui.close();
+});
+
+test('输入框开着时 Ctrl+O 展开长命令，不留半截旧行', async () => {
+  const { ui, vt, input } = tty(60, { color: true, composer: true });
+  ui.beginLive();
+  ui.step('读 a.txt');
+  ui.result('120 行');
+  ui.command(`运行 ${'npm test --reporter=spec '.repeat(8)}`);
+  const count = () => (vt.lines().join('\n').match(/reporter=spec/g) || []).length;
+  await type(input, '\u000f');
+  await type(input, '\u000f');
+  const lines = vt.lines();
+  assert.ok(count() < 4, lines.join('\n'));
+  assert.equal(lines.filter((l) => l.includes('读 a.txt')).length, 1, lines.join('\n'));
+  assert.equal(lines.filter((l) => l.includes('运行 npm')).length, 1, lines.join('\n'));
+  assert.equal(lines.filter((l) => l.startsWith('╭')).length, 1, lines.join('\n'));
+  ui.close();
+});
+
+test('没有颜色时步骤前一直是 ⏺，不重画、不起定时器', () => {
+  const { ui, chunks } = tty(60);
+  ui.beginLive();
+  chunks.length = 0;
+  ui.step('读 a.txt');
+  ui.result('120 行');
+  assert.ok(!chunks.join('').includes('\u001b7'), chunks.join(''));
+  assert.equal(ui.stepTimer, null);
   ui.close();
 });
 

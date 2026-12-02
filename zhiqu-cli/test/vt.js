@@ -40,6 +40,8 @@ export class Vt {
     const s = String(data);
     for (let i = 0; i < s.length; i++) {
       const ch = s[i];
+      if (ch === '\u001b' && s[i + 1] === '7') { this.saved = { r: this.r, c: this.c, pendingWrap: this.pendingWrap }; i++; continue; }
+      if (ch === '\u001b' && s[i + 1] === '8') { if (this.saved) Object.assign(this, this.saved); i++; continue; }
       if (ch === '\u001b' && s[i + 1] === '[') {
         const m = /^\u001b\[([?0-9;]*)([A-Za-z])/.exec(s.slice(i));
         if (!m) continue;
@@ -68,6 +70,13 @@ export class Vt {
       case 'C': this.c = Math.min(this.cols - 1, this.c + n); this.pendingWrap = false; break;
       case 'D': this.c = Math.max(0, this.c - n); this.pendingWrap = false; break;
       case 'G': this.c = Math.max(0, n - 1); this.pendingWrap = false; break;
+      case 'H': {
+        const [row, col] = params.split(';').map((v) => Number(v) || 1);
+        this.r = Math.max(0, row - 1);
+        this.c = Math.max(0, col - 1);
+        this.pendingWrap = false;
+        break;
+      }
       case 'J': {
         const mode = params === '' ? 0 : Number(params);
         if (mode === 2) { this.rows = [[]]; this.wrapped = []; this.r = 0; this.c = 0; break; }

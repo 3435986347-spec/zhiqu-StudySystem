@@ -38,7 +38,8 @@ const SYNC_END = '\u001b[?2026l';
 // 括号粘贴（DEC 2004）：开着它，终端把粘贴的内容包在 ESC[200~ … ESC[201~ 里，Node 的 keypress 认成 paste-start / paste-end
 const PASTE_ON = '\u001b[?2004h';
 const PASTE_OFF = '\u001b[?2004l';
-// 鼠标点一下展开命令（SGR 1006）。按住 Shift 拖选仍由终端自己处理，不会送到这里。
+// 鼠标点一下展开命令（SGR 1006）。默认不开：开着它终端就把鼠标交给程序，拖选、复制都不灵了
+// （Terminal.app 里按 Shift 也选不了，用户 2026-12-02：「鼠标不能选文本然后复制」）。ZHIQU_MOUSE=1 才开；展开长命令用 Ctrl+O。
 const MOUSE_ON = '\u001b[?1000h\u001b[?1006h';
 const MOUSE_OFF = '\u001b[?1000l\u001b[?1006l';
 const LOG_KEEP = 3000;
@@ -116,6 +117,8 @@ export class Ui {
     this.composerCols = null;
     this.bannerRender = null;
     this.bannerLineCount = 0;
+    this.bannerLogStart = 0;
+    this.bannerTimer = null;
     this.cursorHidden = false;
     this.blocks = [];
     this.log = [];
@@ -125,6 +128,8 @@ export class Ui {
     this.cursorWait = null;
     this.taskProvider = null;
     this.taskTimer = null;
+    this.pendingStep = null;   // 还在跑的那一步：它的点在闪，出了结果再换成绿 / 红
+    this.stepTimer = null;
     this.currentTasks = [];
     this.taskSpans = [];
     this.openTasks = new Set();
@@ -157,7 +162,7 @@ export class Ui {
       this.installResize();
       this.output.write(PASTE_ON);
       this.pasteMode = true;
-      if (!dumbTerminal()) this.enableMouse();
+      if (!dumbTerminal() && process.env.ZHIQU_MOUSE === '1') this.enableMouse();
       // 进程被异常带走时也把括号粘贴关掉（只对真终端；测试里的输出流不挂）
       if (this.output === process.stdout) process.once('exit', () => {
         if (this.pasteMode) process.stdout.write(PASTE_OFF);
@@ -175,6 +180,7 @@ export class Ui {
     input.on('keypress', (s, key) => {
       if (this.closed) return;
       if (this.mouseKey(key || {})) return;
+      if (key && key.ctrl && key.name === 'o' && !key.meta) { this.toggleLatestBlock(); return; }
       if (this.decisionKey(s, key || {})) return;
       if (this.pickKey(s, key || {})) return;
       if (this.pasteKey(s, key || {})) return;
@@ -188,8 +194,8 @@ export class Ui {
   /**
    * 拖窗口改了终端宽度（SIGWINCH）：活动区的行数是按画它时的宽度数的，宽度一变就不对了 ——
    * 原来下一次刷状态行（思考中每 120ms 一次）就按旧行数往上挪，窄了擦不干净、宽了擦进上面的输出。
-   * 现在按新宽度擦掉、重画。还在启动页时，大框和输入框作为一整页按新宽度重画，
-   * 不依赖 Terminal.app 对旧光标的重排位置；开始干活后仍按活动区的行数增量重画。
+   * 现在按新宽度擦掉、重画。还在启动页时，连续尺寸变化合并成一次，停下后从启动大框
+   * 的起始行往下清理重画，不把中间帧写进滚动历史；开始干活后仍按活动区增量重画。
    * readline 自己也听 resize，但它按旧宽度的 prevRows 往上挪、只重画输入行 —— 和这里抢着挪光标，
    * 所以把它的监听器接过来：活动区在的时候由这里整块重画（输入行在其中）；只有输入行（在等人打字）时按新宽度挪、
    * 让它重画；屏幕上什么都没在画时照旧交给它。
@@ -201,7 +207,7 @@ export class Ui {
     for (const listener of originals) output.removeListener('resize', listener);
     this.resizeListener = () => {
       if (this.closed) return;
-      if (this.redrawBanner()) return;
+      if (this.scheduleBannerRedraw()) return;
       const l = this.live || this.idle;
       const composerRows = this.usesComposer() ? this.composerResizeRows() : null;
       if (!l || !l.drawn) {
@@ -438,6 +444,13 @@ export class Ui {
     if (this.burst && this.burst.waiter) { this.burst.lines.push(line); return; }
     const w = this.waiters.shift();
     if (!w) { this.enqueue(line); return; }
+    if (!this.idle && this.usesComposer()) {
+      // 回车已经走到下边框：上边框和输入行也一起收掉，原输入只留一行普通历史。
+      this.composing = false;
+      this.output.write('\u001b[2A\r\u001b[J');
+      this.rl.prevRows = 0;
+      if (line) this.writeNow(`${this.paint.bold('›')} ${briefInput(line)}\n`);
+    }
     if (!this.interactive || w.fresh) { w.resolve(line); return; }
     this.burst = { waiter: w, lines: [line] };
     setImmediate(() => {
@@ -1029,6 +1042,7 @@ export class Ui {
   beginLive() {
     if (!this.interactive) return;
     this.bannerRender = null;
+    if (this.bannerTimer) { clearTimeout(this.bannerTimer); this.bannerTimer = null; }
     this.start();
     this.live = { partial: '', status: '', question: null, drawn: false, rowsAbove: 0 };
     this.frame(() => this.drawLive());
@@ -1036,6 +1050,7 @@ export class Ui {
 
   endLive() {
     if (!this.live) return;
+    this.settleStep('plain');          // 这一轮结束了还没等到结果的那一步：不再闪
     this.frame(() => {
       this.eraseLive();
       const partial = this.live.partial;
@@ -1205,24 +1220,62 @@ export class Ui {
 
   showBanner(render) {
     this.bannerRender = render;
+    this.bannerLogStart = this.log.length;
     const lines = render();
     this.bannerLineCount = lines.length;
     for (const line of lines) this.line(line);
   }
 
+  /** 拖窗口时尺寸一直在变：合并成一次，停下 160ms 后再按最后的宽度重画。 */
+  scheduleBannerRedraw() {
+    if (!this.bannerRender || this.live || this.idle || !this.composing) return false;
+    if (this.bannerTimer) clearTimeout(this.bannerTimer);
+    this.bannerTimer = setTimeout(() => {
+      this.bannerTimer = null;
+      this.redrawBanner();
+    }, 160);
+    return true;
+  }
+
+  /**
+   * 启动页按新宽度重画。终端缩放时把每一行按新宽度重排，一行占几行只看这一行多宽、现在多少列 ——
+   * 中间拖过几次都一样，所以能按「现在的列数」数出启动页到光标一共多少行。
+   * 但 Terminal.app 重排时把最后一行钉在原来的屏幕行上，多出来的行往上挤进滚动历史（真终端实测：
+   * 166 → 123 列，输入框上边框折成两行，光标反而从第 13 行跑到第 11 行，框顶两行进了历史）。
+   * 挤进历史的行挪不到、擦不掉，拉宽时又被拉回屏幕，旧框就一截一截叠在上面（用户 2026-12-02 的截图）。
+   * 所以先问光标在第几行：启动页整个还在屏幕上，就往上挪、擦到底、重画；顶已经出了屏幕，
+   * 就连滚动历史一起清掉再画（ESC[3J；只用 ESC[2J 的话 Terminal.app 把整屏推进历史，拖一次多一份）。
+   * 终端不回光标位置时照旧往上挪（挪到顶为止）。
+   */
   redrawBanner() {
     if (!this.bannerRender || this.live || this.idle || !this.composing) return false;
-    this.frame(() => {
-      const tail = this.log.slice(this.bannerLineCount);
-      this.output.write('\u001b[2J\u001b[H');
-      this.log = [];
-      this.hold = '';
-      const lines = this.bannerRender();
-      this.bannerLineCount = lines.length;
-      for (const line of lines) this.line(line);
-      for (const line of tail) this.line(line);
-      this.promptAgain();
-      this.paintComposerTail();
+    this.queryCursor().then((pos) => {
+      if (!this.bannerRender || this.closed || this.live || this.idle || !this.composing) return;
+      this.frame(() => {
+        const start = this.bannerLogStart || 0;
+        const above = this.log.slice(start).reduce((n, line) => n + this.rowsOf(line), 0) + this.composerResizeRows();
+        const lost = pos ? above - (pos.row - 1) : 0;
+        let from = start;
+        if (lost > 0) {
+          this.output.write('\u001b[H\u001b[2J\u001b[3J');
+          from = 0;
+        } else {
+          if (above > 0) this.output.write(`\u001b[${above}A`);
+          this.output.write('\r\u001b[J');
+        }
+        const before = this.log.slice(from, start);
+        const tail = this.log.slice(start + this.bannerLineCount);
+        this.log.length = from;
+        this.hold = '';
+        for (const line of before) this.line(line);
+        this.bannerLogStart = this.log.length;
+        const lines = this.bannerRender();
+        this.bannerLineCount = lines.length;
+        for (const line of lines) this.line(line);
+        for (const line of tail) this.line(line);
+        this.promptAgain();
+        this.paintComposerTail();
+      });
     });
     return true;
   }
@@ -1269,9 +1322,79 @@ export class Ui {
   note(text) { this.line(this.paint.dim(termSafe(text))); }
   warn(text) { this.line(this.paint.yellow(`! ${termSafe(text)}`)); }
   error(text) { this.line(this.paint.red(`✗ ${termSafe(text)}`)); }
-  step(text) { this.line(`${this.paint.cyan('⏺')} ${termSafe(text, { singleLine: true })}`); }
+  step(text) {
+    this.settleStep('plain');
+    const line = `${this.stepDot('run')} ${termSafe(text, { singleLine: true })}`;
+    this.line(line);
+    this.trackStep(line);
+  }
+
   /** 调用方有时已经上过色（✓ 绿），所以只保留颜色码、别的控制字符照样转义 */
-  result(text, ok = true) { const t = termSafe(text, { keepSgr: true }); this.line(`  ${this.paint.dim('⎿')} ${ok ? t : this.paint.red(t)}`); }
+  result(text, ok = true) {
+    const t = termSafe(text, { keepSgr: true });
+    this.settleStep(ok ? 'ok' : 'fail');
+    this.line(`  ${this.paint.dim('⎿')} ${ok ? t : this.paint.red(t)}`);
+  }
+
+  // ── 每一步前面的点 ───────────────────────────────────────────────────────
+  //
+  // 原来所有步骤前面都是同一个青色的点，看不出哪一步还在跑、哪一步失败了（用户 2026-12-02）。
+  // 现在：在跑的那一步点会闪（亮灰 ↔ 暗灰，0.5 秒一换）；出了结果换成绿（成功）/ 红（失败）；
+  // 没等到结果就开始了下一步的，收成灰色。改的只是那一行开头的一个字：存好光标、往上挪到那一行、
+  // 画点、回来；和活动区同一帧写出去。那一行已经滚出屏幕就只改日志里的（重画时用得上）。没有颜色时一直是 ⏺。
+
+  stepDot(state, on = true) {
+    if (!this.color) return '⏺';
+    const code = state === 'ok' ? '38;5;71' : state === 'fail' ? '38;5;203' : state === 'plain' ? '38;5;245'
+      : on ? '38;5;252' : '38;5;240';
+    return `\u001b[${code}m⏺\u001b[39m`;
+  }
+
+  trackStep(line) {
+    if (!this.color || !this.interactive) return;
+    this.pendingStep = { line, dot: this.stepDot('run'), state: 'run', on: true };
+    if (!this.stepTimer) {
+      this.stepTimer = setInterval(() => {
+        const p = this.pendingStep;
+        if (!p || p.state !== 'run' || this.closed) { clearInterval(this.stepTimer); this.stepTimer = null; return; }
+        p.on = !p.on;
+        this.repaintStepDot(this.stepDot('run', p.on));
+      }, 500);
+      if (this.stepTimer.unref) this.stepTimer.unref();
+    }
+  }
+
+  /** 收尾：state = ok / fail / plain。已经收过的，后面再来一个失败结果（比如写完了又报语法错）还能改成红。 */
+  settleStep(state) {
+    const p = this.pendingStep;
+    if (!p) return;
+    if (p.state !== 'run' && !(state === 'fail' && p.state === 'ok')) {
+      if (state === 'plain') this.pendingStep = null;
+      return;
+    }
+    p.state = state;
+    this.repaintStepDot(this.stepDot(state));
+    if (state === 'plain') this.pendingStep = null;
+  }
+
+  repaintStepDot(dot) {
+    const p = this.pendingStep;
+    if (!p || this.closed) return;
+    const index = this.log.lastIndexOf(p.line);
+    if (index < 0) { this.pendingStep = null; return; }
+    const rest = p.line.slice(p.dot.length);
+    p.line = `${dot}${rest}`;
+    p.dot = dot;
+    this.log[index] = p.line;
+    const block = this.blocks.find((b) => b.lineStart === index);
+    if (block) block.dot = dot;
+    if (!this.interactive || this.framing) return;
+    let up = this.rowsAboveCursorFrom(index);
+    if (this.hold) up += this.rowsOf(this.hold) - 1;
+    const rows = this.output.rows || 0;
+    if (up <= 0 || (rows && up >= rows)) return;
+    this.frame(() => this.output.write(`\u001b7\u001b[${up}A\r${dot}\u001b8`));
+  }
 
   markdown() {
     return new Markdown((s) => this.write(s), this.color, this.interactive ? () => this.cols() : null);
@@ -1293,8 +1416,10 @@ export class Ui {
     this.stopThinking();
     this.endLive();
     this.showTerminalCursor();
+    if (this.bannerTimer) { clearTimeout(this.bannerTimer); this.bannerTimer = null; }
     if (this.resizeListener) { this.output.removeListener('resize', this.resizeListener); this.resizeListener = null; }
     if (this.taskTimer) { clearInterval(this.taskTimer); this.taskTimer = null; }
+    if (this.stepTimer) { clearInterval(this.stepTimer); this.stepTimer = null; }
     if (this.rl) this.rl.close();
     if (this.pasteMode) {
       this.pasteMode = false;
@@ -1516,16 +1641,29 @@ export class Ui {
   rowsAboveCursorFrom(index) {
     let rows = 0;
     for (let i = index; i < this.log.length; i++) rows += this.rowsOf(this.log[i]);
-    if (this.live) rows += this.live.rowsAbove + (this.rl ? this.rl.getCursorPos().rows : 0);
-    else if (this.rl && this.usesComposer()) rows += this.rl.getCursorPos().rows;
+    // 和 eraseLive 同一种数法：输入框开着时光标在框里那一行，上面还隔着框的上边框（原来少数了这一行，
+    // Ctrl+O / 点开长命令时从下一行开始擦，旧的那行留在屏幕上）
+    const below = () => (this.usesComposer() ? 1 + (this.composerDirty ? this.rl.getCursorPos().rows : 0) : this.rl.getCursorPos().rows);
+    if (this.live) rows += this.live.rowsAbove + (this.rl ? below() : 0);
+    else if (this.rl && this.usesComposer()) rows += below();
     return rows;
+  }
+
+  /** Ctrl+O：展开 / 收起最近一条长命令。它已经滚出屏幕顶就不动（往上挪不到那里，重画会擦错地方）。 */
+  toggleLatestBlock() {
+    const block = this.blocks[this.blocks.length - 1];
+    if (!block || this.closed) return;
+    const rows = this.output.rows || 0;
+    if (rows && this.rowsAboveCursorFrom(block.lineStart) >= rows - 1) return;
+    this.toggleBlock(block);
   }
 
   toggleBlock(block) {
     if (!block) return;
     // 先按屏幕上现在的行数往上挪。展开之后日志变长，用新行数会把上面的输出一起擦掉。
     const up = this.rowsAboveCursorFrom(block.lineStart);
-    const lines = this.paintCommand(block.text, !block.open);
+    const lines = this.paintCommand(block.text, !block.open, block.dot);
+    if (this.pendingStep && this.log[block.lineStart] === this.pendingStep.line) this.pendingStep.line = lines[0];
     const old = block.lineCount;
     block.open = !block.open;
     this.log.splice(block.lineStart, old, ...lines);
@@ -1535,13 +1673,13 @@ export class Ui {
     this.redrawFrom(block.lineStart, up);
   }
 
-  paintCommand(text, open) {
+  paintCommand(text, open, dot = this.stepDot('run')) {
     const lines = commandBlockLines(text, { open, cols: this.cols(), color: this.color });
     return lines.map((line) => {
       if (!line.startsWith('⏺ ')) return line;
       const rest = line.slice(2);
-      if (!open && rest.endsWith('▸')) return `${this.paint.cyan('⏺')} ${rest.slice(0, -1)}${this.paint.dim('▸')}`;
-      return `${this.paint.cyan('⏺')} ${rest}`;
+      if (!open && rest.endsWith('▸')) return `${dot} ${rest.slice(0, -1)}${this.paint.dim('▸')}`;
+      return `${dot} ${rest}`;
     });
   }
 
@@ -1550,11 +1688,13 @@ export class Ui {
     const safe = termSafe(String(text ?? ''), { singleLine: true });
     if (!this.interactive) { this.step(safe); return; }
     if (!foldCommand(safe, this.cols()).clipped) { this.step(safe); return; }
+    this.settleStep('plain');
     const lines = this.paintCommand(safe, false);
     const start = this.log.length;
     for (const line of lines) this.line(line);
     const count = this.log.length - start;
-    if (count > 0) this.blocks.push({ text: safe, open: false, lineStart: start, lineCount: count });
+    if (count > 0) this.blocks.push({ text: safe, open: false, lineStart: start, lineCount: count, dot: this.stepDot('run') });
+    this.trackStep(lines[0]);
   }
 
   redrawFrom(index, up = this.rowsAboveCursorFrom(index)) {
