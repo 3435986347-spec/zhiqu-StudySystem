@@ -322,6 +322,50 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
     }
 
     @Override
+    public List<Map<String, Object>> attachmentSnapshots(Long userId, Long notebookId, java.util.Collection<Long> sourceIds) {
+        if (userId == null || notebookId == null || sourceIds == null || sourceIds.isEmpty()) {
+            return List.of();
+        }
+        List<Long> wanted = new ArrayList<>();
+        for (Long id : sourceIds) {
+            if (id != null && !wanted.contains(id)) {
+                wanted.add(id);
+            }
+            if (wanted.size() >= 8) {
+                break;
+            }
+        }
+        if (wanted.isEmpty()) {
+            return List.of();
+        }
+        Long resolvedNotebookId = resolveNotebookId(userId, notebookId);
+        Map<Long, AiNotebookSource> byId = new java.util.HashMap<>();
+        for (AiNotebookSource source : sourceMapper.selectList(new LambdaQueryWrapper<AiNotebookSource>()
+                .eq(AiNotebookSource::getUserId, userId)
+                .eq(AiNotebookSource::getNotebookId, resolvedNotebookId)
+                .in(AiNotebookSource::getId, wanted))) {
+            byId.put(source.getId(), source);
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Long id : wanted) {
+            AiNotebookSource source = byId.get(id);
+            if (source == null) {
+                continue;
+            }
+            String title = source.getTitle() == null ? "文件" : source.getTitle().trim();
+            if (title.length() > 80) {
+                title = title.substring(0, 80);
+            }
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", source.getId());
+            row.put("title", title.isEmpty() ? "文件" : title);
+            row.put("sourceType", source.getSourceType() == null ? "FILE" : source.getSourceType());
+            out.add(row);
+        }
+        return out;
+    }
+
+    @Override
     public List<ChatImageAttachments.LoadedImage> loadAttachedImages(
             Long userId, Long notebookId, java.util.Collection<Long> sourceIds) {
         if (sourceIds == null || sourceIds.isEmpty()) {

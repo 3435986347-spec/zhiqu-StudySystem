@@ -167,8 +167,8 @@ function clearUsedPendingSources(ids) {
   var used = (ids || []).map(Number);
   var stay = [];
   (state.pendingSources || []).forEach(function (item) {
-    if (used.indexOf(Number(item.id)) >= 0) revokeAttachmentPreview(item);
-    else stay.push(item);
+    if (used.indexOf(Number(item.id)) < 0) stay.push(item);
+    else if (!attachmentStillShown(item)) revokeAttachmentPreview(item);
   });
   state.pendingSources = stay;
   renderAiAttachments();
@@ -186,6 +186,13 @@ function addPendingSource(source) {
   }
   renderAiAttachments();
 }
+function attachmentStillShown(source) {
+  var url = source && source.previewUrl;
+  if (!url) return false;
+  return (state.messages || []).some(function (m) {
+    return (m.attachments || []).some(function (a) { return a && a.previewUrl === url; });
+  });
+}
 function revokeAttachmentPreview(source) {
   if (source && typeof source.previewUrl === 'string' && source.previewUrl.indexOf('blob:') === 0) {
     try { URL.revokeObjectURL(source.previewUrl); } catch (e) {}
@@ -200,6 +207,20 @@ function attachmentTileHtml(source) {
     : '<span class="zq-attach-page"><span class="zq-attach-ext">' + esc(srcBadge(kind)) + '</span></span>';
   return '<span class="zq-ai-attachment" title="' + esc(name) + '">' + preview
     + '<button type="button" class="zq-attach-remove" data-remove-source="' + esc(source.id) + '" aria-label="移除' + esc(name) + '">' + icon('x') + '</button></span>';
+}
+/** 已经发出去的文件：靠在这条消息上面，没有叉。点开再看。名字是别人写的，不能变成标签。 */
+function sentFileTileHtml(file) {
+  var name = String((file && file.title) || '文件');
+  var kind = String(file && file.sourceType || '').toUpperCase();
+  var preview = typeof file.previewUrl === 'string' && file.previewUrl.indexOf('blob:') === 0
+    ? '<img class="zq-attach-img" alt="" src="' + esc(file.previewUrl) + '">'
+    : '<span class="zq-sent-name">' + esc(name) + '</span><span class="zq-attach-ext">' + esc(srcBadge(kind)) + '</span>';
+  return '<button type="button" class="zq-sent-file" data-sent-file="' + esc(file.id) + '" data-sent-type="' + esc(kind) + '" data-sent-title="' + esc(name) + '">' + preview + '</button>';
+}
+function sentFilesHtml(message) {
+  var files = message && Array.isArray(message.attachments) ? message.attachments.filter(function (f) { return f && f.id != null; }) : [];
+  if (!files.length) return '';
+  return '<div class="zq-sent-files">' + files.map(sentFileTileHtml).join('') + '</div>';
 }
 
 function renderAiAttachments() {
@@ -1319,6 +1340,64 @@ function downloadGeneratedFile(artifactId, fileId) {
     saveBlobAs(got.blob, got.filename);
   });
 }
+function bindSentFiles(host) {
+  if (!host) return;
+  $all('[data-sent-file]', host).forEach(function (b) {
+    b.onclick = function () { openSentFile(b.getAttribute('data-sent-file'), b.getAttribute('data-sent-title'), b.getAttribute('data-sent-type')); };
+  });
+}
+async function openSentFile(id, title, type) {
+  if (!state.notebookId || id == null || id === '') return;
+  var previewUrl = '';
+  var handle = openModal({
+    title: title || '文件',
+    width: 520,
+    bodyHtml: '<p class="zq-sent-view-note">正在打开…</p>',
+    onClose: function () { if (previewUrl) { try { URL.revokeObjectURL(previewUrl); } catch (e) {} } }
+  });
+  try {
+    var headers = {};
+    if (token()) headers.Authorization = 'Bearer ' + token();
+    var res = await fetch(API + '/ai/notebooks/' + state.notebookId + '/sources/' + encodeURIComponent(id) + '/download', { headers: headers, credentials: 'same-origin' });
+    var cd = res.headers.get('Content-Disposition') || '';
+    var ct = res.headers.get('Content-Type') || '';
+    if (!res.ok || (!/attachment/i.test(cd) && ct.indexOf('application/json') >= 0)) {
+      var j = null;
+      try { j = await res.json(); } catch (e) {}
+      throw new Error((j && j.message) || '打不开这份文件');
+    }
+    var blob = await res.blob();
+    var kind = String(type || '').toUpperCase();
+    handle.body.textContent = '';
+    if (kind === 'IMAGE' || ct.indexOf('image/') === 0) {
+      previewUrl = URL.createObjectURL(blob);
+      var img = document.createElement('img');
+      img.className = 'zq-sent-view-img';
+      img.alt = title || '';
+      img.src = previewUrl;
+      handle.body.appendChild(img);
+    } else if (kind === 'PDF' || ct.indexOf('pdf') >= 0) {
+      previewUrl = URL.createObjectURL(blob);
+      var frame = document.createElement('iframe');
+      frame.className = 'zq-sent-view-frame';
+      frame.title = title || '文件';
+      frame.src = previewUrl;
+      handle.body.appendChild(frame);
+    } else {
+      var text = await blob.text();
+      var pre = document.createElement('pre');
+      pre.className = 'zq-sent-view-text';
+      pre.textContent = text.length > 20000 ? text.slice(0, 20000) + '\n…' : text;
+      handle.body.appendChild(pre);
+    }
+  } catch (e) {
+    handle.body.textContent = '';
+    var note = document.createElement('p');
+    note.className = 'zq-sent-view-note';
+    note.textContent = (e && e.message) || '打不开这份文件';
+    handle.body.appendChild(note);
+  }
+}
 function bindGeneratedFileActions(host) {
   if (!host) return;
   $all('[data-gen-view]', host).forEach(function (b) {
@@ -1935,7 +2014,11 @@ function renderAiMessages(opts) {
   // 用户的话是右边一个浅灰的气泡，AI 的回答不套气泡、不要头像，直接排在页面上（第四十四轮，像 Claude）；样子都在样式表的 .zq-msg
   host.innerHTML = moreRow + state.messages.map(function (m, i) {
     var me = m.role === 'user';
-    return '<div data-msg-idx="' + i + '" class="zq-msg ' + (me ? 'is-me' : 'is-ai') + '"><div data-msg-body="' + i + '" class="zq-msg-body">' + messageBodyHtml(m, i) + chatTurnFilesHtml(filesForTurn(m, i)) + '</div></div>';
+    var inner = messageBodyHtml(m, i) + (me ? '' : chatTurnFilesHtml(filesForTurn(m, i)));
+    if (me) {
+      return '<div data-msg-idx="' + i + '" class="zq-msg is-me"><div class="zq-msg-stack">' + sentFilesHtml(m) + '<div data-msg-body="' + i + '" class="zq-msg-body">' + inner + '</div></div></div>';
+    }
+    return '<div data-msg-idx="' + i + '" class="zq-msg is-ai"><div data-msg-body="' + i + '" class="zq-msg-body">' + inner + '</div></div>';
   }).join('');
   host.classList.toggle('is-empty', !state.messages.length && historyLoaded());
   if (!state.messages.length) {
@@ -1958,6 +2041,7 @@ function renderAiMessages(opts) {
   });
   bindTraceToggles(host);
   bindGeneratedFileActions(host);
+  bindSentFiles(host);
   // 右键删除消息:仅真实历史消息(有 id)可删;流式中的临时消息尚未入库,不弹菜单
   if (state.messages.length) $all('[data-msg-idx]', host).forEach(function (d) {
     d.oncontextmenu = function (e) {
@@ -3281,7 +3365,10 @@ async function sendAiMessage(queuedText) {
     _clientKey: clientKey,
     _startedAt: nowMs()
   };
-  state.messages.push({ role: 'user', content: txt, _clientKey: clientKey + '-user' }, assistant);
+  var sentFiles = state.pendingSources.filter(sourceCanAttach).map(function (source) {
+    return { id: source.id, title: source.title || source.fileName || '文件', sourceType: source.sourceType, previewUrl: source.previewUrl };
+  });
+  state.messages.push({ role: 'user', content: txt, attachments: sentFiles, _clientKey: clientKey + '-user' }, assistant);
   // 用户刚按下发送，这是他自己的动作：无条件回到底部，之后再由他的滚动决定跟不跟随
   state.chatFollow = true;
   renderAiMessages();
@@ -4550,4 +4637,4 @@ function pumpSendQueue() {
 
 // 给测试直接 import 的纯函数（第三十七轮）：step-note-check.js（执行轨迹里一条叙述的转义）、diff-check.js（改动草稿的逐行对比）。
 // 它们只用到 esc —— 测试 bind 一个只有 esc 的 sh 就能跑。
-export { traceStepsHtml, traceActivitySummary, mergeTraceStep, diffLines, diffHtml, generatedFilesHtml, chatTurnFilesHtml, attachmentTileHtml, genPreviewKind, genPreviewNode, humanSize, earlierGeneratedFiles, earlierFilesCard, parseSlash, slashMatches, slashBlocked, bindSlash, paintSlash, sendAiMessage, paintWorkspaceBar, createDecisionView, decisionComplete, decisionPayload };
+export { traceStepsHtml, traceActivitySummary, mergeTraceStep, diffLines, diffHtml, generatedFilesHtml, chatTurnFilesHtml, attachmentTileHtml, sentFileTileHtml, genPreviewKind, genPreviewNode, humanSize, earlierGeneratedFiles, earlierFilesCard, parseSlash, slashMatches, slashBlocked, bindSlash, paintSlash, sendAiMessage, paintWorkspaceBar, createDecisionView, decisionComplete, decisionPayload };

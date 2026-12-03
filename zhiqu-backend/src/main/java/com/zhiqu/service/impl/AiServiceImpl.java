@@ -664,6 +664,7 @@ public class AiServiceImpl implements AiService {
             List<AiMessage> fetchedHistory = getRecentMessages(userId, liveConversation.getId(), contextBudget.historyMessages());
             List<AiMessage> liveHistory = historyWithin(fetchedHistory, contextBudget.historyChars());
             AiMessage liveUserMessage = saveChatMessage(userId, liveConversation.getId(), "user", limitedMessage);
+            stampAttachments(userId, notebookId, liveUserMessage, contextOptions);
             AiMessage liveAssistantMessage = createStreamingAssistantMessage(
                     userId,
                     liveConversation.getId(),
@@ -2782,6 +2783,62 @@ public class AiServiceImpl implements AiService {
         log.info("AI stream event event={} requestId={} assistantMessageId={}", eventName, requestId, assistantMessageId);
     }
 
+    /** 发出去的那条用户消息记下挂了哪些文件。只写自己的资料，写不进去也不打断这一轮。 */
+    private void stampAttachments(Long userId, Long notebookId, AiMessage message, Map<String, Object> contextOptions) {
+        if (message == null || message.getId() == null || notebookId == null) {
+            return;
+        }
+        try {
+            List<Map<String, Object>> rows = aiWorkspaceService.attachmentSnapshots(
+                    userId, notebookId, longIdList(contextOptions == null ? null
+                            : contextOptions.get(ContextOptionKeys.SELECTED_SOURCE_IDS)));
+            if (rows.isEmpty()) {
+                return;
+            }
+            String json = toJson(rows);
+            AiMessage patch = new AiMessage();
+            patch.setId(message.getId());
+            patch.setAttachmentsJson(json);
+            messageMapper.updateById(patch);
+            message.setAttachmentsJson(json);
+        } catch (RuntimeException e) {
+            log.warn("这条消息的文件没记上，对话继续：{}", e.toString());
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> parseAttachments(String json) {
+        if (!hasText(json)) {
+            return List.of();
+        }
+        try {
+            Object value = objectMapper.readValue(json, List.class);
+            if (!(value instanceof List<?> list)) {
+                return List.of();
+            }
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (Object item : list) {
+                if (!(item instanceof Map<?, ?> raw) || out.size() >= 8) {
+                    continue;
+                }
+                Object id = raw.get("id");
+                if (!(id instanceof Number)) {
+                    continue;
+                }
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", ((Number) id).longValue());
+                Object title = raw.get("title");
+                row.put("title", title == null ? "文件" : String.valueOf(title));
+                Object type = raw.get("sourceType");
+                row.put("sourceType", type == null ? "FILE" : String.valueOf(type));
+                out.add(row);
+            }
+            return out;
+        } catch (Exception ignored) {
+            return List.of();
+        }
+    }
+
     /** 把 contextOptions 里那个松散的 id 列表转成 Long 列表；认不出来的条目直接丢。 */
     private List<Long> longIdList(Object value) {
         if (!(value instanceof List<?> list)) {
@@ -3326,6 +3383,10 @@ public class AiServiceImpl implements AiService {
         row.put("webSearchEnabled", Boolean.TRUE.equals(item.getWebSearchEnabled()));
         row.put("errorMessage", item.getErrorMessage());
         row.put("notice", item.getNotice());
+        List<Map<String, Object>> attachments = parseAttachments(item.getAttachmentsJson());
+        if (!attachments.isEmpty()) {
+            row.put("attachments", attachments);
+        }
         row.put("createdAt", item.getCreatedAt());
         row.put("completedAt", item.getCompletedAt());
         return row;

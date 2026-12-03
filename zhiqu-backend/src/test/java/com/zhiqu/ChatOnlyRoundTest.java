@@ -53,6 +53,11 @@ class ChatOnlyRoundTest {
                 "演示文稿和文档的图标底色没有照 Claude");
         assertTrue(css.contains(".zq-ai-attachment{position:relative;width:120px;height:120px;"),
                 "输入框里的文件不是 120 像素的方块");
+        assertTrue(css.contains(".zq-sent-file{position:relative;width:120px;height:120px;"),
+                "发出去的文件不是靠在消息上的方块");
+        assertTrue(js.contains("function openSentFile"), "发出去的文件点不开");
+        assertTrue(Files.readString(Path.of("src/main/java/com/zhiqu/service/impl/AiServiceImpl.java")).contains("stampAttachments("),
+                "发出去的文件没有记在那条消息上");
         assertTrue(svc.contains("maybeAutoTitle(userId, notebookId, config, limitedMessage,"),
                 "第一句话之后没有去起标题");
         assertTrue(svc.contains("writeContext.history().isEmpty() && !writeContext.historyFull()"),

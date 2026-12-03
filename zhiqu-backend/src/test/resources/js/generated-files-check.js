@@ -139,6 +139,16 @@ const check = (name, fn) => { try { fn(); console.log('ok  ', name); } catch (e)
     assert.ok(pdf.includes('zq-attach-page') && pdf.includes('>PDF<') && pdf.includes('移除月考提纲.pdf'));
   });
 
+  check('发出去的文件留在消息上：能点开，没有叉，名字不能变成标签', () => {
+    const h = mod.sentFileTileHtml({ id: 9, title: 'Selected folders.txt', sourceType: 'TEXT' });
+    assert.ok(h.includes('data-sent-file="9"') && h.includes('Selected folders.txt') && h.includes('>TXT<'));
+    assert.ok(!h.includes('data-remove-source') && !h.includes('zq-attach-remove'));
+    const img = mod.sentFileTileHtml({ id: 2, title: '"><img src=x>', sourceType: 'IMAGE', previewUrl: 'javascript:alert(1)' });
+    assert.ok(!img.includes('<img') && !img.includes('javascript:'));
+    const shot = mod.sentFileTileHtml({ id: 3, title: '提纲.png', sourceType: 'IMAGE', previewUrl: 'blob:shot' });
+    assert.ok(shot.includes('src="blob:shot"'));
+  });
+
   check('大小的写法', () => {
     assert.equal(mod.humanSize(0), '0 B');
     assert.equal(mod.humanSize(1023), '1023 B');

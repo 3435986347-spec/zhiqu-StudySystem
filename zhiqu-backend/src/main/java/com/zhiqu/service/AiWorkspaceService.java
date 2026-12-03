@@ -45,6 +45,12 @@ public interface AiWorkspaceService {
 
     List<Map<String, Object>> listSources(Long userId, Long notebookId);
 
+    /**
+     * 这条消息发出去时挂上的文件，只留 id、标题和类型。
+     * 不是这个账号、不是这个对话的资料不进列表，路径也不进。
+     */
+    List<Map<String, Object>> attachmentSnapshots(Long userId, Long notebookId, java.util.Collection<Long> sourceIds);
+
     Map<String, Object> createSource(Long userId, Long notebookId, Map<String, Object> body);
 
     Map<String, Object> uploadSource(Long userId, Long notebookId, MultipartFile file);
