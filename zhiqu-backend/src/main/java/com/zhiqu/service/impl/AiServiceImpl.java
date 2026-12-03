@@ -37,7 +37,9 @@ import com.zhiqu.service.AgentTaskGraphService;
 import com.zhiqu.service.AiService;
 import com.zhiqu.service.KnowledgeService;
 import org.springframework.context.annotation.Lazy;
+import com.zhiqu.entity.AiNotebook;
 import com.zhiqu.service.ai.ChatImageAttachments;
+import com.zhiqu.service.ai.ChatTitle;
 import com.zhiqu.service.ai.CodeContextPrompt;
 import com.zhiqu.service.ai.CodeWorkspaceAgent;
 import com.zhiqu.service.ai.SteerPort;
@@ -679,6 +681,9 @@ public class AiServiceImpl implements AiService {
         List<AiMessage> history = writeContext.history();
         AiMessage userMessage = writeContext.userMessage();
         AiMessage assistantMessage = writeContext.assistantMessage();
+        // 第一句话落库之后再起标题，和这一轮回答并行。历史被截空不算第一条（historyFull）。
+        maybeAutoTitle(userId, notebookId, config, limitedMessage,
+                writeContext.history().isEmpty() && !writeContext.historyFull());
         // 用户让不让 AI 读任务（「设置 → AI 模型」里的开关，第二十七轮）。关着时不造读任务的节点。
         boolean tasksReadable = userTasksReadable(userId);
         // 意图判定算一次，建图与执行读同一个对象。此前两侧各算一套且已分叉（见 AgentPlanDecision 类注释）。
@@ -4377,6 +4382,35 @@ public class AiServiceImpl implements AiService {
         } catch (Exception e) {
             throw new BusinessException("AI 返回格式解析失败，请重试");
         }
+    }
+
+    /**
+     * 还叫「新对话」的 Notebook，用第一句话起一个短标题（第二百三十二轮）。
+     * 不占用户锁，失败了标题留着，用户可以自己点改。用户已经改过名的不再覆盖。
+     */
+    private void maybeAutoTitle(Long userId, Long notebookId, AiModelConfig config, String message, boolean firstMessage) {
+        if (!firstMessage || notebookId == null || config == null || !hasText(message)) {
+            return;
+        }
+        String excerpt = message.length() > 800 ? message.substring(0, 800) : message;
+        CHAT_RUNS.execute(() -> {
+            try {
+                AiNotebook notebook = aiWorkspaceService.requireOwnedNotebook(userId, notebookId);
+                String current = notebook.getTitle() == null ? "" : notebook.getTitle().trim();
+                if (!ChatTitle.placeholder(current)) {
+                    return;
+                }
+                String title = ChatTitle.clean(callAiApi(config,
+                        "你给对话起一个短标题。只输出标题本身，不超过20个字，不要引号、书名号、句号或解释。",
+                        excerpt));
+                if (title.isEmpty()) {
+                    return;
+                }
+                aiWorkspaceService.renameNotebookIfUnchanged(userId, notebookId, current, title);
+            } catch (RuntimeException e) {
+                log.debug("自动标题没写成：{}", e.toString());
+            }
+        });
     }
 
     /** 调用 AI 文本接口（兼容 OpenAI / DeepSeek / 通义千问等） */

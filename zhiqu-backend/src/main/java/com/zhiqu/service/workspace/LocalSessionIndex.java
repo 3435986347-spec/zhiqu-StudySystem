@@ -67,6 +67,107 @@ public final class LocalSessionIndex {
         }
     }
 
+    /**
+     * 读这一段会话里给人看的原文（第二百三十二轮）。只要 user / assistant 的文字，
+     * 工具输出、系统塞进来的话、压缩标记都不进页面。链接指到文件夹外面的也不读。
+     */
+    public static List<Map<String, Object>> readTranscript(Path root, String id) {
+        if (root == null || id == null || !id.matches("[A-Za-z0-9_-]{1,80}")) {
+            return List.of();
+        }
+        Path realRoot;
+        try {
+            realRoot = root.toRealPath();
+        } catch (IOException e) {
+            return List.of();
+        }
+        Path file = realRoot.resolve(".zhiqu").resolve("sessions").resolve(id + ".jsonl");
+        if (!Files.isRegularFile(file)) {
+            return List.of();
+        }
+        Path realFile;
+        try {
+            realFile = file.toRealPath();
+        } catch (IOException e) {
+            return List.of();
+        }
+        if (!realFile.startsWith(realRoot)) {
+            return List.of();
+        }
+        try {
+            if (Files.size(realFile) > MAX_BYTES) {
+                return List.of();
+            }
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (String line : Files.readAllLines(realFile)) {
+                if (out.size() >= 120) {
+                    break;
+                }
+                if (line == null || line.isBlank()) {
+                    continue;
+                }
+                JsonNode tree;
+                try {
+                    tree = JSON.readTree(line);
+                } catch (IOException e) {
+                    continue;
+                }
+                if (tree == null || !"message".equals(text(tree.get("type")))) {
+                    continue;
+                }
+                if ("system".equals(text(tree.get("origin")))) {
+                    continue;
+                }
+                JsonNode message = tree.get("message");
+                if (message == null || !message.isObject()) {
+                    continue;
+                }
+                String role = text(message.get("role"));
+                if (!"user".equals(role) && !"assistant".equals(role)) {
+                    continue;
+                }
+                String content = messageText(message.get("content"));
+                if (content.isEmpty()) {
+                    continue;
+                }
+                if (content.length() > 4000) {
+                    content = content.substring(0, 4000);
+                }
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("role", role);
+                row.put("content", content);
+                out.add(row);
+            }
+            return out;
+        } catch (IOException e) {
+            return List.of();
+        }
+    }
+
+    private static String messageText(JsonNode content) {
+        if (content == null || content.isNull()) {
+            return "";
+        }
+        if (content.isTextual()) {
+            return content.asText().trim();
+        }
+        if (!content.isArray()) {
+            return "";
+        }
+        StringBuilder text = new StringBuilder();
+        for (JsonNode part : content) {
+            if (part == null) {
+                continue;
+            }
+            if (part.isTextual()) {
+                text.append(part.asText());
+            } else if (part.isObject() && part.path("text").isTextual()) {
+                text.append(part.path("text").asText());
+            }
+        }
+        return text.toString().trim();
+    }
+
     private static String text(JsonNode node) {
         return node == null || !node.isTextual() ? "" : node.asText().trim();
     }

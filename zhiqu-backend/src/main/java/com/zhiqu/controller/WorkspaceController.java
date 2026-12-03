@@ -89,17 +89,27 @@ public class WorkspaceController {
     @GetMapping("/local-sessions")
     public Result<Map<String, Object>> localSessions(@RequestParam(required = false) String root) {
         requireLocal();
-        java.nio.file.Path path = workspace().access().root();
-        if (root != null && !root.isBlank()) {
-            java.nio.file.Path asked = java.nio.file.Path.of(root);
-            path = asked.isAbsolute() && java.nio.file.Files.isDirectory(asked) ? asked : null;
-        }
+        java.nio.file.Path path = resolveSessionRoot(root);
         Map<String, Object> row = new LinkedHashMap<>();
         String folder = "";
         if (path != null && path.getFileName() != null) folder = path.getFileName().toString();
         row.put("path", path == null ? "" : path.toString());
         row.put("folder", folder);
         row.put("sessions", LocalSessionIndex.read(path));
+        return Result.success(row);
+    }
+
+    /**
+     * 点开文件夹里的一段对话时读原文。和索引一样只认本机的请求，并且不跟出这个文件夹。
+     */
+    @GetMapping("/local-session")
+    public Result<Map<String, Object>> localSession(@RequestParam(required = false) String root,
+                                                     @RequestParam(required = false) String id) {
+        requireLocal();
+        java.nio.file.Path path = resolveSessionRoot(root);
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", id == null ? "" : id);
+        row.put("messages", LocalSessionIndex.readTranscript(path, id));
         return Result.success(row);
     }
 
@@ -246,5 +256,15 @@ public class WorkspaceController {
             return hit;
         }).toList());
         return Result.success(row);
+    }
+
+    /** 索引和正文共用：没给路径就用当前工作区；给了就必须是本机上存在的绝对路径。 */
+    private java.nio.file.Path resolveSessionRoot(String root) {
+        java.nio.file.Path path = workspace().access().root();
+        if (root != null && !root.isBlank()) {
+            java.nio.file.Path asked = java.nio.file.Path.of(root);
+            path = asked.isAbsolute() && java.nio.file.Files.isDirectory(asked) ? asked : null;
+        }
+        return path;
     }
 }

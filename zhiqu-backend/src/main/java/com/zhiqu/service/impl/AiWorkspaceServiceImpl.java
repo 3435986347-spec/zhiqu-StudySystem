@@ -218,6 +218,23 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
     }
 
     @Override
+    public boolean renameNotebookIfUnchanged(Long userId, Long id, String expectedTitle, String nextTitle) {
+        if (userId == null || id == null || expectedTitle == null || nextTitle == null || nextTitle.isBlank()) {
+            return false;
+        }
+        String next = limit(nextTitle.trim(), 120);
+        if (next.equals(expectedTitle)) {
+            return false;
+        }
+        int rows = notebookMapper.update(null, new LambdaUpdateWrapper<AiNotebook>()
+                .eq(AiNotebook::getUserId, userId)
+                .eq(AiNotebook::getId, id)
+                .eq(AiNotebook::getTitle, expectedTitle)
+                .set(AiNotebook::getTitle, next));
+        return rows == 1;
+    }
+
+    @Override
     public void deleteNotebook(Long userId, Long id) {
         // 用户锁 + 短事务(先锁后开事务):与聊天「会话解析+落库」临界区串行,慢模型旧请求无法穿透写入已删会话
         conversationLocks.runWithUserLock(userId, () -> deleteTx.executeWithoutResult(tx -> {

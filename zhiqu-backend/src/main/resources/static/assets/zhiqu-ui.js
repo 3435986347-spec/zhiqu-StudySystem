@@ -111,6 +111,7 @@
     'chevron-right': '<path d="m9 18 6-6-6-6"/>',
     'chevron-down': '<path d="m6 9 6 6 6-6"/>',
     'plus': '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    'more-horizontal': '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
     'x': '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
     'check': '<path d="M20 6 9 17l-5-5"/>',
     'arrow-up': '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
@@ -447,7 +448,11 @@
     set(isMobile() || remembered(),true);
     // 初始状态先完成布局，再允许用户触发过渡；刷新不会先播放一次收起动画。
     void panel.offsetWidth; panel.classList.add('zq-panel-ready');
-    panel.addEventListener('keydown',function(e){ if(e.key==='Escape' && !panel.classList.contains('zq-collapsed')){ e.preventDefault();e.stopPropagation();set(true); } });
+    panel.addEventListener('keydown',function(e){
+      if(e.key!=='Escape' || panel.classList.contains('zq-collapsed')) return;
+      if(document.getElementById('zq-popmenu')) return;
+      e.preventDefault();e.stopPropagation();set(true);
+    });
     // inert 在当前 WKWebView 中可用；旧 WebView 或异步新节点意外拿到焦点时仍回到可见开关。
     panel.addEventListener('focusin',function(e){ if(panel.classList.contains('zq-collapsed') && !rail.contains(e.target)) xbtn.focus(); });
     if(reduceQuery){

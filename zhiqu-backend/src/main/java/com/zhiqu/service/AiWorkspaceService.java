@@ -14,6 +14,12 @@ public interface AiWorkspaceService {
 
     Map<String, Object> updateNotebook(Long userId, Long id, Map<String, Object> body);
 
+    /**
+     * 只在标题还是 {@code expectedTitle} 时改成 {@code nextTitle}。
+     * 用户已经自己改过的，自动标题不再盖上去。
+     */
+    boolean renameNotebookIfUnchanged(Long userId, Long id, String expectedTitle, String nextTitle);
+
     void deleteNotebook(Long userId, Long id);
 
     /** 校验 notebook 存在且属于当前用户（含未软删），不满足时抛业务异常；供会话读写入口统一复用 */

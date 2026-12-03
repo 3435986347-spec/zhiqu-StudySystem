@@ -86,7 +86,7 @@ cd ../zhiqu-cli && npm test
 ## 前端的规矩
 - 静态文件在 `zhiqu-backend/src/main/resources/static/`。`assets/zhiqu-api.js` 是共用层（请求、登录与共享登录、业务时钟、草稿、页面提醒、番茄钟（全站一个钟 + 待补记）、任务表单、Markdown、设置弹窗的路由、`openModal`）。
   每一页是 `assets/pages/<页>.js` 的 ES 模块，`route()` 按 `PAGE_MODULES` 加载：模块导出 `boots[页面](zqShared)`，可选导出 `dayReload`；壳给模块的东西只走 `zqShared`；**模块顶层只许有声明**（`PageModulesTest`）。
-- **改了任何静态资源就换缓存令牌**：所有 HTML 的 `?v=` 和 `service-worker.js` 的 `ZHIQU_CACHE` 一起换（`StaticAssetCacheTokenTest`）。现在是 `20261203-r233`。
+- **改了任何静态资源就换缓存令牌**：所有 HTML 的 `?v=` 和 `service-worker.js` 的 `ZHIQU_CACHE` 一起换（`StaticAssetCacheTokenTest`）。现在是 `20261204-r234`。
 - **一套中性配色**（第四十、四十一轮）：`:root` 是浅色 + 黑白强调，`html[data-zq-mode="dark"]` 是深色，`data-zq-accent="gold"` 换成金色（可选）；外观默认跟随系统（`zq.theme`），每页头上同一行内联脚本先定明暗。
   浅深两块定义同一批颜色令牌，对比度按样式表的值算、≥ 4.5 : 1；字阶 / 间距 / 字重用 `--zq-fs-*` / `--zq-sp-*` / `--zq-fw-*`，**内联样式也不写死字重**；**内联样式、写死的字号按文件只许降**（`InlineStyleRatchetTest`，`==` 钉着，少了就改小）；
   字要细（用户要「像 Claude 那样」）：正文 400、标题和主按钮 500，600 只给品牌标志和加粗（`DesignTokensTest`）。
@@ -197,3 +197,4 @@ cd ../zhiqu-cli && npm test
 - [第二百二十一轮](docs/rounds/round-221.md) E0 补齐 6 道新题和 13 + 2 判别子集，56/56 对照组成立
 - [第二百二十二轮](docs/rounds/round-222.md) L5 提示句已加；正式 SWE A/B 等 Docker，未出结果前不宣称完成
 - [第二百二十三轮](docs/rounds/round-223.md) 命令行 0.3.0，提交并推送；L5 仍待正式 A/B，npm publish 未执行；[第二百二十四轮](docs/rounds/round-224.md) 本机模型网关（AIS Switch，只认本机回环地址）进 /model、Responses 直发，命令行 1.0.1、桌面版号 1.7.0；[第二百二十五轮](docs/rounds/round-225.md) 中文不断在词中间、标题提示不再盖住任务名、没设提醒不先铺红字；[第二百二十六轮](docs/rounds/round-226.md) 空对话落在中间、示例收成可点的句子、今天空着时指向四象限、零不再又黑又重；[第二百二十七轮](docs/rounds/round-227.md) 按下有回馈、搜索框里不再多一圈、侧栏和状态更好点；[第二百二十八轮](docs/rounds/round-228.md) 悬停照 Claude 逐帧：字色和光环缓出，不再一下子铺底；[第二百二十九轮](docs/rounds/round-229.md) 空对话标题放大、字重放轻，输入框 15px，页标题让开；[第二百三十轮](docs/rounds/round-230.md) AI 助手左侧列出文件夹，点开是里面的对话，上传挪到右侧；[第二百三十一轮](docs/rounds/round-231.md) 文件栏改成 Claude 的内容卡片，页头文件按钮打开，不再放上传文件
+- [第二百三十二轮](docs/rounds/round-232.md) 只聊天不必选文件夹；新对话直接打开，标题由第一句话总结，之后可以点开改

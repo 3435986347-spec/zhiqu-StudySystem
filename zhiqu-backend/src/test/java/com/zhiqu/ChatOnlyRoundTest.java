@@ -1,0 +1,41 @@
+package com.zhiqu;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * 第二百三十二轮：新对话不再弹窗问名字，标题能点开改，网页不列文件夹。
+ */
+class ChatOnlyRoundTest {
+    @Test
+    @DisplayName("新对话直接打开，标题可以点开改；网页侧栏不先去拉文件夹")
+    void 新对话和标题() throws Exception {
+        String js = SourceText.stripComments(Files.readString(Path.of("src/main/resources/static/assets/pages/ai-assistant.js")));
+        String html = Files.readString(Path.of("src/main/resources/static/ai-assistant.html"));
+        String css = Files.readString(Path.of("src/main/resources/static/assets/zhiqu-ui.css"));
+        String svc = SourceText.stripComments(Files.readString(Path.of("src/main/java/com/zhiqu/service/impl/AiServiceImpl.java")));
+        assertFalse(js.contains("请填写名称"), "新对话还在让人先填名字");
+        assertTrue(js.contains("function startFreshChat"), "没有直接打开新对话的入口");
+        assertTrue(js.contains("function beginTitleEdit"), "标题不能点开修改");
+        assertTrue(js.contains("/workspace/local-session"), "点开文件夹里的对话没有去读原文");
+        assertTrue(js.contains("if (!inDesktop())"), "网页也会去列本机文件夹");
+        assertTrue(html.contains("data-zq-open=\"1\""), "对话列表默认收着，打开页面看不到");
+        assertTrue(html.contains("zq-chat-title"), "页头标题不是可点的");
+        String pop = js.contains("function popMenu") ? "" : Files.readString(Path.of("src/main/resources/static/assets/zhiqu-api.js"));
+        assertTrue(pop.contains("e.key !== 'Escape'"), "对话菜单按 Esc 关不掉");
+        assertTrue(css.contains(".zq-chat-title:hover{color:var(--zq-text);background:var(--zq-sb-active-bg);}"),
+                "标题悬停没有缓出的变色");
+        assertTrue(css.contains(".zq-chat-row:hover{background:var(--zq-sb-active-bg);}"),
+                "对话行悬停没有底");
+        assertTrue(svc.contains("maybeAutoTitle(userId, notebookId, config, limitedMessage,"),
+                "第一句话之后没有去起标题");
+        assertTrue(svc.contains("writeContext.history().isEmpty() && !writeContext.historyFull()"),
+                "被截空的历史也会被当成第一句话");
+    }
+}
