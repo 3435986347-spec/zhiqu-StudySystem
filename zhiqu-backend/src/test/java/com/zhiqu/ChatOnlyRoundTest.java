@@ -51,6 +51,8 @@ class ChatOnlyRoundTest {
         assertTrue(css.contains(".zq-file-badge[data-kind=\"ppt\"]{background:#F1E0D9;color:#8B350E;}")
                         && css.contains(".zq-file-badge[data-kind=\"doc\"]{background:#DCE7F3;color:#1D4E89;}"),
                 "演示文稿和文档的图标底色没有照 Claude");
+        assertTrue(css.contains(".zq-ai-attachment{position:relative;width:120px;height:120px;"),
+                "输入框里的文件不是 120 像素的方块");
         assertTrue(svc.contains("maybeAutoTitle(userId, notebookId, config, limitedMessage,"),
                 "第一句话之后没有去起标题");
         assertTrue(svc.contains("writeContext.history().isEmpty() && !writeContext.historyFull()"),

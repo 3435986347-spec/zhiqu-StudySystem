@@ -129,6 +129,16 @@ const check = (name, fn) => { try { fn(); console.log('ok  ', name); } catch (e)
     assert.equal(mod.chatTurnFilesHtml([]), '');
   });
 
+  check('输入框里的文件是方块：图片只认 blob 预览，名字里的标签进不了页面', () => {
+    const img = mod.attachmentTileHtml({ id: 3, title: '提纲.png', sourceType: 'IMAGE', previewUrl: 'blob:preview' });
+    assert.ok(img.includes('zq-attach-img') && img.includes('src="blob:preview"') && img.includes('data-remove-source="3"'));
+    const sneaky = mod.attachmentTileHtml({ id: 4, title: '"><img src=x>', sourceType: 'IMAGE', previewUrl: 'javascript:alert(1)' });
+    assert.ok(!sneaky.includes('<img') && !sneaky.includes('javascript:'), sneaky);
+    assert.ok(sneaky.includes('zq-attach-page') && sneaky.includes('IMG'));
+    const pdf = mod.attachmentTileHtml({ id: 5, title: '月考提纲.pdf', sourceType: 'PDF' });
+    assert.ok(pdf.includes('zq-attach-page') && pdf.includes('>PDF<') && pdf.includes('移除月考提纲.pdf'));
+  });
+
   check('大小的写法', () => {
     assert.equal(mod.humanSize(0), '0 B');
     assert.equal(mod.humanSize(1023), '1023 B');

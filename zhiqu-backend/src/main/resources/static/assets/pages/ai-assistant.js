@@ -158,36 +158,60 @@ function bindAiDropZone() {
 }
 
 function clearPendingSources() {
+  (state.pendingSources || []).forEach(revokeAttachmentPreview);
   state.pendingSources = [];
   renderAiAttachments();
 }
 
 function clearUsedPendingSources(ids) {
   var used = (ids || []).map(Number);
-  state.pendingSources = state.pendingSources.filter(function (item) {
-    return used.indexOf(Number(item.id)) < 0;
+  var stay = [];
+  (state.pendingSources || []).forEach(function (item) {
+    if (used.indexOf(Number(item.id)) >= 0) revokeAttachmentPreview(item);
+    else stay.push(item);
   });
+  state.pendingSources = stay;
   renderAiAttachments();
 }
 
+function sourceCanAttach(source) {
+  var status = String(source && source.status || '').toUpperCase();
+  if (status === 'READY') return true;
+  return status === 'UPLOADED' && String(source.sourceType || '').toUpperCase() === 'IMAGE';
+}
 function addPendingSource(source) {
-  if (!source || !source.id || String(source.status || '').toUpperCase() !== 'READY') return;
+  if (!source || !source.id || !sourceCanAttach(source)) return;
   if (!state.pendingSources.some(function (item) { return Number(item.id) === Number(source.id); })) {
     state.pendingSources.push(source);
   }
   renderAiAttachments();
+}
+function revokeAttachmentPreview(source) {
+  if (source && typeof source.previewUrl === 'string' && source.previewUrl.indexOf('blob:') === 0) {
+    try { URL.revokeObjectURL(source.previewUrl); } catch (e) {}
+  }
+}
+/** 输入框里的文件方块。图片用本地预览，别的文件画成一页纸，右上角是拿掉的叉。只认 blob: 预览，别人写的地址不进 img。 */
+function attachmentTileHtml(source) {
+  var name = String((source && (source.title || source.fileName)) || '文件');
+  var kind = String(source && source.sourceType || '').toUpperCase();
+  var preview = typeof source.previewUrl === 'string' && source.previewUrl.indexOf('blob:') === 0
+    ? '<img class="zq-attach-img" alt="" src="' + esc(source.previewUrl) + '">'
+    : '<span class="zq-attach-page"><span class="zq-attach-ext">' + esc(srcBadge(kind)) + '</span></span>';
+  return '<span class="zq-ai-attachment" title="' + esc(name) + '">' + preview
+    + '<button type="button" class="zq-attach-remove" data-remove-source="' + esc(source.id) + '" aria-label="移除' + esc(name) + '">' + icon('x') + '</button></span>';
 }
 
 function renderAiAttachments() {
   var host = $('#zq-attachments');
   if (!host) return;
   host.hidden = !state.pendingSources.length;
-  host.innerHTML = state.pendingSources.map(function (source) {
-    return '<span class="zq-ai-attachment"><span class="zq-ai-attachment-type">' + esc(srcTypeInfo(source.sourceType)[0]) + '</span><span title="' + esc(source.title || '资料') + '">' + esc(source.title || '资料') + '</span><button type="button" data-remove-source="' + source.id + '" aria-label="移除附件">' + icon('x') + '</button></span>';
-  }).join('');
+  host.innerHTML = state.pendingSources.map(attachmentTileHtml).join('');
   $all('[data-remove-source]', host).forEach(function (button) {
     button.onclick = function () {
       var id = Number(button.dataset.removeSource);
+      var gone = state.pendingSources.filter(function (item) { return Number(item.id) === id; });
+      gone.forEach(revokeAttachmentPreview);
       state.pendingSources = state.pendingSources.filter(function (item) { return Number(item.id) !== id; });
       renderAiAttachments();
     };
@@ -235,6 +259,11 @@ async function uploadAiFiles(files, attachToNextMessage) {
     try {
       var source = await api.upload('/ai/notebooks/' + notebookId + '/sources/upload', list[i]);
       var status = String(source && source.status || '').toUpperCase();
+      if (status === 'READY' || status === 'UPLOADED') {
+        if (list[i] && String(list[i].type || '').indexOf('image/') === 0) {
+          try { source.previewUrl = URL.createObjectURL(list[i]); } catch (e) {}
+        }
+      }
       if (status === 'READY') {
         readyCount++;
         if (attachToNextMessage && notebookId === state.notebookId) addPendingSource(source);
@@ -4521,4 +4550,4 @@ function pumpSendQueue() {
 
 // 给测试直接 import 的纯函数（第三十七轮）：step-note-check.js（执行轨迹里一条叙述的转义）、diff-check.js（改动草稿的逐行对比）。
 // 它们只用到 esc —— 测试 bind 一个只有 esc 的 sh 就能跑。
-export { traceStepsHtml, traceActivitySummary, mergeTraceStep, diffLines, diffHtml, generatedFilesHtml, chatTurnFilesHtml, genPreviewKind, genPreviewNode, humanSize, earlierGeneratedFiles, earlierFilesCard, parseSlash, slashMatches, slashBlocked, bindSlash, paintSlash, sendAiMessage, paintWorkspaceBar, createDecisionView, decisionComplete, decisionPayload };
+export { traceStepsHtml, traceActivitySummary, mergeTraceStep, diffLines, diffHtml, generatedFilesHtml, chatTurnFilesHtml, attachmentTileHtml, genPreviewKind, genPreviewNode, humanSize, earlierGeneratedFiles, earlierFilesCard, parseSlash, slashMatches, slashBlocked, bindSlash, paintSlash, sendAiMessage, paintWorkspaceBar, createDecisionView, decisionComplete, decisionPayload };
