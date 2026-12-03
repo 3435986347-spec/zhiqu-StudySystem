@@ -1162,6 +1162,103 @@ function generatedFilesHtml(artifact) {
       + '</li>';
   }).join('') + '</ul>';
 }
+function fileFace(path) {
+  var ext = genExtension(path);
+  var table = {
+    pptx: ['演示文稿', 'PPTX', 'ppt'], ppt: ['演示文稿', 'PPT', 'ppt'],
+    docx: ['文档', 'DOCX', 'doc'], doc: ['文档', 'DOC', 'doc'], pdf: ['文档', 'PDF', 'pdf'],
+    xlsx: ['表格', 'XLSX', 'sheet'], xls: ['表格', 'XLS', 'sheet'], csv: ['表格', 'CSV', 'sheet'],
+    png: ['图片', 'PNG', 'img'], jpg: ['图片', 'JPG', 'img'], jpeg: ['图片', 'JPG', 'img'],
+    webp: ['图片', 'WEBP', 'img'], gif: ['图片', 'GIF', 'img'], svg: ['图片', 'SVG', 'img'],
+    md: ['文本', 'MD', 'text'], txt: ['文本', 'TXT', 'text']
+  };
+  var row = table[ext] || ['文件', (ext || 'FILE').toUpperCase(), 'file'];
+  return { kind: row[0], ext: row[1], badge: row[2] };
+}
+function fileTitle(path) {
+  var name = String(path || '').split('/').pop();
+  var dot = name.lastIndexOf('.');
+  var base = dot > 0 ? name.slice(0, dot) : name;
+  return (base || name || '文件').replace(/_+/g, ' ');
+}
+/** 回答末尾的文件卡片，照 Claude：一张横条，类型在第二行，整组下面一个「全部下载」。 */
+function chatTurnFilesHtml(files) {
+  if (!Array.isArray(files) || !files.length) return '';
+  var stored = 0;
+  var cards = files.map(function (f) {
+    var path = String(f.path || '');
+    var face = fileFace(path);
+    var ready = f.id != null;
+    if (ready) stored++;
+    var ids = ready
+      ? ' data-gen-down="1" data-gen-artifact="' + esc(f.artifactId) + '" data-gen-file="' + esc(f.id) + '" data-gen-path="' + esc(path) + '"'
+      : '';
+    var sub = ready ? (face.kind + ' · ' + face.ext) : ('没存：' + (f.skipped || ''));
+    return '<button type="button" class="zq-file-card"' + (ready ? '' : ' disabled') + ids + '>'
+      + '<span class="zq-file-badge" data-kind="' + face.badge + '">' + icon(face.badge === 'img' ? 'image' : 'file') + '</span>'
+      + '<span class="zq-file-card-text"><span class="zq-file-card-name">' + esc(fileTitle(path)) + '</span>'
+      + '<span class="zq-file-card-kind">' + esc(sub) + '</span></span>'
+      + (ready ? '<span class="zq-file-card-down" aria-hidden="true">' + icon('download') + '</span>' : '')
+      + '</button>';
+  }).join('');
+  var all = stored
+    ? '<button type="button" class="zq-file-download-all" data-gen-all="1">' + icon('download') + '<span>全部下载</span></button>'
+    : '';
+  return '<div class="zq-chat-files">' + cards + all + '</div>';
+}
+function allTurnFiles() {
+  var list = [];
+  var seen = {};
+  function add(f, artifactId, sourceMessageId) {
+    if (!f || !f.path) return;
+    var key = f.id != null ? 'id:' + f.id : 'path:' + f.path + ':' + (f.skipped || '');
+    if (seen[key]) return;
+    seen[key] = true;
+    list.push({
+      id: f.id,
+      artifactId: f.artifactId != null ? f.artifactId : artifactId,
+      path: f.path,
+      size: f.size,
+      skipped: f.skipped,
+      sourceMessageId: f.sourceMessageId != null ? f.sourceMessageId : sourceMessageId
+    });
+  }
+  (state.generatedFiles || []).forEach(function (f) { add(f); });
+  (state.agentArtifacts || []).forEach(function (a) {
+    if (String(a.artifactType || '').toUpperCase() !== 'GENERATED_FILES') return;
+    var rows = artifactContent(a).files;
+    if (!Array.isArray(rows)) return;
+    rows.forEach(function (f) { add(f, a.id, a.sourceMessageId); });
+  });
+  return list;
+}
+function filesForTurn(m, i) {
+  if (!m || m.role === 'user' || String(m.status || '').toUpperCase() === 'STREAMING') return [];
+  var files = allTurnFiles();
+  if (!files.length || !state.messages) return [];
+  var userId = null;
+  for (var k = i - 1; k >= 0; k--) {
+    var prev = state.messages[k];
+    if (prev && prev.role === 'user') { userId = prev.id; break; }
+  }
+  if (userId != null) {
+    var matched = files.filter(function (f) { return String(f.sourceMessageId) === String(userId); });
+    if (matched.length) return matched;
+  }
+  var last = -1;
+  for (var j = state.messages.length - 1; j >= 0; j--) {
+    var row = state.messages[j];
+    if (row && row.role !== 'user' && String(row.status || '').toUpperCase() !== 'STREAMING') { last = j; break; }
+  }
+  if (i !== last) return [];
+  var claimed = {};
+  state.messages.forEach(function (msg) {
+    if (msg && msg.role === 'user' && msg.id != null) claimed[String(msg.id)] = true;
+  });
+  return files.filter(function (f) {
+    return f.sourceMessageId == null || !claimed[String(f.sourceMessageId)];
+  });
+}
 // 这段对话之前生成的文件：面板只显示最近一轮的产物，不单独列的话换一轮、刷新之后就点不到了。这一轮卡片上已有的路径不重复
 function earlierGeneratedFiles(files, artifacts) {
   var shown = {};
@@ -1177,7 +1274,7 @@ function earlierFilesCard(files) {
   return '<article class="zq-artifact-card">'
     + '<div class="zq-artifact-head"><span>' + esc(artifactTypeLabel('GENERATED_FILES')) + '</span></div>'
     + '<div class="zq-artifact-title">之前生成的 ' + files.length + ' 个文件</div>'
-    + generatedFilesHtml({ content: { files: files } })
+    + chatTurnFilesHtml(files)
     + '</article>';
 }
 function saveBlobAs(blob, filename) {
@@ -1191,6 +1288,22 @@ function downloadGeneratedFile(artifactId, fileId) {
   return safe('下载文件', async function () {
     var got = await api.download('/ai/artifacts/' + artifactId + '/files/' + fileId);
     saveBlobAs(got.blob, got.filename);
+  });
+}
+function bindGeneratedFileActions(host) {
+  if (!host) return;
+  $all('[data-gen-view]', host).forEach(function (b) {
+    b.onclick = function (e) { if (e.stopPropagation) e.stopPropagation(); previewGeneratedFile(b.dataset.genArtifact, b.dataset.genFile, b.dataset.genPath); };
+  });
+  $all('[data-gen-down]', host).forEach(function (b) {
+    b.onclick = function () { downloadGeneratedFile(b.dataset.genArtifact, b.dataset.genFile); };
+  });
+  $all('[data-gen-all]', host).forEach(function (b) {
+    b.onclick = function () {
+      var box = b.closest ? b.closest('.zq-chat-files') : null;
+      var buttons = $all('[data-gen-down]', box || host);
+      buttons.forEach(function (one) { downloadGeneratedFile(one.dataset.genArtifact, one.dataset.genFile); });
+    };
   });
 }
 // 有 NUL 就是二进制：当文本显示只是一屏乱码
@@ -1281,7 +1394,9 @@ function renderArtifacts(artifacts) {
       ? '<a class="zq-artifact-link" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(title) + '</a>'
       : esc(title);
     var generated = type === 'GENERATED_FILES';
-    var itemHtml = generated ? generatedFilesHtml(artifact) : titles.length ? '<ul class="zq-artifact-items">' + titles.slice(0, 5).map(function (item) { return '<li>' + esc(item) + '</li>'; }).join('') + '</ul>' : '';
+    var itemHtml = generated ? chatTurnFilesHtml((Array.isArray(content.files) ? content.files : []).map(function (f) {
+      return Object.assign({ artifactId: f.artifactId != null ? f.artifactId : artifact.id, sourceMessageId: artifact.sourceMessageId }, f);
+    })) : titles.length ? '<ul class="zq-artifact-items">' + titles.slice(0, 5).map(function (item) { return '<li>' + esc(item) + '</li>'; }).join('') + '</ul>' : '';
     return '<article class="zq-artifact-card">'
       + '<div class="zq-artifact-head"><span>' + esc(artifactTypeLabel(type)) + '</span><em>' + esc(artifactStatusLabel(status)) + '</em></div>'
       + '<div class="zq-artifact-title">' + titleHtml + '</div>'
@@ -1302,12 +1417,7 @@ function renderArtifacts(artifacts) {
       }
     };
   });
-  $all('[data-gen-view]', host).forEach(function (b) {
-    b.onclick = function () { previewGeneratedFile(b.dataset.genArtifact, b.dataset.genFile, b.dataset.genPath); };
-  });
-  $all('[data-gen-down]', host).forEach(function (b) {
-    b.onclick = function () { downloadGeneratedFile(b.dataset.genArtifact, b.dataset.genFile); };
-  });
+  bindGeneratedFileActions(host);
   $all('[data-art-ok]', host).forEach(function (b) { b.onclick = function () { safe('确认产物', async function () { await api.post('/ai/artifacts/' + b.dataset.artOk + '/confirm', {}); toast('已确认'); await renderAgentPanels(); }); }; });
   $all('[data-art-no]', host).forEach(function (b) { b.onclick = function () { safe('忽略产物', async function () { await api.post('/ai/artifacts/' + b.dataset.artNo + '/discard', {}); toast('已忽略'); await renderAgentPanels(); }); }; });
 }
@@ -1347,6 +1457,7 @@ async function renderAgentPanels() {
     return isCodeDraft(a) && !shownCodeModals[a.id];
   })[0];
   if (freshCode) openCodeConfirmModal(freshCode);
+  if (historyLoaded()) renderAiMessages({ keepScroll: true });
 }
 var CHAT_PAGE_SIZE = 50;
 var messageLoadRevision = 0;
@@ -1795,7 +1906,7 @@ function renderAiMessages(opts) {
   // 用户的话是右边一个浅灰的气泡，AI 的回答不套气泡、不要头像，直接排在页面上（第四十四轮，像 Claude）；样子都在样式表的 .zq-msg
   host.innerHTML = moreRow + state.messages.map(function (m, i) {
     var me = m.role === 'user';
-    return '<div data-msg-idx="' + i + '" class="zq-msg ' + (me ? 'is-me' : 'is-ai') + '"><div data-msg-body="' + i + '" class="zq-msg-body">' + messageBodyHtml(m, i) + '</div></div>';
+    return '<div data-msg-idx="' + i + '" class="zq-msg ' + (me ? 'is-me' : 'is-ai') + '"><div data-msg-body="' + i + '" class="zq-msg-body">' + messageBodyHtml(m, i) + chatTurnFilesHtml(filesForTurn(m, i)) + '</div></div>';
   }).join('');
   host.classList.toggle('is-empty', !state.messages.length && historyLoaded());
   if (!state.messages.length) {
@@ -1817,6 +1928,7 @@ function renderAiMessages(opts) {
     };
   });
   bindTraceToggles(host);
+  bindGeneratedFileActions(host);
   // 右键删除消息:仅真实历史消息(有 id)可删;流式中的临时消息尚未入库,不弹菜单
   if (state.messages.length) $all('[data-msg-idx]', host).forEach(function (d) {
     d.oncontextmenu = function (e) {
@@ -4401,4 +4513,4 @@ function pumpSendQueue() {
 
 // 给测试直接 import 的纯函数（第三十七轮）：step-note-check.js（执行轨迹里一条叙述的转义）、diff-check.js（改动草稿的逐行对比）。
 // 它们只用到 esc —— 测试 bind 一个只有 esc 的 sh 就能跑。
-export { traceStepsHtml, traceActivitySummary, mergeTraceStep, diffLines, diffHtml, generatedFilesHtml, genPreviewKind, genPreviewNode, humanSize, earlierGeneratedFiles, earlierFilesCard, parseSlash, slashMatches, slashBlocked, bindSlash, paintSlash, sendAiMessage, paintWorkspaceBar, createDecisionView, decisionComplete, decisionPayload };
+export { traceStepsHtml, traceActivitySummary, mergeTraceStep, diffLines, diffHtml, generatedFilesHtml, chatTurnFilesHtml, genPreviewKind, genPreviewNode, humanSize, earlierGeneratedFiles, earlierFilesCard, parseSlash, slashMatches, slashBlocked, bindSlash, paintSlash, sendAiMessage, paintWorkspaceBar, createDecisionView, decisionComplete, decisionPayload };

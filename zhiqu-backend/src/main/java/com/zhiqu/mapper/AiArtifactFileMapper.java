@@ -16,9 +16,11 @@ public interface AiArtifactFileMapper extends BaseMapper<AiArtifactFile> {
     long totalBytes(@Param("userId") Long userId);
 
     /** 这段对话生成过的文件，每个路径最新的那一份，不带内容（产物面板用：换一轮、刷新之后还点得到） */
-    @Select("SELECT id, artifact_id, path, size_bytes FROM ai_artifact_file WHERE id IN ("
+    @Select("SELECT f.id, f.artifact_id, f.path, f.size_bytes, a.source_message_id "
+            + "FROM ai_artifact_file f LEFT JOIN ai_agent_artifact a ON a.id = f.artifact_id "
+            + "WHERE f.id IN ("
             + "SELECT MAX(id) FROM ai_artifact_file WHERE user_id = #{userId} AND conversation_id = #{conversationId} GROUP BY path"
-            + ") ORDER BY path LIMIT 500")
+            + ") ORDER BY f.id LIMIT 500")
     List<AiArtifactFile> latestRows(@Param("userId") Long userId, @Param("conversationId") Long conversationId);
 
     /** 这段对话里每个路径最新的那一份（恢复临时空间用）。只要 id，内容一个一个取，不一次全读进内存 */

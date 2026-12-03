@@ -114,6 +114,21 @@ const check = (name, fn) => { try { fn(); console.log('ok  ', name); } catch (e)
     assert.deepEqual(mod.earlierGeneratedFiles(all, []).map((f) => f.path), ['old.txt', 'same.txt']);
   });
 
+  check('回答末尾的卡片：类型在第二行，整组下面一个全部下载；名字里的标签被转义', () => {
+    const h = mod.chatTurnFilesHtml([
+      { id: 3, artifactId: 7, path: '课件.pptx', size: 100 },
+      { id: 4, artifactId: 7, path: '答案.docx', size: 200 }
+    ]);
+    assert.ok(h.includes('演示文稿 · PPTX') && h.includes('文档 · DOCX'), h);
+    assert.ok(h.includes('data-gen-down="1"') && h.includes('data-gen-file="3"') && h.includes('data-gen-artifact="7"'));
+    assert.ok(h.includes('全部下载') && h.includes('data-gen-all="1"'));
+    const bad = mod.chatTurnFilesHtml([{ id: 1, artifactId: 2, path: '"><img src=x>.txt', size: 1 }]);
+    assert.ok(!bad.includes('<img'), bad);
+    const skip = mod.chatTurnFilesHtml([{ id: null, path: 'big.bin', size: 1, skipped: '太大' }]);
+    assert.ok(skip.includes('没存：太大') && !skip.includes('data-gen-down') && !skip.includes('全部下载'));
+    assert.equal(mod.chatTurnFilesHtml([]), '');
+  });
+
   check('大小的写法', () => {
     assert.equal(mod.humanSize(0), '0 B');
     assert.equal(mod.humanSize(1023), '1023 B');

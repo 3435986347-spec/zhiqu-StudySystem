@@ -865,6 +865,9 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
             row.put("artifactId", f.getArtifactId());
             row.put("path", f.getPath());
             row.put("size", f.getSizeBytes());
+            if (f.getSourceMessageId() != null) {
+                row.put("sourceMessageId", f.getSourceMessageId());
+            }
             return row;
         }).toList();
     }
