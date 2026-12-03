@@ -22,6 +22,7 @@ async function bootAiAssistant() {
   // 用户打的字变成 "[object PointerEvent]"（第一百三十四轮线上）
   if (sendBtn) sendBtn.onclick = function () { sendAiMessage(); };
   bindDecisionPanel();
+  bindFilesToggle();
   if (draft) {
     if (inDesktop()) draft.placeholder = '给 AI 发消息（⌘/Ctrl + 回车发送，回车换行，/ 看命令）';
     state.chatDraft = keepDraft(draft, chatDraftKey, growDraft);
@@ -1993,6 +1994,10 @@ function renderNotebooks() {
   });
 }
 // 资料类型 → 文字标注 + 底色（固定色相，不随主题象限色漂移；整块铺满卡片）
+function srcBadge(type) {
+  var t = String(type || '').toUpperCase();
+  return ({ PDF: 'PDF', EXCEL: 'XLS', SHEET: 'XLS', TEXT: 'TXT', WEB_URL: 'URL', MANUAL_NOTE: 'TXT', IMAGE: 'IMG' })[t] || 'FILE';
+}
 function srcTypeInfo(type) {
   var t = String(type || '').toUpperCase();
   var map = {
@@ -2070,31 +2075,62 @@ async function downloadAiSource(sid, title) {
     n.update('下载失败：' + (e.message || '未知错误'), { error: true });
   }
 }
+function bindFilesToggle() {
+  var btn = $('#zq-files-toggle');
+  var panel = document.querySelector('aside[data-zq-collapse="right"]');
+  if (!btn || !panel) return;
+  function sync() {
+    btn.setAttribute('aria-pressed', panel.classList.contains('zq-collapsed') ? 'false' : 'true');
+  }
+  btn.onclick = function () {
+    var hit = panel.classList.contains('zq-collapsed') ? panel.querySelector('.zq-xbtn') : panel.querySelector('.zq-cbtn');
+    if (hit) hit.click();
+    sync();
+  };
+  sync();
+  if (window.MutationObserver) new MutationObserver(sync).observe(panel, { attributes: true, attributeFilter: ['class'] });
+}
+function sourceEmpty() {
+  return '<div class="zq-ai-source-empty"><strong>还没有文件</strong></div>';
+}
 async function loadAiSources() {
   var host = $('#zq-sources'); if (!host) return;
+  (state.sourcePreviewUrls || []).forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} });
+  state.sourcePreviewUrls = [];
   if (!state.notebookId) {
-    host.innerHTML = '<div class="zq-ai-source-empty"><strong>还没有上传</strong><span>这一段对话的文件会出现在这里。</span></div>';
+    host.innerHTML = sourceEmpty();
     return;
   }
   var nbId = state.notebookId;
   var list = await api.get('/ai/notebooks/' + nbId + '/sources');
   if (nbId !== state.notebookId) return; // 响应期间已切换 notebook,丢弃过期资料列表
   host.innerHTML = (list || []).length ? '<div class="zq-src-grid">' + list.map(function (s) {
-    var info = srcTypeInfo(s.sourceType);
     var title = s.title || s.url || '资料';
     var status = String(s.status || '').toUpperCase();
     var indexText = srcIndexStatusLabel(s);
     var statusText = srcStatusLabel(status, s.sourceType) + (status === 'ERROR' && s.parseError ? '：' + s.parseError : '')
       + (indexText ? ' · ' + indexText : '');
-    return '<div class="zq-src-tile" data-source="' + s.id + '" data-source-title="' + esc(title) + '" data-source-url="' + esc(s.url || '') + '" style="--srcc:' + info[1] + ';" title="' + esc(statusText) + '">'
-      + '<span class="zq-src-type">' + esc(info[0]) + '</span>'
-      + '<span class="zq-src-dl">' + icon('download') + '</span>'
-      + '<div class="zq-src-glass">'
-      + '<div class="zq-src-title">' + esc(title) + '</div>'
-      + '<div class="zq-src-meta"><span class="zq-src-dot" data-state="' + (status === 'READY' ? 'ok' : status === 'ERROR' ? 'bad' : '') + '"></span><span>' + esc(srcStatusLabel(status, s.sourceType)) + '</span></div>'
-      + (indexText ? '<div class="zq-src-meta"><span class="zq-src-dot" data-state="' + (String(s.indexStatus || '').toUpperCase() === 'INDEXED' ? 'indexed' : String(s.indexStatus || '').toUpperCase() === 'ERROR' ? 'warn' : '') + '"></span><span>' + esc(indexText) + '</span></div>' : '')
-      + '</div></div>';
-  }).join('') + '</div>' : empty('暂无资料');
+    var preview = String(s.sourceType || '').toUpperCase() === 'IMAGE' && s.hasFile;
+    return '<button type="button" class="zq-src-tile' + (preview ? ' is-preview' : '') + '" data-source="' + s.id + '" data-source-title="' + esc(title) + '" data-source-url="' + esc(s.url || '') + '" title="' + esc(statusText) + '">'
+      + '<span class="zq-src-title">' + esc(title) + '</span>'
+      + '<span class="zq-src-type">' + esc(srcBadge(s.sourceType)) + '</span></button>';
+  }).join('') + '</div>' : sourceEmpty();
+  $all('.zq-src-tile.is-preview', host).forEach(function (d) {
+    var headers = {}; if (token()) headers.Authorization = 'Bearer ' + token();
+    fetch(API + '/ai/notebooks/' + state.notebookId + '/sources/' + d.dataset.source + '/download', { headers: headers, credentials: 'same-origin' })
+      .then(function (res) { if (!res.ok) throw new Error('preview'); return res.blob(); })
+      .then(function (blob) {
+        if (!d.isConnected) return;
+        var url = URL.createObjectURL(blob);
+        state.sourcePreviewUrls.push(url);
+        var img = document.createElement('img');
+        img.className = 'zq-src-preview';
+        img.alt = '';
+        img.src = url;
+        d.insertBefore(img, d.firstChild);
+      })
+      .catch(function () { d.classList.remove('is-preview'); });
+  });
   $all('[data-source]', host).forEach(function (d) {
     var sid = d.dataset.source, sTitle = d.dataset.sourceTitle, sUrl = d.dataset.sourceUrl;
     d.onclick = function () { downloadAiSource(sid, sTitle); };

@@ -40,7 +40,6 @@ class InlineStyleRatchetTest {
      */
     private static final Map<String, Integer> STYLE_ATTRS = new TreeMap<>(Map.ofEntries(
             Map.entry("assets/pages/admin.js", 1),
-            Map.entry("assets/pages/ai-assistant.js", 1),
             Map.entry("assets/pages/knowledge-wiki.js", 1),
             Map.entry("assets/pages/statistics.js", 1),
             Map.entry("assets/zhiqu-api.js", 2)));
@@ -52,7 +51,6 @@ class InlineStyleRatchetTest {
             Map.entry("assets/pages/admin.js", List.of("style=\"--v:' + (v / max)")),               // 流量柱子的高
             Map.entry("assets/pages/statistics.js", List.of("style=\"--v:' + (v / max)")),          // 专注柱子的高
             Map.entry("assets/pages/knowledge-wiki.js", List.of("style=\"--c:' + WIKI_TYPE_COLOR[k]")), // 图谱图例的类型色
-            Map.entry("assets/pages/ai-assistant.js", List.of("style=\"--srcc:' +")),               // 资料卡片的类型色
             Map.entry("assets/zhiqu-api.js", List.of("style=\"' + w + '\"",                         // openModal 调用方给的宽度
                     "' style=\"max-width:min(100%,' + width + 'px)'"))));                          // Markdown 图片写的尺寸
 
