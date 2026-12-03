@@ -51,6 +51,8 @@ class ChatOnlyRoundTest {
                 "对话名字悬停没有变色");
         assertTrue(css.contains(".zq-chat-row{display:flex;align-items:center;border-radius:var(--zq-rs);transition:background .32s cubic-bezier(.19,1,.22,1);}"),
                 "对话名字的底色不是缓出的");
+        assertTrue(css.contains(".zq-chat-row-more{flex:none;display:inline-flex;align-items:center;justify-content:center;"),
+                "三个点没有落在悬停底的正中间");
         assertTrue(css.contains(".zq-file-card{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border:none;border-radius:12px;background:#F7F7F7;"),
                 "文件卡片的底色不是 Claude 量到的浅灰");
         assertTrue(css.contains(".zq-file-badge[data-kind=\"ppt\"]{background:#F1E0D9;color:#8B350E;}")

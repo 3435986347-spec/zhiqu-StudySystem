@@ -523,6 +523,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     armDesktop(false);
     fresh();
     armDesktop(false);
+    localCalls.length = 0; // fresh 时还是桌面，会去列文件夹里的对话；关掉之后再数
     type('/');
     assert.equal($('#zq-slash-menu').hidden, true);
     assert.deepEqual(names(), []);

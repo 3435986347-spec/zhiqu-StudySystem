@@ -1215,15 +1215,21 @@ function generatedFilesHtml(artifact) {
 function fileFace(path) {
   var ext = genExtension(path);
   var table = {
-    pptx: ['演示文稿', 'PPTX', 'ppt'], ppt: ['演示文稿', 'PPT', 'ppt'],
-    docx: ['文档', 'DOCX', 'doc'], doc: ['文档', 'DOC', 'doc'], pdf: ['文档', 'PDF', 'pdf'],
-    xlsx: ['表格', 'XLSX', 'sheet'], xls: ['表格', 'XLS', 'sheet'], csv: ['表格', 'CSV', 'sheet'],
-    png: ['图片', 'PNG', 'img'], jpg: ['图片', 'JPG', 'img'], jpeg: ['图片', 'JPG', 'img'],
-    webp: ['图片', 'WEBP', 'img'], gif: ['图片', 'GIF', 'img'], svg: ['图片', 'SVG', 'img'],
-    md: ['文本', 'MD', 'text'], txt: ['文本', 'TXT', 'text']
+    pptx: ['演示文稿', 'PPTX', 'ppt', 'file'], ppt: ['演示文稿', 'PPT', 'ppt', 'file'],
+    docx: ['文档', 'DOCX', 'doc', 'file'], doc: ['文档', 'DOC', 'doc', 'file'], pdf: ['文档', 'PDF', 'pdf', 'file'],
+    xlsx: ['表格', 'XLSX', 'sheet', 'file'], xls: ['表格', 'XLS', 'sheet', 'file'], csv: ['表格', 'CSV', 'sheet', 'file'],
+    png: ['图片', 'PNG', 'img', 'image'], jpg: ['图片', 'JPG', 'img', 'image'], jpeg: ['图片', 'JPG', 'img', 'image'],
+    webp: ['图片', 'WEBP', 'img', 'image'], gif: ['图片', 'GIF', 'img', 'image'], svg: ['图片', 'SVG', 'img', 'image'],
+    md: ['文本', 'MD', 'text', 'file-text'], txt: ['文本', 'TXT', 'text', 'file-text'],
+    json: ['文本', 'JSON', 'code', 'file-code'], xml: ['文本', 'XML', 'code', 'file-code'],
+    html: ['文本', 'HTML', 'code', 'file-code'], css: ['文本', 'CSS', 'code', 'file-code'],
+    js: ['代码', 'JS', 'code', 'file-code'], jsx: ['代码', 'JSX', 'code', 'file-code'],
+    ts: ['代码', 'TS', 'code', 'file-code'], tsx: ['代码', 'TSX', 'code', 'file-code'],
+    py: ['代码', 'PY', 'code', 'file-code'], java: ['代码', 'JAVA', 'code', 'file-code'],
+    ics: ['日历', 'ICS', 'cal', 'calendar']
   };
-  var row = table[ext] || ['文件', (ext || 'FILE').toUpperCase(), 'file'];
-  return { kind: row[0], ext: row[1], badge: row[2] };
+  var row = table[ext] || ['文件', (ext || 'FILE').toUpperCase(), 'file', 'file'];
+  return { kind: row[0], ext: row[1], badge: row[2], icon: row[3] };
 }
 function fileTitle(path) {
   var name = String(path || '').split('/').pop();
@@ -1245,7 +1251,7 @@ function chatTurnFilesHtml(files) {
       : '';
     var sub = ready ? (face.kind + ' · ' + face.ext) : ('没存：' + (f.skipped || ''));
     return '<button type="button" class="zq-file-card"' + (ready ? '' : ' disabled') + ids + '>'
-      + '<span class="zq-file-badge" data-kind="' + face.badge + '">' + icon(face.badge === 'img' ? 'image' : 'file') + '</span>'
+      + '<span class="zq-file-badge" data-kind="' + face.badge + '">' + icon(face.icon || 'file') + '</span>'
       + '<span class="zq-file-card-text"><span class="zq-file-card-name">' + esc(fileTitle(path)) + '</span>'
       + '<span class="zq-file-card-kind">' + esc(sub) + '</span></span>'
       + (ready ? '<span class="zq-file-card-down" aria-hidden="true">' + icon('download') + '</span>' : '')
@@ -1319,13 +1325,55 @@ function earlierGeneratedFiles(files, artifacts) {
   });
   return (files || []).filter(function (f) { return !shown[f.path]; });
 }
+/** 右侧文件栏，照 Claude 的 Content：两列方块，名字在上，类型在左下。资料引用不进这里。 */
+function sideFileGridHtml(files) {
+  if (!files || !files.length) return '';
+  return '<div class="zq-src-grid">' + files.map(function (f) {
+    var path = String(f.path || '');
+    var face = fileFace(path);
+    var ready = f.id != null;
+    var ids = ready
+      ? ' data-gen-down="1" data-gen-artifact="' + esc(f.artifactId) + '" data-gen-file="' + esc(f.id) + '" data-gen-path="' + esc(path) + '"'
+      : ' disabled';
+    return '<button type="button" class="zq-src-tile"' + ids + ' title="' + esc(path) + '">'
+      + '<span class="zq-src-title">' + esc(fileTitle(path) || path) + '</span>'
+      + '<span class="zq-src-type">' + esc(face.ext) + '</span></button>';
+  }).join('') + '</div>';
+}
 function earlierFilesCard(files) {
-  if (!files.length) return '';
-  return '<article class="zq-artifact-card">'
-    + '<div class="zq-artifact-head"><span>' + esc(artifactTypeLabel('GENERATED_FILES')) + '</span></div>'
-    + '<div class="zq-artifact-title">之前生成的 ' + files.length + ' 个文件</div>'
-    + chatTurnFilesHtml(files)
-    + '</article>';
+  return sideFileGridHtml(files);
+}
+/** 生成的文件并进右侧那一列，和上传的资料同一张格子，不再单独铺一排横卡片。 */
+function attachSideFiles(files) {
+  var host = document.getElementById('zq-sources');
+  if (!host) return;
+  host.querySelectorAll('[data-side-file]').forEach(function (node) { node.remove(); });
+  var rows = files || [];
+  if (!rows.length) {
+    if (!host.querySelector('.zq-src-tile') && !host.querySelector('.zq-ai-source-empty')) host.innerHTML = sourceEmpty();
+    return;
+  }
+  var note = host.querySelector('.zq-ai-source-empty');
+  if (note) note.remove();
+  var grid = host.querySelector('.zq-src-grid');
+  if (!grid) {
+    grid = document.createElement('div');
+    grid.className = 'zq-src-grid';
+    host.appendChild(grid);
+  }
+  var holder = document.createElement('div');
+  holder.innerHTML = sideFileGridHtml(rows);
+  holder.querySelectorAll('.zq-src-tile').forEach(function (tile) {
+    tile.setAttribute('data-side-file', '1');
+    grid.appendChild(tile);
+  });
+  bindGeneratedFileActions(host);
+}
+function panelArtifactCards(artifacts) {
+  return (artifacts || []).filter(function (artifact) {
+    var type = String(artifact.artifactType || '').toUpperCase();
+    return type !== 'CITATION' && type !== 'FAILED_SOURCE' && type !== 'GENERATED_FILES';
+  });
 }
 function saveBlobAs(blob, filename) {
   var url = URL.createObjectURL(blob);
@@ -1480,8 +1528,24 @@ function artifactActionsHtml(artifact) {
 function renderArtifacts(artifacts) {
   var host = $('#zq-artifacts'); if (!host) return;
   var grouped = groupArtifacts(artifacts);
-  var earlier = earlierFilesCard(earlierGeneratedFiles(state.generatedFiles, grouped));
-  host.innerHTML = grouped.length || earlier ? grouped.map(function (artifact) {
+  var cards = panelArtifactCards(grouped);
+  var generatedNow = [];
+  grouped.forEach(function (artifact) {
+    if (String(artifact.artifactType || '').toUpperCase() !== 'GENERATED_FILES') return;
+    var rows = artifactContent(artifact).files;
+    if (!Array.isArray(rows)) return;
+    rows.forEach(function (f) {
+      if (!f || !f.path) return;
+      generatedNow.push(Object.assign({ artifactId: f.artifactId != null ? f.artifactId : artifact.id }, f));
+    });
+  });
+  var sideFiles = generatedNow.concat(earlierGeneratedFiles(state.generatedFiles, grouped));
+  state.sideFiles = sideFiles;
+  state.sideFileCount = sideFiles.length;
+  attachSideFiles(sideFiles);
+  var productsHead = document.getElementById('zq-products-head');
+  if (productsHead) productsHead.hidden = cards.length === 0;
+  host.innerHTML = cards.length ? cards.map(function (artifact) {
     var type = String(artifact.artifactType || '').toUpperCase();
     var status = String(artifact.status || '').toUpperCase();
     var content = artifactContent(artifact);
@@ -1501,20 +1565,17 @@ function renderArtifacts(artifacts) {
     var titleHtml = /^https?:\/\//i.test(url)
       ? '<a class="zq-artifact-link" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(title) + '</a>'
       : esc(title);
-    var generated = type === 'GENERATED_FILES';
-    var itemHtml = generated ? chatTurnFilesHtml((Array.isArray(content.files) ? content.files : []).map(function (f) {
-      return Object.assign({ artifactId: f.artifactId != null ? f.artifactId : artifact.id, sourceMessageId: artifact.sourceMessageId }, f);
-    })) : titles.length ? '<ul class="zq-artifact-items">' + titles.slice(0, 5).map(function (item) { return '<li>' + esc(item) + '</li>'; }).join('') + '</ul>' : '';
+    var itemHtml = titles.length ? '<ul class="zq-artifact-items">' + titles.slice(0, 5).map(function (item) { return '<li>' + esc(item) + '</li>'; }).join('') + '</ul>' : '';
     return '<article class="zq-artifact-card">'
       + '<div class="zq-artifact-head"><span>' + esc(artifactTypeLabel(type)) + '</span><em>' + esc(artifactStatusLabel(status)) + '</em></div>'
       + '<div class="zq-artifact-title">' + titleHtml + '</div>'
       + (meta ? '<div class="zq-artifact-meta">' + esc(meta) + '</div>' : '')
       + (preview ? '<p class="zq-artifact-preview">' + esc(preview) + '</p>' : '')
       + itemHtml
-      + (generated ? '' : '<details class="zq-artifact-details"><summary>展开详情</summary>' + artifactDetailsHtml(artifact) + '</details>')
+      + '<details class="zq-artifact-details"><summary>展开详情</summary>' + artifactDetailsHtml(artifact) + '</details>'
       + artifactActionsHtml(artifact)
       + '</article>';
-  }).join('') + earlier : empty('暂无产物');
+  }).join('') : '';
   $all('[data-art-view]', host).forEach(function (b) {
     b.onclick = function () {
       var target = grouped.filter(function (a) { return String(a.id) === String(b.dataset.artView); })[0];
@@ -2376,7 +2437,8 @@ async function loadAiSources() {
   (state.sourcePreviewUrls || []).forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} });
   state.sourcePreviewUrls = [];
   if (!state.notebookId) {
-    host.innerHTML = sourceEmpty();
+    host.innerHTML = state.sideFileCount ? '' : sourceEmpty();
+    if (Array.isArray(state.sideFiles)) attachSideFiles(state.sideFiles);
     return;
   }
   var nbId = state.notebookId;
@@ -2392,7 +2454,7 @@ async function loadAiSources() {
     return '<button type="button" class="zq-src-tile' + (preview ? ' is-preview' : '') + '" data-source="' + s.id + '" data-source-title="' + esc(title) + '" data-source-url="' + esc(s.url || '') + '" title="' + esc(statusText) + '">'
       + '<span class="zq-src-title">' + esc(title) + '</span>'
       + '<span class="zq-src-type">' + esc(srcBadge(s.sourceType)) + '</span></button>';
-  }).join('') + '</div>' : sourceEmpty();
+  }).join('') + '</div>' : (state.sideFileCount ? '' : sourceEmpty());
   $all('.zq-src-tile.is-preview', host).forEach(function (d) {
     var headers = {}; if (token()) headers.Authorization = 'Bearer ' + token();
     fetch(API + '/ai/notebooks/' + state.notebookId + '/sources/' + d.dataset.source + '/download', { headers: headers, credentials: 'same-origin' })
@@ -2427,6 +2489,7 @@ async function loadAiSources() {
       popMenu(e.clientX, e.clientY, items);
     };
   });
+  if (Array.isArray(state.sideFiles)) attachSideFiles(state.sideFiles);
 }
 /**
  * 一个 SSE 帧 → { event, data }。纯注释的帧（服务器心跳 `:ping`，见 SseHeartbeats）返回 null —— 它不是事件，
@@ -4646,4 +4709,4 @@ function pumpSendQueue() {
 
 // 给测试直接 import 的纯函数（第三十七轮）：step-note-check.js（执行轨迹里一条叙述的转义）、diff-check.js（改动草稿的逐行对比）。
 // 它们只用到 esc —— 测试 bind 一个只有 esc 的 sh 就能跑。
-export { traceStepsHtml, traceActivitySummary, mergeTraceStep, diffLines, diffHtml, generatedFilesHtml, chatTurnFilesHtml, attachmentTileHtml, sentFileTileHtml, genPreviewKind, genPreviewNode, humanSize, earlierGeneratedFiles, earlierFilesCard, parseSlash, slashMatches, slashBlocked, bindSlash, paintSlash, sendAiMessage, paintWorkspaceBar, createDecisionView, decisionComplete, decisionPayload };
+export { traceStepsHtml, traceActivitySummary, mergeTraceStep, diffLines, diffHtml, generatedFilesHtml, chatTurnFilesHtml, attachmentTileHtml, sentFileTileHtml, sideFileGridHtml, panelArtifactCards, genPreviewKind, genPreviewNode, humanSize, earlierGeneratedFiles, earlierFilesCard, parseSlash, slashMatches, slashBlocked, bindSlash, paintSlash, sendAiMessage, paintWorkspaceBar, createDecisionView, decisionComplete, decisionPayload };
