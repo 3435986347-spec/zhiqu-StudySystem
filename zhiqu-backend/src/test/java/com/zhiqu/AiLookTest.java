@@ -102,7 +102,10 @@ class AiLookTest {
                 "类型角标不在左下：" + (type.find() ? type.group(1) : ""));
         String html = Files.readString(STATIC.resolve("ai-assistant.html"), StandardCharsets.UTF_8);
         assertFalse(html.contains(">上传文件</button>"), "文件栏还留着「上传文件」");
-        assertTrue(html.contains("id=\"zq-files-toggle\""), "页头没有打开文件栏的按钮");
+        assertTrue(html.contains("id=\"zq-files-toggle\""), "页头没有打开文件按钮");
+        assertTrue(css.contains(".zq-ai-side[data-zq-collapse=\"right\"]>.zq-cbtn,") && css.contains(".zq-ai-side[data-zq-collapse=\"right\"]>.zq-rail{display:none!important;}"),
+                "右侧还留着收起按钮");
+        assertTrue(css.contains(".zq-ai-side[data-zq-collapse=\"right\"]{") && css.contains("border-radius:16px;"), "文件栏不是圆角窗口");
     }
 
     @Test

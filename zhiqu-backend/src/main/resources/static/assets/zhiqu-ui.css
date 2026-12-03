@@ -1011,7 +1011,11 @@ button.zq-trace-more:hover{color:var(--zq-text);}
 .zq-ai-cols{flex:1;display:flex;min-height:0;align-items:stretch;}
 /* 两侧面板：展开时的宽度只写在这里（setupPanels 读算出来的 flex-basis 当展开宽度）；手机上浮在对话上面，要和页面同一个不透明的底色 */
 .zq-ai-side{flex:0 0 218px;min-width:0;border-right:1px solid var(--zq-border-soft);background:var(--zq-bg);display:flex;flex-direction:column;overflow-y:auto;}
-.zq-ai-side[data-zq-collapse="right"]{flex-basis:380px;border-right:0;border-left:1px solid var(--zq-border-soft);}
+.zq-ai-side[data-zq-collapse="right"]{flex-basis:380px;margin:10px 10px 10px 0;border:1px solid var(--zq-border);border-radius:16px;background:var(--zq-card);box-shadow:0 1px 2px color-mix(in srgb, var(--zq-text) 6%, transparent);overflow:hidden;}
+.zq-ai-side[data-zq-collapse="right"]>.zq-cbtn,
+.zq-ai-side[data-zq-collapse="right"]>.zq-rail{display:none!important;}
+.zq-ai-side[data-zq-collapse="right"]>.zq-rail+*{padding-right:0!important;}
+.zq-ai-side[data-zq-collapse="right"].zq-collapsed{flex:0 0 0px!important;width:0!important;min-width:0!important;margin:0!important;padding:0!important;border:0!important;}
 .zq-ai-side-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border-bottom:1px solid var(--zq-border-soft);}
 .zq-ai-side-title{display:block;font-size:var(--zq-fs-sm);font-weight:var(--zq-fw-medium);}
 .zq-ai-side-sub{font-size:var(--zq-fs-2xs);color:var(--zq-text3);}
