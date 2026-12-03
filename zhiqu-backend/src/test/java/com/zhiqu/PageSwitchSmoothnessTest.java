@@ -140,4 +140,20 @@ class PageSwitchSmoothnessTest {
         assertTrue(pin.contains("if (chat && state.chatFollow) chat.scrollTop = chat.scrollHeight;"),
                 "只有跟着底部时才拉回底部 —— 用户往上翻着看的时候不能把他拽下来");
     }
+
+    @Test
+    @DisplayName("悬停是缓出的变色，不是 0.12 秒切一块底（照 Claude 页面逐帧：导航只加深字色，按钮光环慢慢长出来）")
+    void 悬停缓出() throws IOException {
+        String css = SourceText.stripComments(read(STATIC.resolve("assets/zhiqu-ui.css")));
+        Matcher nav = Pattern.compile("(?m)^\\.zq-nav a\\{([^}]*)\\}").matcher(css);
+        assertTrue(nav.find(), "找不到侧栏导航");
+        assertTrue(nav.group(1).contains("color .32s cubic-bezier(.19,1,.22,1)"),
+                "侧栏悬停还是一下子换底色：" + nav.group(1));
+        assertTrue(css.contains(".zq-nav a:hover{color:var(--zq-sb-active-text);background:color-mix(in srgb, var(--zq-sb-active-bg) 55%, transparent);}"),
+                "侧栏悬停应当是字色加深加一层很淡的底，选中项才是整块底");
+        assertTrue(css.contains(".zq-btn:hover{box-shadow:0 0 0 3px color-mix(in srgb, var(--zq-primary) 28%, transparent);}"),
+                "主按钮悬停应当只长出一圈，填充保持不动");
+        assertTrue(css.contains(".zq-task-line{") && css.contains("transition:background .2s cubic-bezier(.19,1,.22,1);"),
+                "任务行的底色还是一下子铺上");
+    }
 }
