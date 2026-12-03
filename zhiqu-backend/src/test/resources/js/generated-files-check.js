@@ -114,6 +114,41 @@ const check = (name, fn) => { try { fn(); console.log('ok  ', name); } catch (e)
     assert.deepEqual(mod.earlierGeneratedFiles(all, []).map((f) => f.path), ['old.txt', 'same.txt']);
   });
 
+  check('回答末尾的卡片：类型在第二行，整组下面一个全部下载；名字里的标签被转义', () => {
+    const h = mod.chatTurnFilesHtml([
+      { id: 3, artifactId: 7, path: '课件.pptx', size: 100 },
+      { id: 4, artifactId: 7, path: '答案.docx', size: 200 }
+    ]);
+    assert.ok(h.includes('演示文稿 · PPTX') && h.includes('文档 · DOCX'), h);
+    assert.ok(h.includes('data-gen-down="1"') && h.includes('data-gen-file="3"') && h.includes('data-gen-artifact="7"'));
+    assert.ok(h.includes('全部下载') && h.includes('data-gen-all="1"'));
+    const bad = mod.chatTurnFilesHtml([{ id: 1, artifactId: 2, path: '"><img src=x>.txt', size: 1 }]);
+    assert.ok(!bad.includes('<img'), bad);
+    const skip = mod.chatTurnFilesHtml([{ id: null, path: 'big.bin', size: 1, skipped: '太大' }]);
+    assert.ok(skip.includes('没存：太大') && !skip.includes('data-gen-down') && !skip.includes('全部下载'));
+    assert.equal(mod.chatTurnFilesHtml([]), '');
+  });
+
+  check('输入框里的文件是方块：图片只认 blob 预览，名字里的标签进不了页面', () => {
+    const img = mod.attachmentTileHtml({ id: 3, title: '提纲.png', sourceType: 'IMAGE', previewUrl: 'blob:preview' });
+    assert.ok(img.includes('zq-attach-img') && img.includes('src="blob:preview"') && img.includes('data-remove-source="3"'));
+    const sneaky = mod.attachmentTileHtml({ id: 4, title: '"><img src=x>', sourceType: 'IMAGE', previewUrl: 'javascript:alert(1)' });
+    assert.ok(!sneaky.includes('<img') && !sneaky.includes('javascript:'), sneaky);
+    assert.ok(sneaky.includes('zq-attach-page') && sneaky.includes('IMG'));
+    const pdf = mod.attachmentTileHtml({ id: 5, title: '月考提纲.pdf', sourceType: 'PDF' });
+    assert.ok(pdf.includes('zq-attach-page') && pdf.includes('>PDF<') && pdf.includes('移除月考提纲.pdf'));
+  });
+
+  check('发出去的文件留在消息上：能点开，没有叉，名字不能变成标签', () => {
+    const h = mod.sentFileTileHtml({ id: 9, title: 'Selected folders.txt', sourceType: 'TEXT' });
+    assert.ok(h.includes('data-sent-file="9"') && h.includes('Selected folders.txt') && h.includes('>TXT<'));
+    assert.ok(!h.includes('data-remove-source') && !h.includes('zq-attach-remove'));
+    const img = mod.sentFileTileHtml({ id: 2, title: '"><img src=x>', sourceType: 'IMAGE', previewUrl: 'javascript:alert(1)' });
+    assert.ok(!img.includes('<img') && !img.includes('javascript:'));
+    const shot = mod.sentFileTileHtml({ id: 3, title: '提纲.png', sourceType: 'IMAGE', previewUrl: 'blob:shot' });
+    assert.ok(shot.includes('src="blob:shot"'));
+  });
+
   check('大小的写法', () => {
     assert.equal(mod.humanSize(0), '0 B');
     assert.equal(mod.humanSize(1023), '1023 B');

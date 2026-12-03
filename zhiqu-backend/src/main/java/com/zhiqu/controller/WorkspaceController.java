@@ -7,6 +7,7 @@ import com.zhiqu.security.SecurityUtils;
 import com.zhiqu.service.workspace.WorkspaceFolderDialog;
 import com.zhiqu.service.workspace.WorkspaceRegistry;
 import com.zhiqu.service.workspace.LocalSessionIndex;
+import com.zhiqu.service.workspace.RememberedFolders;
 import com.zhiqu.service.workspace.WorkspaceService;
 import com.zhiqu.service.workspace.WorkspaceSettingsStore;
 import jakarta.servlet.http.HttpServletRequest;
@@ -86,20 +87,41 @@ public class WorkspaceController {
     /**
      * 当前选中文件夹里的本机会话（命令行和应用写在 .zhiqu/setup.json）。不读别的目录，也不读记录正文。
      */
+    /**
+     * 这台电脑上以前开过、里面还有聊天记录的文件夹。只认本机的请求，生产网站上没有这份磁盘。
+     */
+    @GetMapping("/remembered-folders")
+    public Result<Map<String, Object>> rememberedFolders() {
+        requireLocal();
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("folders", RememberedFolders.list(java.nio.file.Path.of(System.getProperty("user.home"))));
+        return Result.success(row);
+    }
+
     @GetMapping("/local-sessions")
     public Result<Map<String, Object>> localSessions(@RequestParam(required = false) String root) {
         requireLocal();
-        java.nio.file.Path path = workspace().access().root();
-        if (root != null && !root.isBlank()) {
-            java.nio.file.Path asked = java.nio.file.Path.of(root);
-            path = asked.isAbsolute() && java.nio.file.Files.isDirectory(asked) ? asked : null;
-        }
+        java.nio.file.Path path = resolveSessionRoot(root);
         Map<String, Object> row = new LinkedHashMap<>();
         String folder = "";
         if (path != null && path.getFileName() != null) folder = path.getFileName().toString();
         row.put("path", path == null ? "" : path.toString());
         row.put("folder", folder);
         row.put("sessions", LocalSessionIndex.read(path));
+        return Result.success(row);
+    }
+
+    /**
+     * 点开文件夹里的一段对话时读原文。和索引一样只认本机的请求，并且不跟出这个文件夹。
+     */
+    @GetMapping("/local-session")
+    public Result<Map<String, Object>> localSession(@RequestParam(required = false) String root,
+                                                     @RequestParam(required = false) String id) {
+        requireLocal();
+        java.nio.file.Path path = resolveSessionRoot(root);
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", id == null ? "" : id);
+        row.put("messages", LocalSessionIndex.readTranscript(path, id));
         return Result.success(row);
     }
 
@@ -246,5 +268,15 @@ public class WorkspaceController {
             return hit;
         }).toList());
         return Result.success(row);
+    }
+
+    /** 索引和正文共用：没给路径就用当前工作区；给了就必须是本机上存在的绝对路径。 */
+    private java.nio.file.Path resolveSessionRoot(String root) {
+        java.nio.file.Path path = workspace().access().root();
+        if (root != null && !root.isBlank()) {
+            java.nio.file.Path asked = java.nio.file.Path.of(root);
+            path = asked.isAbsolute() && java.nio.file.Files.isDirectory(asked) ? asked : null;
+        }
+        return path;
     }
 }

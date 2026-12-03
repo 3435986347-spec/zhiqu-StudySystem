@@ -2517,11 +2517,23 @@
     var w = menu.offsetWidth, h = menu.offsetHeight;
     menu.style.left = Math.min(x, window.innerWidth - w - 8) + 'px';
     menu.style.top = Math.min(y, window.innerHeight - h - 8) + 'px';
-    setTimeout(function () {
-      document.addEventListener('mousedown', function once(e) {
-        if (!menu.contains(e.target)) { menu.remove(); document.removeEventListener('mousedown', once); }
-      });
-    }, 0);
+    var closed = false;
+    function close() {
+      if (closed) return;
+      closed = true;
+      menu.remove();
+      document.removeEventListener('mousedown', onMouse);
+      document.removeEventListener('keydown', onKey, true);
+    }
+    function onMouse(e) { if (!menu.contains(e.target)) close(); }
+    function onKey(e) {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }
+    document.addEventListener('keydown', onKey, true);
+    setTimeout(function () { document.addEventListener('mousedown', onMouse); }, 0);
   }
   /**
    * 提醒渠道的凭据字段，以及「这个渠道配齐了没有」—— 只有这一份：设置弹窗的「提醒」一栏（assets/settings.js，经 zqShared）

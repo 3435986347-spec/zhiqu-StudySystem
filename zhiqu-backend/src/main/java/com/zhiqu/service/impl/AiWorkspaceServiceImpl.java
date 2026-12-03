@@ -218,6 +218,23 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
     }
 
     @Override
+    public boolean renameNotebookIfUnchanged(Long userId, Long id, String expectedTitle, String nextTitle) {
+        if (userId == null || id == null || expectedTitle == null || nextTitle == null || nextTitle.isBlank()) {
+            return false;
+        }
+        String next = limit(nextTitle.trim(), 120);
+        if (next.equals(expectedTitle)) {
+            return false;
+        }
+        int rows = notebookMapper.update(null, new LambdaUpdateWrapper<AiNotebook>()
+                .eq(AiNotebook::getUserId, userId)
+                .eq(AiNotebook::getId, id)
+                .eq(AiNotebook::getTitle, expectedTitle)
+                .set(AiNotebook::getTitle, next));
+        return rows == 1;
+    }
+
+    @Override
     public void deleteNotebook(Long userId, Long id) {
         // 用户锁 + 短事务(先锁后开事务):与聊天「会话解析+落库」临界区串行,慢模型旧请求无法穿透写入已删会话
         conversationLocks.runWithUserLock(userId, () -> deleteTx.executeWithoutResult(tx -> {
@@ -302,6 +319,50 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
                         .orderByDesc(AiNotebookSource::getUpdatedAt)
                         .orderByDesc(AiNotebookSource::getId))
                 .stream().map(this::sourceRow).toList();
+    }
+
+    @Override
+    public List<Map<String, Object>> attachmentSnapshots(Long userId, Long notebookId, java.util.Collection<Long> sourceIds) {
+        if (userId == null || notebookId == null || sourceIds == null || sourceIds.isEmpty()) {
+            return List.of();
+        }
+        List<Long> wanted = new ArrayList<>();
+        for (Long id : sourceIds) {
+            if (id != null && !wanted.contains(id)) {
+                wanted.add(id);
+            }
+            if (wanted.size() >= 8) {
+                break;
+            }
+        }
+        if (wanted.isEmpty()) {
+            return List.of();
+        }
+        Long resolvedNotebookId = resolveNotebookId(userId, notebookId);
+        Map<Long, AiNotebookSource> byId = new java.util.HashMap<>();
+        for (AiNotebookSource source : sourceMapper.selectList(new LambdaQueryWrapper<AiNotebookSource>()
+                .eq(AiNotebookSource::getUserId, userId)
+                .eq(AiNotebookSource::getNotebookId, resolvedNotebookId)
+                .in(AiNotebookSource::getId, wanted))) {
+            byId.put(source.getId(), source);
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Long id : wanted) {
+            AiNotebookSource source = byId.get(id);
+            if (source == null) {
+                continue;
+            }
+            String title = source.getTitle() == null ? "文件" : source.getTitle().trim();
+            if (title.length() > 80) {
+                title = title.substring(0, 80);
+            }
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", source.getId());
+            row.put("title", title.isEmpty() ? "文件" : title);
+            row.put("sourceType", source.getSourceType() == null ? "FILE" : source.getSourceType());
+            out.add(row);
+        }
+        return out;
     }
 
     @Override
@@ -848,6 +909,9 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
             row.put("artifactId", f.getArtifactId());
             row.put("path", f.getPath());
             row.put("size", f.getSizeBytes());
+            if (f.getSourceMessageId() != null) {
+                row.put("sourceMessageId", f.getSourceMessageId());
+            }
             return row;
         }).toList();
     }

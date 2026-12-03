@@ -6,11 +6,11 @@
   <title>AI 助手 - 知趣·象限 AI 办公助手</title>
   <script>(function(){try{var h=document.documentElement,t=localStorage.getItem('zq.theme'),d=t==='dark'||(t!=='light'&&!!window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);h.setAttribute('data-zq-mode',d?'dark':'light');h.setAttribute('data-zq-accent',localStorage.getItem('zq.accent')==='gold'?'gold':'mono');}catch(e){}})();</script>
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="icon" type="image/png" href="assets/icons/icon-192.png?v=20261203-r233" sizes="192x192">
-  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=20261203-r233">
-  <link rel="manifest" href="manifest.json?v=20261203-r233">
+  <link rel="icon" type="image/png" href="assets/icons/icon-192.png?v=20261204-r241" sizes="192x192">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=20261204-r241">
+  <link rel="manifest" href="manifest.json?v=20261204-r241">
   <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0B0B0C" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="assets/zhiqu-ui.css?v=20261203-r233">
+  <link rel="stylesheet" href="assets/zhiqu-ui.css?v=20261204-r241">
 </head>
 <body>
   <div class="zq-app">
@@ -29,7 +29,12 @@
         <header class="zq-page-head">
           <div>
             <h1 class="zq-h1">AI 助手</h1>
-            <span id="zq-current-notebook" class="zq-page-sub zq-clip">本机对话</span>
+            <div class="zq-chat-title-wrap">
+              <button type="button" id="zq-current-notebook" class="zq-page-sub zq-clip zq-chat-title" aria-label="对话标题，点击修改">
+                <span class="zq-chat-title-text">新对话</span>
+                <span class="zq-chat-title-edit" data-zq-icon="pencil"></span>
+              </button>
+            </div>
           </div>
           <div class="zq-page-actions">
             <button id="zq-files-toggle" type="button" class="zq-files-toggle" aria-pressed="false" aria-label="文件" title="文件"><span data-zq-icon="file"></span></button>
@@ -38,9 +43,9 @@
 
         <section class="zq-ai-work">
           <div class="zq-ai-cols">
-            <aside data-zq-collapse="left" data-zq-label="文件夹 · 对话" class="zq-ai-side">
+            <aside data-zq-collapse="left" data-zq-open="1" data-zq-label="对话" class="zq-ai-side">
               <div class="zq-ai-side-head">
-                <div><strong class="zq-ai-side-title">文件夹</strong></div>
+                <div><strong class="zq-ai-side-title">对话</strong></div>
                 <button id="zq-new-notebook" class="zq-btn-ghost" title="新对话"><span data-zq-icon="plus"></span>新对话</button>
               </div>
               <div id="zq-local-chats" class="zq-ai-notebooks"></div>
@@ -119,7 +124,7 @@
     </main>
   </div>
 
-  <script src="assets/zhiqu-ui.js?v=20261203-r233"></script>
-  <script src="assets/zhiqu-api.js?v=20261203-r233"></script>
+  <script src="assets/zhiqu-ui.js?v=20261204-r241"></script>
+  <script src="assets/zhiqu-api.js?v=20261204-r241"></script>
 </body>
 </html>

@@ -57,7 +57,7 @@ namespace Zhiqu.Desktop
                 switch (action)
                 {
                     case "status":
-                        value = new Dictionary<string, object> { { "available", _agent.Available }, { "running", _agent.Running }, { "folders", _folders.All() }, { "network", _agent.Network } };
+                        value = new Dictionary<string, object> { { "available", _agent.Available }, { "running", _agent.Running }, { "folders", VisibleFolders() }, { "network", _agent.Network } };
                         break;
                     case "pick":
                         string picked = ChooseFolder();
@@ -125,6 +125,12 @@ namespace Zhiqu.Desktop
                         int count = files is Array ? ((Array)files).Length : files is System.Collections.ICollection ? ((System.Collections.ICollection)files).Count : 0;
                         value = new Dictionary<string, object> { { "written", count } };
                         break;
+                    case "sessions":
+                        value = LocalSessions.Index(ReadableFolder(body));
+                        break;
+                    case "transcript":
+                        value = LocalSessions.Transcript(ReadableFolder(body), Json.Text(body, "id"));
+                        break;
                     default: throw new InvalidOperationException("认不出的请求");
                 }
                 Reply(id, value, null);
@@ -151,6 +157,27 @@ namespace Zhiqu.Desktop
         {
             string id = RunId(body);
             return id != null && _snapshots.ContainsKey(id) ? _snapshots[id] : null;
+        }
+
+        private string[] VisibleFolders()
+        {
+            var found = new List<string>(_folders.All());
+            foreach (string folder in LocalHistory.Roots(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)))
+            {
+                if (!found.Exists(item => string.Equals(item, folder, StringComparison.OrdinalIgnoreCase))) found.Add(folder);
+            }
+            return found.ToArray();
+        }
+
+        /// 读聊天记录也认这台电脑上以前开过的文件夹。写和跑命令仍然只认这次在外壳里选过的。
+        private string ReadableFolder(Dictionary<string, object> body)
+        {
+            string folder = Json.Text(body, "folder");
+            if (string.IsNullOrEmpty(folder)) throw new InvalidOperationException("这个文件夹还没在「选文件夹」里选过");
+            string real;
+            try { real = LocalPath.Real(folder); } catch { throw new InvalidOperationException("这个文件夹不在了"); }
+            if (_folders.Contains(real) || LocalHistory.Allows(real)) return real;
+            throw new InvalidOperationException("这个文件夹还没在「选文件夹」里选过");
         }
 
         private string AuthorizedFolder(Dictionary<string, object> body)

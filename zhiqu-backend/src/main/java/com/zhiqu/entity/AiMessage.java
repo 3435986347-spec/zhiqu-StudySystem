@@ -37,6 +37,8 @@ public class AiMessage {
     private String errorMessage;
     /** 回答能用但不完整时的说明（V38）。见 AiServiceImpl.FinalWriterRunner。 */
     private String notice;
+    /** 这条用户消息发出去时挂上的文件（V50）：id、标题、类型。路径不进这里。 */
+    private String attachmentsJson;
 
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createdAt;

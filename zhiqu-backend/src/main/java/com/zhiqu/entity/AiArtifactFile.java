@@ -1,6 +1,7 @@
 package com.zhiqu.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -21,4 +22,8 @@ public class AiArtifactFile {
     private String sha256;
     private byte[] content;
     private LocalDateTime createdAt;
+
+    /** 这一轮用户那句话的 id。只在查询里带出来，用来把文件挂回那条回答。 */
+    @TableField(exist = false)
+    private Long sourceMessageId;
 }

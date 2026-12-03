@@ -14,6 +14,12 @@ public interface AiWorkspaceService {
 
     Map<String, Object> updateNotebook(Long userId, Long id, Map<String, Object> body);
 
+    /**
+     * 只在标题还是 {@code expectedTitle} 时改成 {@code nextTitle}。
+     * 用户已经自己改过的，自动标题不再盖上去。
+     */
+    boolean renameNotebookIfUnchanged(Long userId, Long id, String expectedTitle, String nextTitle);
+
     void deleteNotebook(Long userId, Long id);
 
     /** 校验 notebook 存在且属于当前用户（含未软删），不满足时抛业务异常；供会话读写入口统一复用 */
@@ -38,6 +44,12 @@ public interface AiWorkspaceService {
             Long userId, Long notebookId, java.util.Collection<Long> sourceIds);
 
     List<Map<String, Object>> listSources(Long userId, Long notebookId);
+
+    /**
+     * 这条消息发出去时挂上的文件，只留 id、标题和类型。
+     * 不是这个账号、不是这个对话的资料不进列表，路径也不进。
+     */
+    List<Map<String, Object>> attachmentSnapshots(Long userId, Long notebookId, java.util.Collection<Long> sourceIds);
 
     Map<String, Object> createSource(Long userId, Long notebookId, Map<String, Object> body);
 

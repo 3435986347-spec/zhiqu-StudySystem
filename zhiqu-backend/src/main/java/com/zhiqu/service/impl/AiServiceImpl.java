@@ -37,7 +37,9 @@ import com.zhiqu.service.AgentTaskGraphService;
 import com.zhiqu.service.AiService;
 import com.zhiqu.service.KnowledgeService;
 import org.springframework.context.annotation.Lazy;
+import com.zhiqu.entity.AiNotebook;
 import com.zhiqu.service.ai.ChatImageAttachments;
+import com.zhiqu.service.ai.ChatTitle;
 import com.zhiqu.service.ai.CodeContextPrompt;
 import com.zhiqu.service.ai.CodeWorkspaceAgent;
 import com.zhiqu.service.ai.SteerPort;
@@ -662,6 +664,7 @@ public class AiServiceImpl implements AiService {
             List<AiMessage> fetchedHistory = getRecentMessages(userId, liveConversation.getId(), contextBudget.historyMessages());
             List<AiMessage> liveHistory = historyWithin(fetchedHistory, contextBudget.historyChars());
             AiMessage liveUserMessage = saveChatMessage(userId, liveConversation.getId(), "user", limitedMessage);
+            stampAttachments(userId, notebookId, liveUserMessage, contextOptions);
             AiMessage liveAssistantMessage = createStreamingAssistantMessage(
                     userId,
                     liveConversation.getId(),
@@ -679,6 +682,9 @@ public class AiServiceImpl implements AiService {
         List<AiMessage> history = writeContext.history();
         AiMessage userMessage = writeContext.userMessage();
         AiMessage assistantMessage = writeContext.assistantMessage();
+        // 第一句话落库之后再起标题，和这一轮回答并行。历史被截空不算第一条（historyFull）。
+        maybeAutoTitle(userId, notebookId, config, limitedMessage,
+                writeContext.history().isEmpty() && !writeContext.historyFull());
         // 用户让不让 AI 读任务（「设置 → AI 模型」里的开关，第二十七轮）。关着时不造读任务的节点。
         boolean tasksReadable = userTasksReadable(userId);
         // 意图判定算一次，建图与执行读同一个对象。此前两侧各算一套且已分叉（见 AgentPlanDecision 类注释）。
@@ -2777,6 +2783,62 @@ public class AiServiceImpl implements AiService {
         log.info("AI stream event event={} requestId={} assistantMessageId={}", eventName, requestId, assistantMessageId);
     }
 
+    /** 发出去的那条用户消息记下挂了哪些文件。只写自己的资料，写不进去也不打断这一轮。 */
+    private void stampAttachments(Long userId, Long notebookId, AiMessage message, Map<String, Object> contextOptions) {
+        if (message == null || message.getId() == null || notebookId == null) {
+            return;
+        }
+        try {
+            List<Map<String, Object>> rows = aiWorkspaceService.attachmentSnapshots(
+                    userId, notebookId, longIdList(contextOptions == null ? null
+                            : contextOptions.get(ContextOptionKeys.SELECTED_SOURCE_IDS)));
+            if (rows.isEmpty()) {
+                return;
+            }
+            String json = toJson(rows);
+            AiMessage patch = new AiMessage();
+            patch.setId(message.getId());
+            patch.setAttachmentsJson(json);
+            messageMapper.updateById(patch);
+            message.setAttachmentsJson(json);
+        } catch (RuntimeException e) {
+            log.warn("这条消息的文件没记上，对话继续：{}", e.toString());
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> parseAttachments(String json) {
+        if (!hasText(json)) {
+            return List.of();
+        }
+        try {
+            Object value = objectMapper.readValue(json, List.class);
+            if (!(value instanceof List<?> list)) {
+                return List.of();
+            }
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (Object item : list) {
+                if (!(item instanceof Map<?, ?> raw) || out.size() >= 8) {
+                    continue;
+                }
+                Object id = raw.get("id");
+                if (!(id instanceof Number)) {
+                    continue;
+                }
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", ((Number) id).longValue());
+                Object title = raw.get("title");
+                row.put("title", title == null ? "文件" : String.valueOf(title));
+                Object type = raw.get("sourceType");
+                row.put("sourceType", type == null ? "FILE" : String.valueOf(type));
+                out.add(row);
+            }
+            return out;
+        } catch (Exception ignored) {
+            return List.of();
+        }
+    }
+
     /** 把 contextOptions 里那个松散的 id 列表转成 Long 列表；认不出来的条目直接丢。 */
     private List<Long> longIdList(Object value) {
         if (!(value instanceof List<?> list)) {
@@ -3321,6 +3383,10 @@ public class AiServiceImpl implements AiService {
         row.put("webSearchEnabled", Boolean.TRUE.equals(item.getWebSearchEnabled()));
         row.put("errorMessage", item.getErrorMessage());
         row.put("notice", item.getNotice());
+        List<Map<String, Object>> attachments = parseAttachments(item.getAttachmentsJson());
+        if (!attachments.isEmpty()) {
+            row.put("attachments", attachments);
+        }
         row.put("createdAt", item.getCreatedAt());
         row.put("completedAt", item.getCompletedAt());
         return row;
@@ -4377,6 +4443,35 @@ public class AiServiceImpl implements AiService {
         } catch (Exception e) {
             throw new BusinessException("AI 返回格式解析失败，请重试");
         }
+    }
+
+    /**
+     * 还叫「新对话」的 Notebook，用第一句话起一个短标题（第二百三十二轮）。
+     * 不占用户锁，失败了标题留着，用户可以自己点改。用户已经改过名的不再覆盖。
+     */
+    private void maybeAutoTitle(Long userId, Long notebookId, AiModelConfig config, String message, boolean firstMessage) {
+        if (!firstMessage || notebookId == null || config == null || !hasText(message)) {
+            return;
+        }
+        String excerpt = message.length() > 800 ? message.substring(0, 800) : message;
+        CHAT_RUNS.execute(() -> {
+            try {
+                AiNotebook notebook = aiWorkspaceService.requireOwnedNotebook(userId, notebookId);
+                String current = notebook.getTitle() == null ? "" : notebook.getTitle().trim();
+                if (!ChatTitle.placeholder(current)) {
+                    return;
+                }
+                String title = ChatTitle.clean(callAiApi(config,
+                        "你给对话起一个短标题。只输出标题本身，不超过20个字，不要引号、书名号、句号或解释。",
+                        excerpt));
+                if (title.isEmpty()) {
+                    return;
+                }
+                aiWorkspaceService.renameNotebookIfUnchanged(userId, notebookId, current, title);
+            } catch (RuntimeException e) {
+                log.debug("自动标题没写成：{}", e.toString());
+            }
+        });
     }
 
     /** 调用 AI 文本接口（兼容 OpenAI / DeepSeek / 通义千问等） */

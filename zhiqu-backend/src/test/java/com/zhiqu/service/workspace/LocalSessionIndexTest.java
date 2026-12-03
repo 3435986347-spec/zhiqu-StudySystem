@@ -34,4 +34,51 @@ class LocalSessionIndexTest {
         assertEquals("应用里的对话", rows.get(0).get("title"));
         assertEquals(4, rows.get(1).get("messages"));
     }
+
+    @Test
+    @DisplayName("索引里没有的记录文件也列出来：标题用第一句用户的话")
+    void 找回没有进索引的对话() throws Exception {
+        Path sessions = root.resolve(".zhiqu").resolve("sessions");
+        Files.createDirectories(sessions);
+        Files.writeString(sessions.resolve("old-1.jsonl"), """
+                {"type":"message","message":{"role":"user","content":"把月考讲评整理一下"}}
+                {"type":"message","message":{"role":"assistant","content":"好"}}
+                """);
+        List<Map<String, Object>> rows = LocalSessionIndex.read(root);
+        assertEquals(1, rows.size());
+        assertEquals("old-1", rows.get(0).get("id"));
+        assertEquals("把月考讲评整理一下", rows.get(0).get("title"));
+    }
+
+    @Test
+    @DisplayName("点开一段会话只看到人说的和回答：工具输出、系统塞进来的话、跑出文件夹的链接都不进页面")
+    void 读正文() throws Exception {
+        assertTrue(LocalSessionIndex.readTranscript(root, "missing").isEmpty());
+        assertTrue(LocalSessionIndex.readTranscript(root, "../escape").isEmpty());
+        Path sessions = root.resolve(".zhiqu").resolve("sessions");
+        Files.createDirectories(sessions);
+        Files.writeString(sessions.resolve("ok1.jsonl"), """
+                {"type":"message","message":{"role":"user","content":"帮我看一下周计划"}}
+                {"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"好，"},{"type":"text","text":"先看这周。"}]}}
+                {"type":"message","message":{"role":"tool","content":"秘密工具输出"}}
+                {"type":"message","origin":"system","message":{"role":"user","content":"系统塞进来的"}}
+                {"type":"compact","messages":[]}
+                """);
+        List<Map<String, Object>> rows = LocalSessionIndex.readTranscript(root, "ok1");
+        assertEquals(List.of("user", "assistant"), rows.stream().map(row -> row.get("role")).toList());
+        assertEquals("帮我看一下周计划", rows.get(0).get("content"));
+        assertEquals("好，先看这周。", rows.get(1).get("content"));
+
+        Path outside = Files.createTempDirectory("zhiqu-session-out");
+        try {
+            Files.writeString(outside.resolve("secret.jsonl"),
+                    "{\"type\":\"message\",\"message\":{\"role\":\"user\",\"content\":\"不该读到\"}}");
+            Files.createSymbolicLink(sessions.resolve("link1.jsonl"), outside.resolve("secret.jsonl"));
+            assertTrue(LocalSessionIndex.readTranscript(root, "link1").isEmpty(), "链接指到文件夹外面，不该读到正文");
+        } finally {
+            Files.deleteIfExists(sessions.resolve("link1.jsonl"));
+            Files.deleteIfExists(outside.resolve("secret.jsonl"));
+            Files.deleteIfExists(outside);
+        }
+    }
 }
