@@ -16,6 +16,8 @@ class ChatTitleTest {
         assertEquals("", ChatTitle.clean("新对话"));
         assertEquals("", ChatTitle.clean("  \"\"  "));
         assertTrue(ChatTitle.placeholder("默认 Notebook"));
+        assertTrue(ChatTitle.placeholder("未命名聊天"), "文件夹里新开的对话发出第一句之前也是占位名");
+        assertEquals("", ChatTitle.clean("未命名聊天"));
         assertFalse(ChatTitle.placeholder("整理周计划"));
         assertEquals(20, ChatTitle.clean("一二三四五六七八九十一二三四五六七八九十超出").length());
         assertEquals("一二三四五六七八九十", ChatTitle.clean("一二三四五六七八九十"));

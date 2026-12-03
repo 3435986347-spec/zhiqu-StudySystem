@@ -69,5 +69,9 @@ class ChatOnlyRoundTest {
                 "第一句话之后没有去起标题");
         assertTrue(svc.contains("writeContext.history().isEmpty() && !writeContext.historyFull()"),
                 "被截空的历史也会被当成第一句话");
+        assertFalse(js.contains("这段记录只供查看"), "文件夹里的记录还在说发送会另开一段只聊天");
+        assertTrue(js.contains("data-folder-new"), "文件夹右边没有悬停才出现的新对话");
+        assertTrue(js.contains("未命名聊天"), "文件夹里新开的对话不叫未命名聊天");
+        assertTrue(css.contains(".zq-local-folder-add{"), "悬停加号没有样式");
     }
 }

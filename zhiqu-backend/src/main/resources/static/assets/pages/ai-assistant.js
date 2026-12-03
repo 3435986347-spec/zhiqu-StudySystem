@@ -2832,6 +2832,7 @@ async function finishDesktopTurn(st, result) {
   localCall({ action: 'ack', runId: st.runId }).catch(function () {});
   endTurn(st);
   if (st.sameNb()) { await loadAiMessages(); await renderAgentPanels(); loadLocalChats(); }
+  await retitleIfProvisional(st.nb, info.message);
 }
 async function resumeDesktopTurn(info) {
   if (!inDesktop() || currentTurn()) return;
@@ -3368,16 +3369,22 @@ async function sendAiMessage(queuedText) {
     if (blocked) { toast(blocked, 'error'); return; }   // 字留着，切好了接着发；没叫模型
     codeCommand = slash.def.name.slice(1);
   }
-  // 看着文件夹里的原文时再发送：另开一段只聊天，不把这句话写进那段记录。
+  // 看着文件夹里的原文时再发送：在同一个文件夹里新开一段，不把这句话写进那段旧记录，也不挪到「只聊天」。
   if (state.transcriptOnly && !codeCommand) {
+    var stayFolder = state.localChatFolder || (wsStatus && wsStatus.selectedRoot) || '';
     state.transcriptOnly = false;
     state.transcriptMissing = false;
-    state.localChatId = '';
-    state.localChatTitle = '';
-    state.freshChat = true;
     state.messages = [];
-    state.notebookId = null;
-    toast('已另开一段只聊天');
+    if (stayFolder) {
+      var opened = await startFolderChat(stayFolder);
+      if (!opened) return;
+    } else {
+      state.localChatId = '';
+      state.localChatTitle = '';
+      state.localChatFolder = '';
+      state.freshChat = true;
+      state.notebookId = null;
+    }
   }
   var watchTitle = false;
   if (!codeCommand && state.freshChat) {
@@ -3391,7 +3398,7 @@ async function sendAiMessage(queuedText) {
   } else if (!codeCommand && state.notebookId != null) {
     var said = (state.messages || []).some(function (m) { return m && m.role === 'user'; });
     var nbNow = (state.notebooks || []).find(function (x) { return Number(x.id) === Number(state.notebookId); });
-    watchTitle = !said && !!nbNow && (nbNow.title === '新对话' || nbNow.title === '默认 Notebook');
+    watchTitle = !said && !!nbNow && isProvisionalTitle(nbNow.title);
   }
   var desktopTurn = inDesktop() && (codeCommand || codeModeOn());
   if (watchTitle && state.notebookId != null && !desktopTurn) watchAutoTitle(state.notebookId);
@@ -3952,7 +3959,128 @@ function paintWorkspaceChoice() {
   $('#zq-tier').title = '代码工作区的档位：' + (WS_MODE_DESC[mode] || '');
 }
 
+async function retitleIfProvisional(notebookId, message) {
+  if (notebookId == null) return;
+  var nb = (state.notebooks || []).find(function (x) { return Number(x.id) === Number(notebookId); });
+  if (!nb || !isProvisionalTitle(nb.title)) return;
+  var next = String(message || '').trim().split(/\r?\n/)[0].replace(/\s+/g, ' ').trim();
+  if (next.length > 20) next = next.slice(0, 20).trim();
+  if (!next || isProvisionalTitle(next)) return;
+  try { await api.put('/ai/notebooks/' + notebookId, { title: next }); } catch (e) { return; }
+  nb.title = next;
+  renderCurrentNotebookLabel();
+  renderChatSidebar();
+}
+function isProvisionalTitle(title) {
+  var t = String(title || '').trim();
+  return t === '新对话' || t === '默认 Notebook' || t === '未命名聊天' || t === '未命名对话';
+}
+function sameFolder(a, b) {
+  return String(a || '').replace(/[\\/]+$/, '') === String(b || '').replace(/[\\/]+$/, '');
+}
+function folderDrafts() {
+  try {
+    var list = JSON.parse(localStorage.getItem('zq.folder.drafts') || '[]');
+    return Array.isArray(list) ? list.filter(function (d) { return d && d.id != null && d.folder; }) : [];
+  } catch (e) { return []; }
+}
+function rememberFolderDraft(id, folder) {
+  var list = folderDrafts().filter(function (d) { return Number(d.id) !== Number(id); });
+  list.unshift({ id: Number(id), folder: folder });
+  try { localStorage.setItem('zq.folder.drafts', JSON.stringify(list.slice(0, 40))); } catch (e) {}
+}
+function forgetFolderDraft(id) {
+  try {
+    localStorage.setItem('zq.folder.drafts', JSON.stringify(folderDrafts().filter(function (d) { return Number(d.id) !== Number(id); })));
+  } catch (e) {}
+}
+/** 没人说过话、标题也还是占位的，不进文件夹下面。刚点加号建的那条（draft）留下。 */
+function listedFolderSession(session) {
+  if (!session || !session.id) return false;
+  if (session.draft) return true;
+  var count = Number(session.messages);
+  if (!Number.isFinite(count)) count = 0;
+  if (count > 0) return true;
+  var title = String(session.title || '').trim();
+  return !!title && !isProvisionalTitle(title);
+}
+function sessionNotebook(session) {
+  var m = /^app-(\d+)$/.exec(String(session && session.id || ''));
+  if (!m) return null;
+  return (state.notebooks || []).find(function (nb) { return Number(nb.id) === Number(m[1]); }) || null;
+}
+function sessionLabel(session) {
+  var nb = sessionNotebook(session);
+  if (nb && nb.title) return nb.title;
+  return session.title || '未命名聊天';
+}
+function selectFolder(path) {
+  if (!path) return;
+  if (!wsStatus) {
+    wsStatus = { selectedMode: 'READ', selectedRoot: path, folders: [path], enabled: false, desktop: inDesktop() };
+    paintWorkspaceChoice();
+    return;
+  }
+  if (sameFolder(wsStatus.selectedRoot, path)) {
+    paintWorkspaceChoice();
+    return;
+  }
+  switchWorkspace(modeForProject(wsStatus.selectedMode), path);
+}
+function draftPlaceholder() {
+  return inDesktop()
+    ? '给 AI 发消息（⌘/Ctrl + 回车发送，回车换行，/ 看命令）'
+    : '今天想先处理什么？';
+}
+async function startFolderChat(folder) {
+  if (!folder) return null;
+  selectFolder(folder);
+  if (!state.folderOpen) state.folderOpen = {};
+  state.folderOpen[folder] = true;
+  var nb;
+  try {
+    nb = await api.post('/ai/notebooks', { title: '未命名聊天', description: '', folderPath: folder });
+  } catch (e) {
+    toast('没能开始新对话：' + ((e && e.message) || '请稍后再试'), 'error');
+    return null;
+  }
+  if (!nb || !nb.id) {
+    toast('没能开始新对话', 'error');
+    return null;
+  }
+  nb.folderPath = nb.folderPath || folder;
+  rememberFolderDraft(nb.id, folder);
+  var list = state.notebooks || [];
+  if (!list.some(function (item) { return Number(item.id) === Number(nb.id); })) {
+    list.unshift(nb);
+    state.notebooks = list;
+  }
+  state.freshChat = false;
+  state.transcriptOnly = false;
+  state.transcriptMissing = false;
+  state.localChatId = 'app-' + nb.id;
+  state.localChatTitle = '未命名聊天';
+  state.localChatFolder = folder;
+  setAiNotebookId(nb.id);
+  rememberNotebook(nb.id);
+  state.messages = [];
+  messageLoadRevision++;
+  state.historyOf = { notebookId: nb.id };
+  clearPendingSources();
+  renderCurrentNotebookLabel();
+  renderAiMessages();
+  renderArtifacts([]);
+  loadLocalChats();
+  var draft = $('#zq-draft');
+  if (draft) {
+    draft.placeholder = draftPlaceholder();
+    draft.focus();
+  }
+  return nb.id;
+}
 function startFreshChat() {
+  var folder = inDesktop() && wsStatus && wsStatus.selectedRoot;
+  if (folder) { startFolderChat(folder); return; }
   if (state.freshChat && state.notebookId == null && !(state.messages || []).length && !state.transcriptOnly) {
     var stay = $('#zq-draft');
     if (stay) stay.focus();
@@ -3963,6 +4091,7 @@ function startFreshChat() {
   state.transcriptMissing = false;
   state.localChatId = '';
   state.localChatTitle = '';
+  state.localChatFolder = '';
   state.messages = [];
   messageLoadRevision++;
   if (state.notebookId != null) setAiNotebookId(null);
@@ -4006,7 +4135,7 @@ function watchAutoTitle(notebookId) {
   function tick() {
     if (Number(state.notebookId) !== Number(notebookId)) return;
     var nb = (state.notebooks || []).find(function (x) { return Number(x.id) === Number(notebookId); });
-    if (nb && nb.title && nb.title !== '新对话' && nb.title !== '默认 Notebook') {
+    if (nb && nb.title && !isProvisionalTitle(nb.title)) {
       state.titleWatchFor = null;
       renderCurrentNotebookLabel();
       renderChatSidebar();
@@ -4033,10 +4162,12 @@ function chatOnlyNotebooks() {
       var m = /^app-(\d+)$/.exec(String(s.id || ''));
       if (m) taken[m[1]] = true;
     });
+    folderDrafts().forEach(function (d) { taken[String(d.id)] = true; });
   }
   return (state.notebooks || []).filter(function (nb) {
     if (isCliArchive(nb)) return false;
     if (!inDesktop() && nb.clientSessionId && /^app-\d+$/.test(String(nb.clientSessionId))) return false;
+    if (nb.folderPath) return false;
     if (taken[String(nb.id)]) return false;
     return true;
   });
@@ -4066,13 +4197,18 @@ function folderSectionHtml() {
     html += '<div class="zq-chat-empty">还没有文件夹。之前选过的会出现在这里。</div>';
   } else {
     html += blocks.map(function (f) {
-      var chats = f.open ? (f.sessions.length ? f.sessions.map(function (s) {
+      var shown = (f.sessions || []).filter(listedFolderSession);
+      var chats = f.open ? (shown.length ? shown.map(function (s) {
         var on = state.localChatId === s.id;
-        return '<button type="button" class="zq-local-chat" data-local-chat="' + esc(s.id) + '"' + (on ? ' aria-current="true"' : '') + '>' + esc(s.title || '未命名对话') + '</button>';
+        return '<button type="button" class="zq-local-chat" data-local-chat="' + esc(s.id) + '"' + (on ? ' aria-current="true"' : '') + '>' + esc(sessionLabel(s)) + '</button>';
       }).join('') : '<div class="zq-local-empty">这个文件夹里还没有对话</div>') : '';
+      var current = wsStatus && sameFolder(wsStatus.selectedRoot, f.path);
       return '<div class="zq-local-folder' + (f.open ? ' is-open' : '') + '">'
-        + '<button type="button" class="zq-local-folder-btn" data-folder="' + esc(f.path) + '" aria-expanded="' + (f.open ? 'true' : 'false') + '" title="' + esc(f.path) + '">'
+        + '<div class="zq-local-folder-row">'
+        + '<button type="button" class="zq-local-folder-btn" data-folder="' + esc(f.path) + '" aria-expanded="' + (f.open ? 'true' : 'false') + '"' + (current ? ' aria-current="true"' : '') + ' title="' + esc(f.path) + '">'
         + icon('folder') + '<span>' + esc(f.name) + '</span></button>'
+        + '<button type="button" class="zq-local-folder-add" data-folder-new="' + esc(f.path) + '" aria-label="在这个文件夹里新开一段聊天" title="在这个文件夹里新开一段聊天">' + icon('plus') + '</button>'
+        + '</div>'
         + '<div class="zq-local-folder-chats">' + chats + '</div></div>';
     }).join('');
   }
@@ -4134,6 +4270,7 @@ async function deleteChatNotebook(nb) {
   })) return;
   safe('删除对话', async function () {
     await api.del('/ai/notebooks/' + nb.id);
+    forgetFolderDraft(nb.id);
     if (Number(state.notebookId) === Number(nb.id)) {
       setAiNotebookId(null);
       state.messages = [];
@@ -4172,13 +4309,38 @@ async function loadLocalChats() {
     try { data = await fetchLocalIndex(path); } catch (e) { data = null; }
     var sessions = data && data.sessions || [];
     sessions.forEach(function (s) { s.folder = path; });
+    sessions = sessions.filter(listedFolderSession);
     flat = flat.concat(sessions);
     if (state.folderOpen[path] == null) {
       var current = wsStatus && (wsStatus.root || wsStatus.selectedRoot);
-      state.folderOpen[path] = current ? path === current : i === 0;
+      state.folderOpen[path] = current ? sameFolder(path, current) : i === 0;
     }
     blocks.push({ path: path, name: (data && data.folder) || projectName(path), sessions: sessions, open: !!state.folderOpen[path] });
   }
+  (state.notebooks || []).forEach(function (nb) {
+    if (!nb || !nb.folderPath) return;
+    var block = null;
+    for (var n = 0; n < blocks.length; n++) if (sameFolder(blocks[n].path, nb.folderPath)) block = blocks[n];
+    if (!block) {
+      block = { path: nb.folderPath, name: projectName(nb.folderPath), sessions: [], open: true };
+      blocks.push(block);
+    }
+    var sid = 'app-' + nb.id;
+    if (block.sessions.some(function (s) { return s.id === sid; })) return;
+    var row = { id: sid, title: nb.title || '未命名聊天', messages: 0, folder: block.path, draft: true };
+    block.sessions.unshift(row);
+    flat.unshift(row);
+  });
+  folderDrafts().forEach(function (d) {
+    var block = null;
+    for (var j = 0; j < blocks.length; j++) if (sameFolder(blocks[j].path, d.folder)) block = blocks[j];
+    if (!block) return;
+    var sid = 'app-' + d.id;
+    if (block.sessions.some(function (s) { return s.id === sid; })) return;
+    var row = { id: sid, title: '未命名聊天', messages: 0, folder: block.path, draft: true };
+    block.sessions.unshift(row);
+    flat.unshift(row);
+  });
   state.localSessions = flat;
   state.folderBlocks = blocks;
   renderChatSidebar();
@@ -4213,8 +4375,17 @@ function wireLocalChats(host) {
   $all('[data-folder]', host).forEach(function (b) {
     b.onclick = function () {
       var path = b.getAttribute('data-folder');
-      state.folderOpen[path] = !state.folderOpen[path];
+      var already = wsStatus && sameFolder(wsStatus.selectedRoot, path);
+      if (!state.folderOpen) state.folderOpen = {};
+      state.folderOpen[path] = already ? !state.folderOpen[path] : true;
+      selectFolder(path);
       loadLocalChats();
+    };
+  });
+  $all('[data-folder-new]', host).forEach(function (b) {
+    b.onclick = function (e) {
+      if (e.stopPropagation) e.stopPropagation();
+      startFolderChat(b.getAttribute('data-folder-new'));
     };
   });
   var add = $('[data-add-folder]', host);
@@ -4236,7 +4407,9 @@ function openLocalChat(id) {
   state.freshChat = false;
   state.localChatId = id;
   var row = sessions.find(function (s) { return s.id === id; });
-  state.localChatTitle = row ? row.title : '';
+  state.localChatTitle = row ? sessionLabel(row) : '';
+  state.localChatFolder = row && row.folder || '';
+  if (state.localChatFolder) selectFolder(state.localChatFolder);
   var app = /^app-(\d+)$/.exec(id || '');
   var owned = app && (state.notebooks || []).some(function (item) { return Number(item.id) === Number(app[1]); });
   if (owned) {
@@ -4251,6 +4424,8 @@ function openLocalChat(id) {
     renderArtifacts([]);
     loadAiMessages();
     loadLocalChats();
+    var ownedDraft = $('#zq-draft');
+    if (ownedDraft && !ownedDraft.value) ownedDraft.placeholder = draftPlaceholder();
     return;
   }
   state.transcriptOnly = true;
@@ -4262,7 +4437,7 @@ function openLocalChat(id) {
   renderAiMessages();
   renderChatSidebar();
   var draft = $('#zq-draft');
-  if (draft && !draft.value) draft.placeholder = '这段记录只供查看。发送会另开一段只聊天。';
+  if (draft && !draft.value) draft.placeholder = draftPlaceholder();
   var folder = row && row.folder;
   if (!folder) {
     state.transcriptMissing = true;
@@ -4709,4 +4884,4 @@ function pumpSendQueue() {
 
 // 给测试直接 import 的纯函数（第三十七轮）：step-note-check.js（执行轨迹里一条叙述的转义）、diff-check.js（改动草稿的逐行对比）。
 // 它们只用到 esc —— 测试 bind 一个只有 esc 的 sh 就能跑。
-export { traceStepsHtml, traceActivitySummary, mergeTraceStep, diffLines, diffHtml, generatedFilesHtml, chatTurnFilesHtml, attachmentTileHtml, sentFileTileHtml, sideFileGridHtml, panelArtifactCards, genPreviewKind, genPreviewNode, humanSize, earlierGeneratedFiles, earlierFilesCard, parseSlash, slashMatches, slashBlocked, bindSlash, paintSlash, sendAiMessage, paintWorkspaceBar, createDecisionView, decisionComplete, decisionPayload };
+export { traceStepsHtml, traceActivitySummary, mergeTraceStep, diffLines, diffHtml, generatedFilesHtml, chatTurnFilesHtml, attachmentTileHtml, sentFileTileHtml, sideFileGridHtml, panelArtifactCards, genPreviewKind, genPreviewNode, humanSize, earlierGeneratedFiles, earlierFilesCard, listedFolderSession, isProvisionalTitle, parseSlash, slashMatches, slashBlocked, bindSlash, paintSlash, sendAiMessage, paintWorkspaceBar, createDecisionView, decisionComplete, decisionPayload };

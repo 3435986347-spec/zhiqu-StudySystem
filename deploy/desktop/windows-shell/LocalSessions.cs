@@ -45,12 +45,14 @@ namespace Zhiqu.Desktop
                                 string title = (Json.Text(node, "title") ?? string.Empty).Trim();
                                 if (title.Length == 0) title = "未命名对话";
                                 if (title.Length > 80) title = title.Substring(0, 80);
+                                int count = Json.Integer(node, "messages") ?? 0;
+                                if (!Listed(title, count)) continue;
                                 sessions.Add(new Dictionary<string, object>
                                 {
                                     { "id", id },
                                     { "title", title },
                                     { "updatedAt", Json.Text(node, "updatedAt") ?? string.Empty },
-                                    { "messages", Json.Integer(node, "messages") ?? 0 }
+                                    { "messages", count }
                                 });
                             }
                         }
@@ -120,10 +122,12 @@ namespace Zhiqu.Desktop
                     if (sessions.Count >= MaxSessions) break;
                     string id = Path.GetFileNameWithoutExtension(file);
                     if (known.Contains(id) || !IdShape.IsMatch(id) || !LocalPath.Under(file, real)) continue;
+                    string title = FirstUserTitle(file);
+                    if (!Listed(title, 0)) continue;
                     sessions.Add(new Dictionary<string, object>
                     {
                         { "id", id },
-                        { "title", FirstUserTitle(file) },
+                        { "title", title },
                         { "updatedAt", File.GetLastWriteTimeUtc(file).ToString("o") },
                         { "messages", 0 }
                     });
@@ -156,6 +160,13 @@ namespace Zhiqu.Desktop
             }
             catch { }
             return "未命名对话";
+        }
+
+        private static bool Listed(string title, int messages)
+        {
+            if (messages > 0) return true;
+            string trimmed = (title ?? string.Empty).Trim();
+            return trimmed.Length > 0 && trimmed != "未命名对话" && trimmed != "未命名聊天";
         }
 
         private static string MessageText(object content)

@@ -13,6 +13,8 @@ public class AiNotebook {
     private Long userId;
     private String title;
     private String description;
+    /** 这段对话属于哪个本机文件夹。空的是只聊天。 */
+    private String folderPath;
     private String status;
 
     @TableField(fill = FieldFill.INSERT)

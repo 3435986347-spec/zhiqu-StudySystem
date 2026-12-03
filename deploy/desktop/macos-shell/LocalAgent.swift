@@ -673,6 +673,7 @@ enum LocalSessions {
                 let title = raw.isEmpty ? "未命名对话" : String(raw.prefix(80))
                 let updated = (node["updatedAt"] as? String) ?? ""
                 let count = (node["messages"] as? NSNumber)?.intValue ?? 0
+                if !listed(title, count) { continue }
                 sessions.append(["id": id, "title": title, "updatedAt": updated, "messages": count])
             }
         }
@@ -713,8 +714,10 @@ enum LocalSessions {
             if known.contains(id) || id.range(of: "^[A-Za-z0-9_-]{1,80}$", options: .regularExpression) == nil { continue }
             let file = (dir as NSString).appendingPathComponent(name)
             if !under(file, real) { continue }
+            let title = firstUserTitle(file)
+            if !listed(title, 0) { continue }
             let updated = ((try? FileManager.default.attributesOfItem(atPath: file)[.modificationDate]) as? Date).map { ISO8601DateFormatter().string(from: $0) } ?? ""
-            sessions.append(["id": id, "title": firstUserTitle(file), "updatedAt": updated, "messages": 0])
+            sessions.append(["id": id, "title": title, "updatedAt": updated, "messages": 0])
             known.insert(id)
         }
     }
@@ -732,6 +735,12 @@ enum LocalSessions {
             if !content.isEmpty { return String(content.prefix(40)) }
         }
         return "未命名对话"
+    }
+
+    private static func listed(_ title: String, _ messages: Int) -> Bool {
+        if messages > 0 { return true }
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && trimmed != "未命名对话" && trimmed != "未命名聊天"
     }
 
     private static func under(_ path: String, _ root: String) -> Bool {

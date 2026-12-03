@@ -198,6 +198,8 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
         notebook.setUserId(userId);
         notebook.setTitle(limit(text(body.get("title"), "默认 Notebook"), 120));
         notebook.setDescription(limit(text(body.get("description"), ""), 500));
+        String folder = text(body.get("folderPath"), "").trim();
+        if (!folder.isEmpty()) notebook.setFolderPath(limit(folder, 1024));
         notebook.setStatus("ACTIVE");
         notebookMapper.insert(notebook);
         return notebookRow(notebookMapper.selectById(notebook.getId()));
@@ -1555,6 +1557,9 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
         row.put("id", notebook.getId());
         row.put("title", notebook.getTitle());
         row.put("description", notebook.getDescription());
+        if (notebook.getFolderPath() != null && !notebook.getFolderPath().isBlank()) {
+            row.put("folderPath", notebook.getFolderPath());
+        }
         row.put("status", notebook.getStatus());
         row.put("createdAt", notebook.getCreatedAt());
         row.put("updatedAt", notebook.getUpdatedAt());
