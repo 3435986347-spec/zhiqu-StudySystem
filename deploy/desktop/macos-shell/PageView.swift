@@ -243,6 +243,8 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
     ///   {action: "answer", runId, decisionId, answers} → {accepted, duplicate?}（第一百六十二轮：本机结构化决策，外壳复核后才写给宿主）
     ///   {action: "read", folder, path} → {content, absent}（确认框里看 diff；只读选过的文件夹里的相对路径）
     ///   {action: "apply", folder, files:[{path, content, baseline}]} → {written}（基线不符一个都不写；路径出不了选过的文件夹）
+    ///   {action: "sessions", folder} → {path, folder, sessions}（只读选过的文件夹里的 .zhiqu/setup.json）
+    ///   {action: "transcript", folder, id} → {id, messages}（只读这段记录里给人看的原文）
     /// 和别的桥一样只认自己网站的主框架；根目录只认选过的文件夹，服务器地址用外壳自己的（见 LocalAgent.swift 开头）
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
@@ -357,6 +359,16 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
             guard let files = body["files"] as? [[String: Any]] else { replyHandler(nil, "没有要写入的文件"); return }
             if let error = LocalDrafts.apply(folder: folder, files: files) { replyHandler(nil, error) }
             else { replyHandler(["written": files.count], nil) }
+        case "sessions":
+            guard let folder = body["folder"] as? String, localFolders.contains(folder) else {
+                replyHandler(nil, "这个文件夹还没在「选文件夹」里选过"); return
+            }
+            replyHandler(LocalSessions.index(folder), nil)
+        case "transcript":
+            guard let folder = body["folder"] as? String, localFolders.contains(folder) else {
+                replyHandler(nil, "这个文件夹还没在「选文件夹」里选过"); return
+            }
+            replyHandler(LocalSessions.transcript(folder, id: (body["id"] as? String) ?? ""), nil)
         default:
             replyHandler(nil, "认不出的请求")
         }

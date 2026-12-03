@@ -596,6 +596,74 @@ enum LocalDrafts {
     }
 }
 
+/// 选过的文件夹里，命令行和应用写下的会话。只认 .zhiqu，链接指到外面的不读。
+/// 和后端 LocalSessionIndex、Windows 外壳同一条界。
+enum LocalSessions {
+    static let maxBytes = 2_000_000
+
+    static func index(_ root: String) -> [String: Any] {
+        let real = LocalFolders.real(root)
+        let name = (real as NSString).lastPathComponent
+        var sessions: [[String: Any]] = []
+        let index = (real as NSString).appendingPathComponent(".zhiqu/setup.json")
+        if under(index, real), let data = try? Data(contentsOf: URL(fileURLWithPath: index)), data.count <= maxBytes,
+           let tree = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let rows = tree["sessions"] as? [Any] {
+            for item in rows {
+                if sessions.count >= 80 { break }
+                guard let node = item as? [String: Any], let id = node["id"] as? String,
+                      id.range(of: "^[A-Za-z0-9_-]{1,80}$", options: .regularExpression) != nil else { continue }
+                let raw = ((node["title"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let title = raw.isEmpty ? "未命名对话" : String(raw.prefix(80))
+                let updated = (node["updatedAt"] as? String) ?? ""
+                let count = (node["messages"] as? NSNumber)?.intValue ?? 0
+                sessions.append(["id": id, "title": title, "updatedAt": updated, "messages": count])
+            }
+        }
+        sessions.sort { String(describing: $0["updatedAt"] ?? "") > String(describing: $1["updatedAt"] ?? "") }
+        return ["path": real, "folder": name, "sessions": sessions]
+    }
+
+    static func transcript(_ root: String, id: String) -> [String: Any] {
+        let real = LocalFolders.real(root)
+        var messages: [[String: Any]] = []
+        if id.range(of: "^[A-Za-z0-9_-]{1,80}$", options: .regularExpression) != nil {
+            let file = ((real as NSString).appendingPathComponent(".zhiqu/sessions") as NSString).appendingPathComponent(id + ".jsonl")
+            if under(file, real), let data = try? Data(contentsOf: URL(fileURLWithPath: file)), data.count <= maxBytes,
+               let text = String(data: data, encoding: .utf8) {
+                for line in text.components(separatedBy: .newlines) {
+                    if messages.count >= 120 { break }
+                    guard let row = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                          row["type"] as? String == "message", row["origin"] as? String != "system",
+                          let message = row["message"] as? [String: Any],
+                          let role = message["role"] as? String, role == "user" || role == "assistant" else { continue }
+                    let content = messageText(message["content"])
+                    if content.isEmpty { continue }
+                    messages.append(["role": role, "content": String(content.prefix(4000))])
+                }
+            }
+        }
+        return ["id": id, "messages": messages]
+    }
+
+    private static func under(_ path: String, _ root: String) -> Bool {
+        let file = LocalFolders.real(path)
+        let base = LocalFolders.real(root)
+        return file == base || file.hasPrefix(base.hasSuffix("/") ? base : base + "/")
+    }
+
+    private static func messageText(_ content: Any?) -> String {
+        if let text = content as? String { return text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard let parts = content as? [Any] else { return "" }
+        var built = ""
+        for part in parts {
+            if let text = part as? String { built += text }
+            else if let node = part as? [String: Any], let text = node["text"] as? String { built += text }
+        }
+        return built.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
 /// 写一个对面已经关掉的管子默认会收到 SIGPIPE、整个应用退出；外壳和检查程序启动时都调一次
 func ignoreBrokenPipe() {
     signal(SIGPIPE, SIG_IGN)

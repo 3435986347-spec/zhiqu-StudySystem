@@ -125,6 +125,12 @@ namespace Zhiqu.Desktop
                         int count = files is Array ? ((Array)files).Length : files is System.Collections.ICollection ? ((System.Collections.ICollection)files).Count : 0;
                         value = new Dictionary<string, object> { { "written", count } };
                         break;
+                    case "sessions":
+                        value = LocalSessions.Index(AuthorizedFolder(body));
+                        break;
+                    case "transcript":
+                        value = LocalSessions.Transcript(AuthorizedFolder(body), Json.Text(body, "id"));
+                        break;
                     default: throw new InvalidOperationException("认不出的请求");
                 }
                 Reply(id, value, null);

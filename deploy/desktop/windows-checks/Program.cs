@@ -74,6 +74,21 @@ namespace Zhiqu.Desktop
             try
             {
                 Check(folders.Add(root) == LocalPath.Real(root) && folders.Contains(root), "selected folder persistence");
+                string sessionDir = Path.Combine(root, ".zhiqu", "sessions");
+                Directory.CreateDirectory(sessionDir);
+                File.WriteAllText(Path.Combine(root, ".zhiqu", "setup.json"),
+                    "{\"sessions\":[{\"id\":\"app-9\",\"title\":\"月考讲评\",\"updatedAt\":\"2026-12-01\",\"messages\":2},{\"id\":\"../out\",\"title\":\"不该进\",\"updatedAt\":\"2026-12-02\",\"messages\":1}]}", Utf8);
+                File.WriteAllText(Path.Combine(sessionDir, "app-9.jsonl"),
+                    "{\"type\":\"message\",\"message\":{\"role\":\"user\",\"content\":\"第一句\"}}\n"
+                    + "{\"type\":\"message\",\"origin\":\"system\",\"message\":{\"role\":\"user\",\"content\":\"不该出现\"}}\n"
+                    + "{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"content\":[{\"text\":\"回了一句\"}]}}\n", Utf8);
+                Dictionary<string, object> listed = LocalSessions.Index(root);
+                var listedRows = (System.Collections.IList)listed["sessions"];
+                Check(listedRows.Count == 1 && Text((Dictionary<string, object>)listedRows[0], "title") == "月考讲评", "local session index");
+                Dictionary<string, object> transcript = LocalSessions.Transcript(root, "app-9");
+                var lines = (System.Collections.IList)transcript["messages"];
+                Check(lines.Count == 2 && Text((Dictionary<string, object>)lines[1], "content") == "回了一句", "local transcript kept system line");
+                Check(((System.Collections.IList)LocalSessions.Transcript(root, "../out")["messages"]).Count == 0, "transcript id escaped");
                 bool rejected = false;
                 try { folders.Add(home); } catch (InvalidOperationException) { rejected = true; }
                 Check(rejected, "home accepted as project");

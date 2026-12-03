@@ -23,8 +23,17 @@ class ChatOnlyRoundTest {
         assertFalse(js.contains("请填写名称"), "新对话还在让人先填名字");
         assertTrue(js.contains("function startFreshChat"), "没有直接打开新对话的入口");
         assertTrue(js.contains("function beginTitleEdit"), "标题不能点开修改");
-        assertTrue(js.contains("/workspace/local-session"), "点开文件夹里的对话没有去读原文");
+        assertTrue(js.contains("/workspace/local-session"), "网页上点开文件夹里的对话没有去读原文");
+        assertTrue(js.contains("action: 'sessions'") && js.contains("action: 'transcript'"), "桌面应用没有改走外壳读本机对话");
         assertTrue(js.contains("if (!inDesktop())"), "网页也会去列本机文件夹");
+        String windows = Files.readString(Path.of("../deploy/desktop/windows-shell/LocalBridge.cs"));
+        String windowsReader = Files.readString(Path.of("../deploy/desktop/windows-shell/LocalSessions.cs"));
+        assertTrue(windows.contains("case \"sessions\"") && windows.contains("case \"transcript\""), "Windows 外壳不认本机会话");
+        assertTrue(windowsReader.contains("LocalPath.Under") && windowsReader.contains("origin") , "Windows 读会话没有挡住文件夹外面的链接");
+        String mac = Files.readString(Path.of("../deploy/desktop/macos-shell/PageView.swift"));
+        String macReader = Files.readString(Path.of("../deploy/desktop/macos-shell/LocalAgent.swift"));
+        assertTrue(mac.contains("case \"sessions\"") && mac.contains("case \"transcript\""), "macOS 外壳不认本机会话");
+        assertTrue(macReader.contains("enum LocalSessions"), "macOS 没有和 Windows 同一份会话读取");
         assertTrue(html.contains("data-zq-open=\"1\""), "对话列表默认收着，打开页面看不到");
         assertTrue(html.contains("zq-chat-title"), "页头标题不是可点的");
         String pop = js.contains("function popMenu") ? "" : Files.readString(Path.of("src/main/resources/static/assets/zhiqu-api.js"));
@@ -37,6 +46,11 @@ class ChatOnlyRoundTest {
                 "对话名字悬停没有变色");
         assertTrue(css.contains(".zq-chat-row{display:flex;align-items:center;border-radius:var(--zq-rs);transition:background .32s cubic-bezier(.19,1,.22,1);}"),
                 "对话名字的底色不是缓出的");
+        assertTrue(css.contains(".zq-file-card{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border:none;border-radius:12px;background:#F7F7F7;"),
+                "文件卡片的底色不是 Claude 量到的浅灰");
+        assertTrue(css.contains(".zq-file-badge[data-kind=\"ppt\"]{background:#F1E0D9;color:#8B350E;}")
+                        && css.contains(".zq-file-badge[data-kind=\"doc\"]{background:#DCE7F3;color:#1D4E89;}"),
+                "演示文稿和文档的图标底色没有照 Claude");
         assertTrue(svc.contains("maybeAutoTitle(userId, notebookId, config, limitedMessage,"),
                 "第一句话之后没有去起标题");
         assertTrue(svc.contains("writeContext.history().isEmpty() && !writeContext.historyFull()"),

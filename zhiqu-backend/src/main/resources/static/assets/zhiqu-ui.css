@@ -984,16 +984,17 @@ button.zq-trace-more:hover{color:var(--zq-text);}
 .zq-gen-image{display:block;max-width:100%;max-height:70vh;margin:0 auto;}
 .zq-gen-note{color:var(--zq-text2);font-size:var(--zq-fs-sm);}
 .zq-chat-files{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:14px;max-width:440px;}
-.zq-file-card{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border:1px solid var(--zq-border);border-radius:12px;background:var(--zq-card);color:var(--zq-text);text-align:left;cursor:pointer;transition:background .2s cubic-bezier(.19,1,.22,1);}
-.zq-file-card:hover{background:color-mix(in srgb, var(--zq-text) 6%, var(--zq-card));}
+.zq-file-card{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border:none;border-radius:12px;background:#F7F7F7;color:var(--zq-text);text-align:left;cursor:pointer;transition:background .2s cubic-bezier(.19,1,.22,1);}
+.zq-file-card:hover{background:#EFEFEF;}
 .zq-file-card:disabled{cursor:default;}
-.zq-file-badge{width:36px;height:36px;flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:8px;color:#fff;}
-.zq-file-badge[data-kind="ppt"]{background:var(--zq-q3);}
-.zq-file-badge[data-kind="doc"]{background:var(--zq-q2);}
-.zq-file-badge[data-kind="pdf"]{background:var(--zq-q1);}
-.zq-file-badge[data-kind="sheet"]{background:var(--zq-ok);}
-.zq-file-badge[data-kind="img"]{background:var(--zq-q4);}
-.zq-file-badge[data-kind="text"],.zq-file-badge[data-kind="file"]{background:var(--zq-text2);}
+html[data-zq-mode="dark"] .zq-file-card{background:#2C2C2E;}
+html[data-zq-mode="dark"] .zq-file-card:hover{background:#3A3A3C;}
+.zq-file-badge{width:36px;height:36px;flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:8px;background:#E8E8EA;color:#3F3F46;}
+.zq-file-badge[data-kind="ppt"]{background:#F1E0D9;color:#8B350E;}
+.zq-file-badge[data-kind="doc"]{background:#DCE7F3;color:#1D4E89;}
+.zq-file-badge[data-kind="pdf"]{background:#F6D6D2;color:#9B2C2C;}
+.zq-file-badge[data-kind="sheet"]{background:#D9EEDC;color:#1F7A4D;}
+.zq-file-badge[data-kind="img"]{background:#E4DDF3;color:#5B3A8C;}
 .zq-file-badge .zq-icon{width:18px;height:18px;}
 .zq-file-card-text{flex:1;min-width:0;}
 .zq-file-card-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--zq-fs-sm);font-weight:var(--zq-fw-medium);}

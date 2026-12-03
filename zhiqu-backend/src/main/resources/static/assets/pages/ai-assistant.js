@@ -2047,7 +2047,7 @@ function bindTitleEdit() {
 }
 function beginTitleEdit() {
   if (state.transcriptOnly || state.notebookId == null) {
-    if (state.transcriptOnly) toast('这段标题记在文件夹里');
+    toast(state.transcriptOnly ? '这段标题记在文件夹里' : '发出第一句之后就能改标题');
     return;
   }
   var wrap = document.querySelector('.zq-chat-title-wrap');
@@ -3990,7 +3990,7 @@ async function loadLocalChats() {
   for (var i = 0; i < folders.length; i++) {
     var path = folders[i];
     var data = null;
-    try { data = await api.get('/workspace/local-sessions?root=' + encodeURIComponent(path)); } catch (e) { data = null; }
+    try { data = await fetchLocalIndex(path); } catch (e) { data = null; }
     var sessions = data && data.sessions || [];
     sessions.forEach(function (s) { s.folder = path; });
     flat = flat.concat(sessions);
@@ -4003,6 +4003,14 @@ async function loadLocalChats() {
   state.localSessions = flat;
   state.folderBlocks = blocks;
   renderChatSidebar();
+}
+function fetchLocalIndex(path) {
+  if (inDesktop()) return localCall({ action: 'sessions', folder: path });
+  return api.get('/workspace/local-sessions?root=' + encodeURIComponent(path));
+}
+function fetchLocalTranscript(folder, id) {
+  if (inDesktop()) return localCall({ action: 'transcript', folder: folder, id: id });
+  return api.get('/workspace/local-session?root=' + encodeURIComponent(folder) + '&id=' + encodeURIComponent(id));
 }
 function knownFolders() {
   var status = wsStatus || {};
@@ -4073,7 +4081,7 @@ function openLocalChat(id) {
     renderAiMessages();
     return;
   }
-  api.get('/workspace/local-session?root=' + encodeURIComponent(folder) + '&id=' + encodeURIComponent(id)).then(function (data) {
+  fetchLocalTranscript(folder, id).then(function (data) {
     if (state.localChatId !== id) return;
     var msgs = (data && data.messages) || [];
     state.transcriptMissing = !msgs.length;
