@@ -24,3 +24,5 @@ Claude 的对话页：点新对话就进空白页，标题是第一句话总结�
 - 正文不再跳过 `tool` 时，`LocalSessionIndexTest` 红：期望 `[user, assistant]`，实际多了 `tool`。恢复后绿。
 - 把「请填写名称」加回脚本时，`ChatOnlyRoundTest` 红。恢复后，`ChatOnlyRoundTest`、`LocalSessionIndexTest`、`ChatTitleTest`、`AiComposerTest`、`PanelMotionTest`、`SharedLayerLookTest`、`PageHeadTest`、`AiLookTest`、`WorkspaceControllerGuardTest`、`StaticAssetCacheTokenTest`、`ClaudeMdTest` 全绿。
 - 真浏览器：对话列表一打开就在。点「新对话」没有填名字的窗口，页头是「新对话」。发出第一句后标题换成那句话的开头，点标题变成输入框，回车后页头和侧栏一起改。`…` 菜单是重命名和删除，Esc 只关掉菜单，侧栏还开着。网页列表里没有命令行存档。预览里的标题是替身按第一句截出来的；正式环境走模型，并只在标题还是「新对话」时写回。
+
+鼠标停在对话名字上时，字色和底色一起缓出（0.32 秒，和侧栏同一条曲线）。没选中的名字是次要色、没有底；停上去变成正文色，并铺一层 10% 的字色。右边的菜单跟着出现。浅色实测字色从 `#52525B` 到 `#232326`，深色从 `#B4B4BC` 到 `#ECECEE`。缓存令牌改到 `20261204-r235`。

@@ -31,8 +31,12 @@ class ChatOnlyRoundTest {
         assertTrue(pop.contains("e.key !== 'Escape'"), "对话菜单按 Esc 关不掉");
         assertTrue(css.contains(".zq-chat-title:hover{color:var(--zq-text);background:var(--zq-sb-active-bg);}"),
                 "标题悬停没有缓出的变色");
-        assertTrue(css.contains(".zq-chat-row:hover{background:var(--zq-sb-active-bg);}"),
-                "对话行悬停没有底");
+        assertTrue(css.contains(".zq-chat-row:hover,.zq-chat-row:focus-within{background:color-mix(in srgb, var(--zq-text) 10%, transparent);}"),
+                "对话名字悬停没有缓出的底色");
+        assertTrue(css.contains(".zq-chat-row:hover .zq-chat-row-name,.zq-chat-row:focus-within .zq-chat-row-name,.zq-chat-row[aria-current=\"true\"] .zq-chat-row-name{color:var(--zq-text);}"),
+                "对话名字悬停没有变色");
+        assertTrue(css.contains(".zq-chat-row{display:flex;align-items:center;border-radius:var(--zq-rs);transition:background .32s cubic-bezier(.19,1,.22,1);}"),
+                "对话名字的底色不是缓出的");
         assertTrue(svc.contains("maybeAutoTitle(userId, notebookId, config, limitedMessage,"),
                 "第一句话之后没有去起标题");
         assertTrue(svc.contains("writeContext.history().isEmpty() && !writeContext.historyFull()"),
