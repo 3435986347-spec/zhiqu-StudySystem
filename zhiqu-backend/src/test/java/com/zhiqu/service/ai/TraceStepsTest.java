@@ -104,6 +104,16 @@ class TraceStepsTest {
         assertEquals(true, rows.get(3).get("hasDetail"), "有原文的思考要点得开");
         assertEquals(2, list.get("dropped"));
         assertTrue(((Map<String, Object>) ((List<?>) stored.get("steps")).get(0)).containsKey("detail"), "原来那份被改了");
+        Map<String, Object> withTodos = TraceSteps.summaries(Map.of("steps", List.of(
+                Map.of("id", "t", "kind", "todo", "title", "任务清单", "status", "ok",
+                        "detail", Map.of("todos", List.of(
+                                Map.of("content", "编写例题", "status", "pending"),
+                                Map.of("content", "对答案", "status", "nope")))))));
+        Map<String, Object> todoRow = ((List<Map<String, Object>>) withTodos.get("steps")).get(0);
+        assertFalse(todoRow.containsKey("detail"), "清单的全文细节不该留在列表里");
+        List<Map<String, Object>> kept = (List<Map<String, Object>>) todoRow.get("todos");
+        assertEquals(List.of("编写例题", "对答案"), kept.stream().map(t -> t.get("content")).toList(), "清单项在列表里丢了");
+        assertEquals("pending", kept.get(1).get("status"), "不认识的状态没退回 pending");
     }
 
     @Test

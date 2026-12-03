@@ -934,9 +934,20 @@ html[data-zq-mode="dark"] .zq-attach-page{background:
 /* 回答里的每一步（第一百二十七轮，像 Codex）：一步一行，有细节的点开（<details>）。颜色、字号都是令牌；JS 只给 data-state / data-kind */
 .zq-trace{display:flex;flex-direction:column;gap:1px;margin-bottom:12px;}
 .zq-trace-fold{margin:0 0 10px;}
-.zq-trace-fold>summary{cursor:pointer;list-style:none;user-select:none;font-size:var(--zq-fs-xs);color:var(--zq-text3);line-height:1.5;}
+.zq-trace-fold>summary{display:flex;align-items:center;gap:8px;min-height:32px;padding:6px 8px;border-radius:8px;cursor:pointer;list-style:none;user-select:none;font-size:var(--zq-fs-md);color:var(--zq-text3);line-height:1.4;transition:background .32s cubic-bezier(.19,1,.22,1),color .32s cubic-bezier(.19,1,.22,1);}
 .zq-trace-fold>summary::-webkit-details-marker{display:none;}
+.zq-trace-fold>summary::before{content:"";flex:none;width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);transition:transform .2s cubic-bezier(.19,1,.22,1);}
+.zq-trace-fold[open]>summary::before{transform:rotate(45deg);}
+.zq-trace-fold>summary:hover{background:color-mix(in srgb, var(--zq-text) 8%, transparent);color:var(--zq-text2);}
 .zq-trace-fold[open]>.zq-trace{margin-top:6px;}
+.zq-status{display:flex;flex-direction:column;gap:2px;margin:2px 0 8px;}
+.zq-status-row{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px;min-height:28px;padding:4px 8px;border-radius:8px;font-size:var(--zq-fs-base);line-height:1.45;transition:background .32s cubic-bezier(.19,1,.22,1);}
+.zq-status-row:hover{background:color-mix(in srgb, var(--zq-text) 6%, transparent);}
+.zq-status-verb{color:var(--zq-text3);}
+.zq-status-name{min-width:0;color:var(--zq-text);}
+.zq-status-row[data-todo="done"] .zq-status-name{color:var(--zq-text3);text-decoration:line-through;}
+.zq-status-row.is-hint .zq-status-verb{color:var(--zq-text3);}
+.zq-status-chip{padding:1px 6px;border-radius:6px;background:var(--zq-card-soft);color:var(--zq-text);font-family:var(--zq-fontMono);font-size:var(--zq-fs-xs);}
 .zq-trace-step{border-radius:var(--zq-rs);}
 .zq-trace-line{display:flex;align-items:center;gap:8px;min-width:0;padding:3px 6px;font-size:var(--zq-fs-sm);color:var(--zq-text2);line-height:1.5;border-radius:var(--zq-rs);}
 details.zq-trace-step>summary{cursor:pointer;list-style:none;user-select:none;}
