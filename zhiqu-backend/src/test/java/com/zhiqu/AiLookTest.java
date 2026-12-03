@@ -32,7 +32,7 @@ class AiLookTest {
     }
 
     @Test
-    @DisplayName("页面没有内联样式；模块里只剩资料卡片的类型色（--srcc）和输入框按内容长高（style.height）")
+    @DisplayName("页面没有内联样式；模块里不再写资料卡片的类型色，输入框仍按内容长高（style.height）")
     void 只剩数据() throws IOException {
         String html = Files.readString(STATIC.resolve("ai-assistant.html"), StandardCharsets.UTF_8).replaceAll("(?s)<!--.*?-->", "");
         assertFalse(html.contains("style="), "ai-assistant.html 又写了内联样式");
@@ -41,8 +41,7 @@ class AiLookTest {
         Matcher inline = Pattern.compile("style=\\\\?\"([^\"]{0,40})").matcher(js);
         List<String> found = new ArrayList<>();
         while (inline.find()) found.add(inline.group(1));
-        assertEquals(1, found.size(), "ai-assistant.js 的内联样式：" + found);
-        assertTrue(found.get(0).startsWith("--srcc:"), "唯一的内联不是资料卡片的类型色：" + found);
+        assertEquals(List.of(), found, "ai-assistant.js 又写了内联样式：" + found);
         Matcher write = Pattern.compile("\\.style\\.(\\w+)|cssText").matcher(js);
         List<String> writes = new ArrayList<>();
         while (write.find()) writes.add(write.group());
@@ -90,19 +89,23 @@ class AiLookTest {
     }
 
     @Test
-    @DisplayName("资料卡片：类型和信息栏都在文档流里，卡片不钉死成正方形（原来 93px 的格子里信息栏把类型整个盖住）")
+    @DisplayName("文件卡片：两列、名字在上、类型角标在左下，比例照 Content 的 165:120，悬停不改填色")
     void 资料卡片的类型不被盖住() throws IOException {
         String css = css();
         Matcher tile = Pattern.compile("\\n\\.zq-src-tile\\{([^}]*)\\}").matcher(css);
         assertTrue(tile.find(), "样式表里没有 .zq-src-tile");
-        assertTrue(tile.group(1).contains("display:flex;flex-direction:column;aspect-ratio:1/1;"), "卡片不是一列排的了：" + tile.group(1));
-        assertFalse(tile.group(1).contains("overflow:hidden"), "卡片又 overflow:hidden 了 —— aspect-ratio 就成了定高，放不下的被裁掉、被盖住");
-        assertFalse(tile.group(1).contains("min-height:"), "卡片又写了定值的 min-height —— aspect-ratio 按内容撑高的那一条就不算了");
-        for (String part : List.of(".zq-src-type", ".zq-src-glass")) {
-            Matcher m = Pattern.compile("\\n" + Pattern.quote(part) + "\\{([^}]*)\\}").matcher(css);
-            assertTrue(m.find(), "样式表里没有 " + part);
-            assertTrue(m.group(1).startsWith("flex:none;") && !m.group(1).contains("position:absolute"), part + " 又是绝对定位、或者会被压扁：" + m.group(1));
-        }
+        assertTrue(tile.group(1).contains("display:flex;flex-direction:column;aspect-ratio:11/8;"), "卡片不是 Content 那种比例：" + tile.group(1));
+        assertFalse(tile.group(1).contains("overflow:hidden"), "卡片又 overflow:hidden 了 —— aspect-ratio 就成了定高，放不下的被裁掉");
+        assertFalse(css.contains(".zq-src-tile:hover{"), "文件卡片悬停又改填色了");
+        Matcher type = Pattern.compile("\\n\\.zq-src-type\\{([^}]*)\\}").matcher(css);
+        assertTrue(type.find() && type.group(1).startsWith("flex:none;") && type.group(1).contains("margin-top:auto") && !type.group(1).contains("position:absolute"),
+                "类型角标不在左下：" + (type.find() ? type.group(1) : ""));
+        String html = Files.readString(STATIC.resolve("ai-assistant.html"), StandardCharsets.UTF_8);
+        assertFalse(html.contains(">上传文件</button>"), "文件栏还留着「上传文件」");
+        assertTrue(html.contains("id=\"zq-files-toggle\""), "页头没有打开文件按钮");
+        assertTrue(css.contains(".zq-ai-side[data-zq-collapse=\"right\"]>.zq-cbtn,") && css.contains(".zq-ai-side[data-zq-collapse=\"right\"]>.zq-rail{display:none!important;}"),
+                "右侧还留着收起按钮");
+        assertTrue(css.contains(".zq-ai-side[data-zq-collapse=\"right\"]{") && css.contains("border-radius:16px;"), "文件栏不是圆角窗口");
     }
 
     @Test
@@ -132,7 +135,7 @@ class AiLookTest {
         String html = Files.readString(STATIC.resolve("ai-assistant.html"), StandardCharsets.UTF_8);
         assertFalse(html.contains("id=\"zq-steps\"") || html.contains("执行轨迹</strong>") || html.contains("执行轨迹 · 产物"), "右侧还有执行轨迹");
         assertTrue(html.contains("id=\"zq-artifacts\""), "产物也跟着去掉了 —— 草稿没地方确认");
-        assertTrue(html.contains("data-zq-label=\"产物\""), "右侧收起后的名字还是旧的");
+        assertTrue(html.contains("data-zq-label=\"文件\""), "右侧收起后的名字还是旧的");
         String js = SourceText.pageModule("ai-assistant.js");
         for (String gone : List.of("function renderSteps(", "function upsertAgentStep(", "function addAgentStepNote(", "function stepNoteHtml(", "agentSteps")) {
             assertFalse(js.contains(gone), "只为执行轨迹服务的 " + gone + " 还在");

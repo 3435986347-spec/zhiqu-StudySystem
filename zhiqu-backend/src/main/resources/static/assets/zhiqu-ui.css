@@ -700,18 +700,18 @@ body.zq-modal-open{overflow:hidden;}
 #zq-doc ul li::marker{color:var(--zq-accent);}
 #zq-doc ol li::marker{color:var(--zq-accent);font-weight:var(--zq-fw-medium);}
 
-/* ── Notebook 资料卡片：类型底色铺满整个圆角正方形，底部玻璃化(模糊)信息栏承载完整名称 ──
-   类型和信息栏都在文档流里（第七十八轮）：原来两个都是绝对定位、卡片 overflow:hidden 钉成正方形 —— 面板里一格只有 93px，
-   两行名字 + 两行状态的信息栏把左上角的类型整个盖住。现在 aspect-ratio 只是下限，内容多了卡片自己长高（min-height 要留 auto：写了定值，aspect-ratio 按内容撑高的那一条就不算了）。 */
-.zq-src-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
-.zq-src-tile{position:relative;display:flex;flex-direction:column;aspect-ratio:1/1;border:1px solid color-mix(in srgb, var(--srcc, var(--zq-border)) 42%, var(--zq-border-soft));border-radius:var(--zq-rm);background:linear-gradient(155deg, color-mix(in srgb, var(--srcc, var(--zq-text3)) 34%, var(--zq-card)), color-mix(in srgb, var(--srcc, var(--zq-text3)) 14%, var(--zq-card)));cursor:pointer;transition:border-color .15s ease, box-shadow .15s ease, transform .15s ease;}
-.zq-src-tile:hover{border-color:var(--srcc, var(--zq-primary));box-shadow:var(--zq-sh2);transform:translateY(-1px);}
-.zq-src-type{flex:none;padding:9px 10px 6px 11px;font-size:var(--zq-fs-xs);font-weight:var(--zq-fw-medium);letter-spacing:.05em;color:color-mix(in srgb, var(--srcc, var(--zq-text2)) 60%, var(--zq-text));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.zq-src-glass{flex:none;margin-top:auto;padding:7px 10px 8px;border-radius:0 0 calc(var(--zq-rm) - 1px) calc(var(--zq-rm) - 1px);background:color-mix(in srgb, var(--zq-card) 58%, transparent);backdrop-filter:blur(7px) saturate(1.15);-webkit-backdrop-filter:blur(7px) saturate(1.15);border-top:1px solid color-mix(in srgb, var(--zq-border) 45%, transparent);}
-.zq-src-title{font-size:var(--zq-fs-xs);font-weight:var(--zq-fw-medium);line-height:1.4;color:var(--zq-text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-all;}
-.zq-src-meta{margin-top:3px;font-size:var(--zq-fs-2xs);color:var(--zq-text3);display:flex;align-items:center;gap:5px;}
-.zq-src-tile .zq-src-dl{position:absolute;top:7px;right:7px;width:22px;height:22px;display:none;align-items:center;justify-content:center;border-radius:6px;background:color-mix(in srgb, var(--zq-card) 78%, transparent);backdrop-filter:blur(4px);color:var(--zq-text);font-size:var(--zq-fs-xs);font-weight:var(--zq-fw-medium);}
-.zq-src-tile:hover .zq-src-dl{display:flex;}
+/* ── 文件卡片（第二百三十一轮，照 Claude Content）：两列，名字在上，类型角标在左下。165:120。悬停不改填色。 */
+.zq-src-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+.zq-src-tile{display:flex;flex-direction:column;aspect-ratio:11/8;width:100%;padding:10px 12px;border:1px solid var(--zq-border-soft);border-radius:var(--zq-rm);background:var(--zq-card);box-shadow:0 1px 2px color-mix(in srgb, var(--zq-text) 5%, transparent);color:inherit;font:inherit;text-align:left;cursor:pointer;}
+.zq-src-title{font-size:var(--zq-fs-xs);font-weight:var(--zq-fw-regular);line-height:1.35;color:var(--zq-text);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;word-break:keep-all;overflow-wrap:anywhere;}
+.zq-src-type{flex:none;align-self:flex-start;margin-top:auto;padding:2px 6px;border-radius:999px;background:var(--zq-card-soft);color:var(--zq-text3);font-size:var(--zq-fs-2xs);font-weight:var(--zq-fw-medium);letter-spacing:.04em;}
+.zq-src-tile.is-preview{display:grid;padding:0;overflow:hidden;}
+.zq-src-tile.is-preview .zq-src-preview{grid-area:1/1;width:100%;height:100%;object-fit:cover;border-radius:inherit;}
+.zq-src-tile.is-preview .zq-src-title{display:none;}
+.zq-src-tile.is-preview .zq-src-type{grid-area:1/1;align-self:end;justify-self:start;margin:8px;background:color-mix(in srgb, var(--zq-card) 88%, transparent);}
+.zq-files-toggle{width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border:none;border-radius:var(--zq-rs);background:transparent;color:var(--zq-text2);cursor:pointer;transition:background .2s cubic-bezier(.19,1,.22,1),color .2s cubic-bezier(.19,1,.22,1);}
+.zq-files-toggle:hover{color:var(--zq-text);background:color-mix(in srgb, var(--zq-sb-active-bg) 55%, transparent);}
+.zq-files-toggle[aria-pressed="true"]{color:var(--zq-text);background:var(--zq-tint);}
 
 /* ── 持久通知（测试进行中/完成；Claude 弹窗同风格） ── */
 /* 提示和持久通知（第八十轮）：原来贴在右上角 top:22px，正好压在每页标题行右边的按钮上（「新建知识页」「新增任务」…）。
@@ -1011,7 +1011,11 @@ button.zq-trace-more:hover{color:var(--zq-text);}
 .zq-ai-cols{flex:1;display:flex;min-height:0;align-items:stretch;}
 /* 两侧面板：展开时的宽度只写在这里（setupPanels 读算出来的 flex-basis 当展开宽度）；手机上浮在对话上面，要和页面同一个不透明的底色 */
 .zq-ai-side{flex:0 0 218px;min-width:0;border-right:1px solid var(--zq-border-soft);background:var(--zq-bg);display:flex;flex-direction:column;overflow-y:auto;}
-.zq-ai-side[data-zq-collapse="right"]{flex-basis:262px;border-right:0;border-left:1px solid var(--zq-border-soft);}
+.zq-ai-side[data-zq-collapse="right"]{flex-basis:380px;margin:10px 10px 10px 0;border:1px solid var(--zq-border);border-radius:16px;background:var(--zq-card);box-shadow:0 1px 2px color-mix(in srgb, var(--zq-text) 6%, transparent);overflow:hidden;}
+.zq-ai-side[data-zq-collapse="right"]>.zq-cbtn,
+.zq-ai-side[data-zq-collapse="right"]>.zq-rail{display:none!important;}
+.zq-ai-side[data-zq-collapse="right"]>.zq-rail+*{padding-right:0!important;}
+.zq-ai-side[data-zq-collapse="right"].zq-collapsed{flex:0 0 0px!important;width:0!important;min-width:0!important;margin:0!important;padding:0!important;border:0!important;}
 .zq-ai-side-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border-bottom:1px solid var(--zq-border-soft);}
 .zq-ai-side-title{display:block;font-size:var(--zq-fs-sm);font-weight:var(--zq-fw-medium);}
 .zq-ai-side-sub{font-size:var(--zq-fs-2xs);color:var(--zq-text3);}
