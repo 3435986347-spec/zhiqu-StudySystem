@@ -171,6 +171,26 @@ const tags = (h) => [...h.matchAll(/<\/?([a-z0-9]+)[\s>]/gi)].map((m) => m[1].to
       { id: 'i', kind: 'run', title: '运行', target: 'node test.js', status: 'ok' },
     ]), '改了 2 个文件，读了 1 个文件，搜了 1 次，跑了 2 条命令');
     assert.equal(mod.traceActivitySummary([{ id: 't', kind: 'thinking', title: '思考', status: 'ok' }]), '思考了');
+    assert.equal(mod.traceActivitySummary([
+      { id: 't', kind: 'todo', title: '任务清单', status: 'ok' },
+      { id: 'r', kind: 'read', title: '读取', target: 'a.js', status: 'ok' },
+    ]), '更新了任务清单，读了 1 个文件');
+  });
+
+  check('任务清单不用再点开：每一项都在回答里，动作是灰字，事情本身是正文', () => {
+    const items = [
+      { content: '编写例题', status: 'pending' },
+      { content: '画电路图', status: 'in_progress' },
+      { content: '对答案', status: 'completed' },
+    ];
+    const fromList = html([{ id: 't', kind: 'todo', title: '任务清单', status: 'ok', todos: items }]);
+    const fromDetail = html([{ id: 't', kind: 'todo', title: '任务清单', status: 'ok', detail: { todos: items } }]);
+    for (const h of [fromList, fromDetail]) {
+      assert.ok(h.includes('加了任务') && h.includes('编写例题'), h);
+      assert.ok(h.includes('正在做') && h.includes('画电路图'), h);
+      assert.ok(h.includes('做完了') && h.includes('对答案'), h);
+      assert.ok(!h.includes('<img'), h);
+    }
   });
 
   check('SSE 合并：同一步先 running 后 ok，替换、位置不变；新的接在后面；坏的不收', () => {

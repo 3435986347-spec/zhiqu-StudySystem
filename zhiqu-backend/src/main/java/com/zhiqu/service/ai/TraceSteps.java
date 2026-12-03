@@ -127,6 +127,13 @@ public final class TraceSteps {
             for (Object o : list) {
                 if (o instanceof Map<?, ?> step) {
                     Map<String, Object> row = new LinkedHashMap<>((Map<String, Object>) step);
+                    Object detail = row.get("detail");
+                    if ("todo".equals(String.valueOf(row.get("kind")))) {
+                        List<Map<String, Object>> kept = slimTodos(detail);
+                        if (!kept.isEmpty()) {
+                            row.put("todos", kept);
+                        }
+                    }
                     if (hasBody(row.get("kind"), row.remove("detail"))) {
                         row.put("hasDetail", true);
                     }
@@ -255,22 +262,35 @@ public final class TraceSteps {
         }
         // 任务清单
         if (raw.get("todos") instanceof List<?> todos) {
-            List<Map<String, Object>> out = new ArrayList<>();
-            for (Object t : todos) {
-                if (out.size() >= ITEMS) {
-                    break;
-                }
-                if (t instanceof Map<?, ?> todo) {
-                    Object st = todo.get("status");
-                    Map<String, Object> one = new LinkedHashMap<>();
-                    one.put("content", clip(todo.get("content"), LINE_CHARS));
-                    one.put("status", st instanceof String x && Set.of("pending", "in_progress", "completed").contains(x) ? x : "pending");
-                    out.add(one);
-                }
-            }
-            d.put("todos", out);
+            d.put("todos", slimTodoList(todos));
+            return d;
         }
         return d;
+    }
+
+    /** 列表里留下清单的每一项（正文要直接看见）。完整 detail 仍只在点开时取。 */
+    private static List<Map<String, Object>> slimTodos(Object detail) {
+        if (!(detail instanceof Map<?, ?> map) || !(map.get("todos") instanceof List<?> todos)) {
+            return List.of();
+        }
+        return slimTodoList(todos);
+    }
+
+    private static List<Map<String, Object>> slimTodoList(List<?> todos) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Object t : todos) {
+            if (out.size() >= ITEMS) {
+                break;
+            }
+            if (t instanceof Map<?, ?> todo) {
+                Object st = todo.get("status");
+                Map<String, Object> one = new LinkedHashMap<>();
+                one.put("content", clip(todo.get("content"), LINE_CHARS));
+                one.put("status", st instanceof String x && Set.of("pending", "in_progress", "completed").contains(x) ? x : "pending");
+                out.add(one);
+            }
+        }
+        return out;
     }
 
     private static Map<String, Object> file(Map<String, Object> raw) {

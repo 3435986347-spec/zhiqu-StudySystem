@@ -494,9 +494,47 @@ function traceDetailHtml(s) {
   }
   return out;
 }
+function todoItems(s) {
+  var fromDetail = s && s.detail && Array.isArray(s.detail.todos) ? s.detail.todos : null;
+  if (fromDetail && fromDetail.length) return fromDetail;
+  return s && Array.isArray(s.todos) ? s.todos : [];
+}
+function todoVerb(status) {
+  if (status === 'completed') return '做完了';
+  if (status === 'in_progress') return '正在做';
+  return '加了任务';
+}
+/** 清单的每一项直接排出来：动作是灰字，事情本身是正文。合着的步骤列表里也在，不用再点一次。 */
+function todoRowsHtml(items) {
+  return (items || []).map(function (t) {
+    if (!t || !String(t.content || '').trim()) return '';
+    var st = t.status === 'completed' ? 'done' : t.status === 'in_progress' ? 'doing' : 'todo';
+    return '<div class="zq-status-row" data-todo="' + st + '"><span class="zq-status-verb">' + todoVerb(t.status) + '</span><span class="zq-status-name">' + esc(String(t.content)) + '</span></div>';
+  }).join('');
+}
+function statusRowsHtml(content) {
+  var text = String(content || '').trim();
+  if (text.indexOf('还没写结论') < 0 || text.indexOf('说「继续」') < 0) return '';
+  var parts = text.split(/\n\s*\n/).map(function (p) { return p.trim(); }).filter(Boolean);
+  return '<div class="zq-status">' + parts.map(function (part) {
+    var bits = part.split('`');
+    var inner = '';
+    for (var i = 0; i < bits.length; i++) {
+      if (!bits[i]) continue;
+      if (i % 2 === 1) inner += '<span class="zq-status-chip">' + esc(bits[i]) + '</span>';
+      else inner += '<span class="zq-status-verb">' + esc(bits[i].trim()) + '</span>';
+    }
+    var hint = part.indexOf('说「继续」') === 0 ? ' is-hint' : '';
+    return '<div class="zq-status-row' + hint + '">' + inner + '</div>';
+  }).join('') + '</div>';
+}
 function traceStepHtml(s, key) {
   // 判断（第一百三十轮）：一行字，不是一个动作。点不开，不画细节，标题原样转义
   if (s.kind === 'note') return '<div class="zq-trace-note" data-kind="note">' + esc(s.title || '') + '</div>';
+  if (s.kind === 'todo') {
+    var items = todoItems(s);
+    if (items.length) return '<div class="zq-status" data-kind="todo">' + todoRowsHtml(items) + '</div>';
+  }
   var state0 = s.status === 'running' ? 'running' : s.status === 'error' ? 'bad' : 'ok';
   var kind = TRACE_ICON[s.kind] ? s.kind : 'other';
   var line = '<span class="zq-trace-icon">' + icon(TRACE_ICON[kind]) + '</span>'
@@ -542,6 +580,7 @@ function traceActivitySummary(steps) {
   var looked = files(['list']);
   var searched = times('search');
   var ran = times('run');
+  if (times('todo')) parts.push('更新了任务清单');
   if (edited) parts.push('改了 ' + edited + ' 个文件');
   if (read) parts.push('读了 ' + read + ' 个文件');
   if (looked) parts.push('看了 ' + looked + ' 处');
@@ -1876,7 +1915,8 @@ function messageBodyHtml(m, i) {
   var legacy = !me ? splitLegacyProcess(m.content) : null;
   if (legacy) m = Object.assign({}, m, { content: legacy.content });
   // 流式中的内容换行完好且可能只收到半截,跳过压平回填,防止启发式误触
-  var body = m.content ? renderMarkdown((me || m.status === 'STREAMING') ? m.content : reflowFlatMarkdown(m.content)) : (m.status === 'STREAMING' ? '<span class="zq-msg-wait" data-wait-since="' + waitSince(m) + '">' + waitText(waitSince(m)) + '</span>' : '');
+  var statusNote = !me && String(m.status || '').toUpperCase() !== 'STREAMING' ? statusRowsHtml(m.content) : '';
+  var body = statusNote || (m.content ? renderMarkdown((me || m.status === 'STREAMING') ? m.content : reflowFlatMarkdown(m.content)) : (m.status === 'STREAMING' ? '<span class="zq-msg-wait" data-wait-since="' + waitSince(m) + '">' + waitText(waitSince(m)) + '</span>' : ''));
   // 刷新之后那条消息会带着「已经生成的一半」回来（后端阶段性落库）。
   // 光有半截正文看不出它是写完了还是还在写 —— 补一个尾巴说清楚，
   // 否则用户会以为回答就到这里为止。
@@ -1900,8 +1940,9 @@ function messageBodyHtml(m, i) {
     var summary = traceActivitySummary(m.steps.steps);
     var foldKey = traceKey + ':fold';
     var live = m.steps.steps.some(function (s) { return s.status === 'running'; });
+    var hasTodos = m.steps.steps.some(function (s) { return s.kind === 'todo' && todoItems(s).length; });
     var opened = state.reasoningExpanded[foldKey];
-    var open = opened == null ? live : opened;
+    var open = opened == null ? (live || hasTodos) : opened;
     steps = '<details class="zq-trace-fold" data-reason-key="' + esc(foldKey) + '"' + (open ? ' open' : '') + '>'
       + '<summary class="zq-trace-fold-sum">' + esc(summary || '做了 ' + m.steps.steps.length + ' 步') + '</summary>'
       + inner + '</details>';
