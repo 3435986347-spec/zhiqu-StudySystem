@@ -46,12 +46,15 @@ public final class LocalSessionIndex {
                             if (node == null || !node.isObject()) continue;
                             String id = text(node.get("id"));
                             if (id.isEmpty() || !id.matches("[A-Za-z0-9_-]{1,80}")) continue;
+                            String title = text(node.get("title"));
+                            int messages = node.path("messages").asInt(0);
+                            String shown = title.isEmpty() ? "未命名对话" : title.substring(0, Math.min(80, title.length()));
+                            if (!listed(shown, messages)) continue;
                             Map<String, Object> row = new LinkedHashMap<>();
                             row.put("id", id);
-                            String title = text(node.get("title"));
-                            row.put("title", title.isEmpty() ? "未命名对话" : title.substring(0, Math.min(80, title.length())));
+                            row.put("title", shown);
                             row.put("updatedAt", text(node.get("updatedAt")));
-                            row.put("messages", node.path("messages").asInt(0));
+                            row.put("messages", messages);
                             out.add(row);
                         }
                     }
@@ -92,9 +95,11 @@ public final class LocalSessionIndex {
                     continue;
                 }
                 if (!realFile.startsWith(realRoot)) continue;
+                String title = firstUserTitle(realFile);
+                if (!listed(title, 0)) continue;
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("id", id);
-                row.put("title", firstUserTitle(realFile));
+                row.put("title", title);
                 row.put("updatedAt", Files.getLastModifiedTime(realFile).toInstant().toString());
                 row.put("messages", 0);
                 out.add(row);
@@ -131,6 +136,14 @@ public final class LocalSessionIndex {
             // 读不到标题就用占位
         }
         return "未命名对话";
+    }
+
+    /** 没人说过话、标题也还是占位的，不进左侧列表。有名字、或已经有消息的留下。 */
+    private static boolean listed(String title, int messages) {
+        if (messages > 0) return true;
+        if (title == null) return false;
+        String trimmed = title.trim();
+        return !trimmed.isEmpty() && !"未命名对话".equals(trimmed) && !"未命名聊天".equals(trimmed);
     }
 
     /**

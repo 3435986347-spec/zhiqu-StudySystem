@@ -51,6 +51,8 @@ class ChatOnlyRoundTest {
                 "对话名字悬停没有变色");
         assertTrue(css.contains(".zq-chat-row{display:flex;align-items:center;border-radius:var(--zq-rs);transition:background .32s cubic-bezier(.19,1,.22,1);}"),
                 "对话名字的底色不是缓出的");
+        assertTrue(css.contains(".zq-chat-row-more{flex:none;display:inline-flex;align-items:center;justify-content:center;"),
+                "三个点没有落在悬停底的正中间");
         assertTrue(css.contains(".zq-file-card{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border:none;border-radius:12px;background:#F7F7F7;"),
                 "文件卡片的底色不是 Claude 量到的浅灰");
         assertTrue(css.contains(".zq-file-badge[data-kind=\"ppt\"]{background:#F1E0D9;color:#8B350E;}")
@@ -67,5 +69,12 @@ class ChatOnlyRoundTest {
                 "第一句话之后没有去起标题");
         assertTrue(svc.contains("writeContext.history().isEmpty() && !writeContext.historyFull()"),
                 "被截空的历史也会被当成第一句话");
+        assertFalse(js.contains("这段记录只供查看"), "文件夹里的记录还在说发送会另开一段只聊天");
+        assertTrue(js.contains("data-folder-new"), "文件夹右边没有悬停才出现的新对话");
+        assertTrue(js.contains("未命名聊天"), "文件夹里新开的对话不叫未命名聊天");
+        assertTrue(css.contains(".zq-local-folder-add{"), "悬停加号没有样式");
+        assertTrue(NodeRunner.run(Path.of("src/test/resources/js/folder-path-check.js"),
+                Path.of("src/main/resources/static/assets/pages/ai-assistant.js")),
+                "Windows 上同一文件夹的两种写法没有当成一个");
     }
 }

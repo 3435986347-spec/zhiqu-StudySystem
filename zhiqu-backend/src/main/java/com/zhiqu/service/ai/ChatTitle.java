@@ -4,7 +4,7 @@ package com.zhiqu.service.ai;
  * 把模型给的一句话收成对话标题（第二百三十二轮）。
  *
  * <p>只认第一行，去掉引号和「标题：」这种前缀，超过 {@link #MAX_CHARS} 个字就截断。
- * 「新对话」「默认 Notebook」是还没起名的占位，不能当成模型给出的标题写回去。
+ * 「新对话」「默认 Notebook」「未命名聊天」是还没起名的占位，不能当成模型给出的标题写回去。
  */
 public final class ChatTitle {
     public static final int MAX_CHARS = 20;
@@ -17,7 +17,7 @@ public final class ChatTitle {
             return false;
         }
         String trimmed = title.trim();
-        return "新对话".equals(trimmed) || "默认 Notebook".equals(trimmed);
+        return "新对话".equals(trimmed) || "默认 Notebook".equals(trimmed) || "未命名聊天".equals(trimmed);
     }
 
     public static String clean(String raw) {

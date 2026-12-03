@@ -299,7 +299,7 @@ class AiComposerTest {
         int b = render.indexOf("}).join('');", a);
         assertTrue(a > 0 && b > a, "找不到画消息的那一段");
         String row = render.substring(a, b);
-        assertTrue(row.contains("class=\"zq-msg ' + (me ? 'is-me' : 'is-ai') + '\""), "消息行没有分「我 / AI」的类");
+        assertTrue(row.contains("class=\"zq-msg is-me\"") && row.contains("class=\"zq-msg is-ai\""), "消息行没有分「我 / AI」的类");
         assertFalse(row.contains("style="), "消息行又写回内联样式了：\n" + row);
         assertFalse(row.contains("'我'") || row.contains("'AI'"), "消息又带上了头像");
         String css = css();

@@ -109,7 +109,7 @@ namespace Zhiqu.Desktop
                         try
                         {
                             string path = LocalPath.Real(item);
-                            if (LocalPath.IsDirectory(path) && !found.Contains(path)) found.Add(path);
+                            if (LocalPath.IsDirectory(path) && !found.Exists(item => string.Equals(item, path, StringComparison.OrdinalIgnoreCase))) found.Add(path);
                         }
                         catch { }
                     }

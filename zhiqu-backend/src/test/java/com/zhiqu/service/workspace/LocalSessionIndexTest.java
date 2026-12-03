@@ -51,6 +51,26 @@ class LocalSessionIndexTest {
     }
 
     @Test
+    @DisplayName("没有人说过话的记录不列：空文件、只有系统塞进来的话、索引里没标题也没条数")
+    void 空的未命名不列() throws Exception {
+        Path dir = root.resolve(".zhiqu");
+        Path sessions = dir.resolve("sessions");
+        Files.createDirectories(sessions);
+        Files.writeString(dir.resolve("setup.json"), """
+                {"version":1,"sessions":[
+                  {"id":"blank","title":"","updatedAt":"2026-12-04T03:00:00Z","messages":0},
+                  {"id":"named","title":"有名字但还没说话","updatedAt":"2026-12-04T02:00:00Z","messages":0}
+                ]}
+                """);
+        Files.writeString(sessions.resolve("empty-1.jsonl"), "");
+        Files.writeString(sessions.resolve("sys-1.jsonl"), """
+                {"type":"message","origin":"system","message":{"role":"user","content":"系统塞进来的"}}
+                """);
+        List<Map<String, Object>> rows = LocalSessionIndex.read(root);
+        assertEquals(List.of("named"), rows.stream().map(r -> r.get("id")).toList());
+    }
+
+    @Test
     @DisplayName("点开一段会话只看到人说的和回答：工具输出、系统塞进来的话、跑出文件夹的链接都不进页面")
     void 读正文() throws Exception {
         assertTrue(LocalSessionIndex.readTranscript(root, "missing").isEmpty());

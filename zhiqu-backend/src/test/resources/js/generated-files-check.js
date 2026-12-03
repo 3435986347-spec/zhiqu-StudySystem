@@ -107,8 +107,13 @@ const check = (name, fn) => { try { fn(); console.log('ok  ', name); } catch (e)
     const earlier = mod.earlierGeneratedFiles(all, now);
     assert.deepEqual(earlier.map((f) => f.path), ['old.txt'], '别的类型的产物不算');
     const card = mod.earlierFilesCard(earlier);
-    assert.ok(card.includes('之前生成的 1 个文件'));
+    assert.ok(card.includes('zq-src-grid') && !card.includes('资料引用'), card);
     assert.ok(card.includes('data-gen-artifact="10"') && card.includes('data-gen-file="1"'), card);
+    const hidden = mod.panelArtifactCards([
+      { artifactType: 'CITATION', title: '资料引用' },
+      { artifactType: 'PLAN_DRAFT', title: '计划' }
+    ]);
+    assert.deepEqual(hidden.map((a) => a.artifactType), ['PLAN_DRAFT']);
     assert.equal(mod.earlierFilesCard([]), '');
     assert.deepEqual(mod.earlierGeneratedFiles(null, null), []);
     assert.deepEqual(mod.earlierGeneratedFiles(all, []).map((f) => f.path), ['old.txt', 'same.txt']);
@@ -147,6 +152,21 @@ const check = (name, fn) => { try { fn(); console.log('ok  ', name); } catch (e)
     assert.ok(!img.includes('<img') && !img.includes('javascript:'));
     const shot = mod.sentFileTileHtml({ id: 3, title: '提纲.png', sourceType: 'IMAGE', previewUrl: 'blob:shot' });
     assert.ok(shot.includes('src="blob:shot"'));
+  });
+
+  check('日历和文本各用自己的图标，不退回同一张空文件图', () => {
+    const seen = [];
+    mod.bind({
+      esc, icon: (name) => { seen.push(name); return '<svg data-icon="' + name + '"></svg>'; },
+      renderMarkdown: (t) => '<p>' + esc(t) + '</p>', state: {}, $: () => null, $all: () => []
+    });
+    const h = mod.chatTurnFilesHtml([
+      { id: 1, artifactId: 1, path: '考试安排.ics', size: 10 },
+      { id: 2, artifactId: 1, path: '时间表.md', size: 10 }
+    ]);
+    assert.ok(h.includes('data-icon="calendar"') && h.includes('日历 · ICS'), h);
+    assert.ok(h.includes('data-icon="file-text"') && h.includes('文本 · MD'), h);
+    assert.ok(!seen.includes(undefined));
   });
 
   check('大小的写法', () => {

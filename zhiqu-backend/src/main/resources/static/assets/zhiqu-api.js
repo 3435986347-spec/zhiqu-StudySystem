@@ -521,7 +521,13 @@
     }
     return true;
   }
-  window.addEventListener('unhandledrejection', function (e) { reportUnhandled(e.reason); });
+  window.addEventListener('unhandledrejection', function (e) {
+    var reason = e.reason;
+    var skipped = reason && (reason.name === 'AbortError'
+      || (/^(InvalidStateError|TimeoutError)$/.test(reason.name) && /transition/i.test(String(reason.message || ''))));
+    if (skipped) { e.preventDefault(); return; }
+    if (reportUnhandled(reason)) e.preventDefault();
+  });
   // 持久通知（底部中间，提示的上面；Claude 弹窗风格）：notice('正在测试…') → {update(msg,{done}), close()}
   // update 传 {done:true} 时切换为完成态并在 2s 后自动消失
   function notice(msg) {
