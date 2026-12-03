@@ -32,39 +32,105 @@ public final class LocalSessionIndex {
         } catch (IOException e) {
             return List.of();
         }
+        List<Map<String, Object>> out = new ArrayList<>();
         Path index = realRoot.resolve(".zhiqu").resolve("setup.json");
-        if (!Files.isRegularFile(index)) return List.of();
-        Path realIndex;
         try {
-            realIndex = index.toRealPath();
-        } catch (IOException e) {
-            return List.of();
+            if (Files.isRegularFile(index)) {
+                Path realIndex = index.toRealPath();
+                if (realIndex.startsWith(realRoot) && Files.size(realIndex) <= MAX_BYTES) {
+                    JsonNode tree = JSON.readTree(realIndex.toFile());
+                    JsonNode sessions = tree == null ? null : tree.get("sessions");
+                    if (sessions != null && sessions.isArray()) {
+                        for (JsonNode node : sessions) {
+                            if (out.size() >= MAX_SESSIONS) break;
+                            if (node == null || !node.isObject()) continue;
+                            String id = text(node.get("id"));
+                            if (id.isEmpty() || !id.matches("[A-Za-z0-9_-]{1,80}")) continue;
+                            Map<String, Object> row = new LinkedHashMap<>();
+                            row.put("id", id);
+                            String title = text(node.get("title"));
+                            row.put("title", title.isEmpty() ? "未命名对话" : title.substring(0, Math.min(80, title.length())));
+                            row.put("updatedAt", text(node.get("updatedAt")));
+                            row.put("messages", node.path("messages").asInt(0));
+                            out.add(row);
+                        }
+                    }
+                }
+            }
+        } catch (IOException ignored) {
+            // 索引坏了就只靠下面的记录文件
         }
-        if (!realIndex.startsWith(realRoot)) return List.of();
+        addOrphans(realRoot, out);
+        out.sort(Comparator.comparing((Map<String, Object> row) -> String.valueOf(row.get("updatedAt"))).reversed());
+        return out;
+    }
+
+    /** 索引里没有、但 sessions 里还有 jsonl 的对话。命令行就是这样把记录找回来的。 */
+    private static void addOrphans(Path realRoot, List<Map<String, Object>> out) {
+        java.util.Set<String> known = new java.util.HashSet<>();
+        for (Map<String, Object> row : out) known.add(String.valueOf(row.get("id")));
+        Path sessions = realRoot.resolve(".zhiqu").resolve("sessions");
+        if (!Files.isDirectory(sessions)) return;
+        Path realSessions;
         try {
-            if (Files.size(realIndex) > MAX_BYTES) return List.of();
-            JsonNode tree = JSON.readTree(realIndex.toFile());
-            JsonNode sessions = tree == null ? null : tree.get("sessions");
-            if (sessions == null || !sessions.isArray()) return List.of();
-            List<Map<String, Object>> out = new ArrayList<>();
-            for (JsonNode node : sessions) {
+            realSessions = sessions.toRealPath();
+        } catch (IOException e) {
+            return;
+        }
+        if (!realSessions.startsWith(realRoot)) return;
+        try (var stream = Files.newDirectoryStream(realSessions, "*.jsonl")) {
+            for (Path file : stream) {
                 if (out.size() >= MAX_SESSIONS) break;
-                if (node == null || !node.isObject()) continue;
-                String id = text(node.get("id"));
-                if (id.isEmpty() || !id.matches("[A-Za-z0-9_-]{1,80}")) continue;
+                String name = file.getFileName().toString();
+                if (!name.endsWith(".jsonl")) continue;
+                String id = name.substring(0, name.length() - ".jsonl".length());
+                if (known.contains(id) || !id.matches("[A-Za-z0-9_-]{1,80}")) continue;
+                Path realFile;
+                try {
+                    realFile = file.toRealPath();
+                } catch (IOException e) {
+                    continue;
+                }
+                if (!realFile.startsWith(realRoot)) continue;
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("id", id);
-                String title = text(node.get("title"));
-                row.put("title", title.isEmpty() ? "未命名对话" : title.substring(0, Math.min(80, title.length())));
-                row.put("updatedAt", text(node.get("updatedAt")));
-                row.put("messages", node.path("messages").asInt(0));
+                row.put("title", firstUserTitle(realFile));
+                row.put("updatedAt", Files.getLastModifiedTime(realFile).toInstant().toString());
+                row.put("messages", 0);
                 out.add(row);
+                known.add(id);
             }
-            out.sort(Comparator.comparing((Map<String, Object> row) -> String.valueOf(row.get("updatedAt"))).reversed());
-            return out;
-        } catch (IOException e) {
-            return List.of();
+        } catch (IOException ignored) {
+            // 列不出来就保持索引里已有的
         }
+    }
+
+    private static String firstUserTitle(Path file) {
+        try (var reader = Files.newBufferedReader(file)) {
+            String line;
+            int budget = 64 * 1024;
+            while ((line = reader.readLine()) != null && budget > 0) {
+                budget -= line.length();
+                if (line.isBlank()) continue;
+                JsonNode tree;
+                try {
+                    tree = JSON.readTree(line);
+                } catch (IOException e) {
+                    continue;
+                }
+                if (tree == null || !"message".equals(text(tree.get("type")))) continue;
+                if ("system".equals(text(tree.get("origin")))) continue;
+                JsonNode message = tree.get("message");
+                if (message == null || !"user".equals(text(message.get("role")))) continue;
+                String content = messageText(message.get("content"));
+                if (!content.isEmpty()) {
+                    return content.substring(0, Math.min(40, content.length()));
+                }
+            }
+        } catch (IOException ignored) {
+            // 读不到标题就用占位
+        }
+        return "未命名对话";
     }
 
     /**

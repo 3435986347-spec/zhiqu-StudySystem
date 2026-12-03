@@ -232,6 +232,20 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
 
     // MARK: 本机代码助手（第一百二十九轮）
 
+    /// 外壳选过的，加上这台电脑上以前开过、里面还有记录的。写和跑命令仍然只用选过的。
+    private func visibleFolders() -> [String] {
+        var found = localFolders.all
+        for folder in LocalHistory.roots() where !found.contains(folder) { found.append(folder) }
+        return found
+    }
+
+    private func readableFolder(_ raw: String?) -> String? {
+        guard let raw, !raw.isEmpty else { return nil }
+        let real = LocalFolders.real(raw)
+        if localFolders.contains(real) || LocalHistory.allows(real) { return real }
+        return nil
+    }
+
     /// 页面经 zqLocal 问的（带回复，页面那边是 await postMessage(...)）：
     ///   {action: "status"} → {available, running, folders, network}
     ///   {action: "pick"} → 系统的选文件夹框 → {folder} / {cancelled: true}
@@ -257,7 +271,7 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
         guard let body = message.body as? [String: Any], let action = body["action"] as? String else { replyHandler(nil, "认不出的请求"); return }
         switch action {
         case "status":
-            replyHandler(["available": agent.available, "running": agent.running, "folders": localFolders.all, "network": agent.config.network], nil)
+            replyHandler(["available": agent.available, "running": agent.running, "folders": visibleFolders(), "network": agent.config.network], nil)
         case "pick":
             let panel = NSOpenPanel()
             panel.canChooseFiles = false
@@ -360,12 +374,12 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
             if let error = LocalDrafts.apply(folder: folder, files: files) { replyHandler(nil, error) }
             else { replyHandler(["written": files.count], nil) }
         case "sessions":
-            guard let folder = body["folder"] as? String, localFolders.contains(folder) else {
+            guard let folder = readableFolder(body["folder"] as? String) else {
                 replyHandler(nil, "这个文件夹还没在「选文件夹」里选过"); return
             }
             replyHandler(LocalSessions.index(folder), nil)
         case "transcript":
-            guard let folder = body["folder"] as? String, localFolders.contains(folder) else {
+            guard let folder = readableFolder(body["folder"] as? String) else {
                 replyHandler(nil, "这个文件夹还没在「选文件夹」里选过"); return
             }
             replyHandler(LocalSessions.transcript(folder, id: (body["id"] as? String) ?? ""), nil)

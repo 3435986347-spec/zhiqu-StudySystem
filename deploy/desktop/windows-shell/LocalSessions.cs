@@ -58,6 +58,7 @@ namespace Zhiqu.Desktop
                 }
             }
             catch { }
+            AddOrphans(real, sessions);
             sessions.Sort((a, b) => string.Compare(Json.Text(b, "updatedAt"), Json.Text(a, "updatedAt"), StringComparison.Ordinal));
             return new Dictionary<string, object>
             {
@@ -103,6 +104,58 @@ namespace Zhiqu.Desktop
                 catch { }
             }
             return new Dictionary<string, object> { { "id", id ?? string.Empty }, { "messages", messages } };
+        }
+
+        private static void AddOrphans(string real, List<Dictionary<string, object>> sessions)
+        {
+            var known = new HashSet<string>();
+            foreach (Dictionary<string, object> row in sessions) known.Add(Json.Text(row, "id") ?? string.Empty);
+            string dir = Path.Combine(real, ".zhiqu", "sessions");
+            if (!Directory.Exists(dir)) return;
+            try
+            {
+                if (!LocalPath.Under(dir, real)) return;
+                foreach (string file in Directory.GetFiles(dir, "*.jsonl"))
+                {
+                    if (sessions.Count >= MaxSessions) break;
+                    string id = Path.GetFileNameWithoutExtension(file);
+                    if (known.Contains(id) || !IdShape.IsMatch(id) || !LocalPath.Under(file, real)) continue;
+                    sessions.Add(new Dictionary<string, object>
+                    {
+                        { "id", id },
+                        { "title", FirstUserTitle(file) },
+                        { "updatedAt", File.GetLastWriteTimeUtc(file).ToString("o") },
+                        { "messages", 0 }
+                    });
+                    known.Add(id);
+                }
+            }
+            catch { }
+        }
+
+        private static string FirstUserTitle(string file)
+        {
+            try
+            {
+                using (var reader = new StreamReader(file, Encoding.UTF8))
+                {
+                    int budget = 65536;
+                    string line;
+                    while ((line = reader.ReadLine()) != null && budget > 0)
+                    {
+                        budget -= line.Length;
+                        Dictionary<string, object> tree;
+                        try { tree = Json.Object(line); } catch { continue; }
+                        if (Json.Text(tree, "type") != "message" || Json.Text(tree, "origin") == "system") continue;
+                        Dictionary<string, object> message = Json.Object(tree != null && tree.ContainsKey("message") ? tree["message"] : null);
+                        if (Json.Text(message, "role") != "user") continue;
+                        string content = MessageText(message != null && message.ContainsKey("content") ? message["content"] : null);
+                        if (content.Length > 0) return content.Length <= 40 ? content : content.Substring(0, 40);
+                    }
+                }
+            }
+            catch { }
+            return "未命名对话";
         }
 
         private static string MessageText(object content)

@@ -36,6 +36,21 @@ class LocalSessionIndexTest {
     }
 
     @Test
+    @DisplayName("索引里没有的记录文件也列出来：标题用第一句用户的话")
+    void 找回没有进索引的对话() throws Exception {
+        Path sessions = root.resolve(".zhiqu").resolve("sessions");
+        Files.createDirectories(sessions);
+        Files.writeString(sessions.resolve("old-1.jsonl"), """
+                {"type":"message","message":{"role":"user","content":"把月考讲评整理一下"}}
+                {"type":"message","message":{"role":"assistant","content":"好"}}
+                """);
+        List<Map<String, Object>> rows = LocalSessionIndex.read(root);
+        assertEquals(1, rows.size());
+        assertEquals("old-1", rows.get(0).get("id"));
+        assertEquals("把月考讲评整理一下", rows.get(0).get("title"));
+    }
+
+    @Test
     @DisplayName("点开一段会话只看到人说的和回答：工具输出、系统塞进来的话、跑出文件夹的链接都不进页面")
     void 读正文() throws Exception {
         assertTrue(LocalSessionIndex.readTranscript(root, "missing").isEmpty());

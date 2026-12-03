@@ -4087,13 +4087,13 @@ async function deleteChatNotebook(nb) {
 async function loadLocalChats() {
   var host = $('#zq-local-chats');
   if (!host) return;
-  if (!inDesktop()) {
+  var folders = inDesktop() ? knownFolders() : await rememberedFolders();
+  if (!folders.length && !inDesktop()) {
     state.localSessions = [];
     state.folderBlocks = [];
     renderChatSidebar();
     return;
   }
-  var folders = knownFolders();
   if (!state.folderOpen) state.folderOpen = {};
   if (!folders.length) {
     state.localSessions = [];
@@ -4120,6 +4120,15 @@ async function loadLocalChats() {
   state.folderBlocks = blocks;
   renderChatSidebar();
 }
+async function rememberedFolders() {
+  try {
+    var data = await api.get('/workspace/remembered-folders');
+    var list = data && data.folders;
+    return Array.isArray(list) ? list.filter(function (x) { return typeof x === 'string' && x; }).slice(0, 20) : [];
+  } catch (e) {
+    return [];
+  }
+}
 function fetchLocalIndex(path) {
   if (inDesktop()) return localCall({ action: 'sessions', folder: path });
   return api.get('/workspace/local-sessions?root=' + encodeURIComponent(path));
@@ -4132,7 +4141,7 @@ function knownFolders() {
   var status = wsStatus || {};
   var root = status.root || status.selectedRoot || '';
   var more = [].concat(status.folders || [], recentProjects());
-  return [root].concat(more).filter(function (x, i, all) { return x && all.indexOf(x) === i; }).slice(0, 8);
+  return [root].concat(more).filter(function (x, i, all) { return x && all.indexOf(x) === i; }).slice(0, 20);
 }
 function wireLocalChats(host) {
   $all('[data-local-chat]', host).forEach(function (b) {

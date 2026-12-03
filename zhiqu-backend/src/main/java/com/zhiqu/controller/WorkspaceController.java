@@ -7,6 +7,7 @@ import com.zhiqu.security.SecurityUtils;
 import com.zhiqu.service.workspace.WorkspaceFolderDialog;
 import com.zhiqu.service.workspace.WorkspaceRegistry;
 import com.zhiqu.service.workspace.LocalSessionIndex;
+import com.zhiqu.service.workspace.RememberedFolders;
 import com.zhiqu.service.workspace.WorkspaceService;
 import com.zhiqu.service.workspace.WorkspaceSettingsStore;
 import jakarta.servlet.http.HttpServletRequest;
@@ -86,6 +87,17 @@ public class WorkspaceController {
     /**
      * 当前选中文件夹里的本机会话（命令行和应用写在 .zhiqu/setup.json）。不读别的目录，也不读记录正文。
      */
+    /**
+     * 这台电脑上以前开过、里面还有聊天记录的文件夹。只认本机的请求，生产网站上没有这份磁盘。
+     */
+    @GetMapping("/remembered-folders")
+    public Result<Map<String, Object>> rememberedFolders() {
+        requireLocal();
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("folders", RememberedFolders.list(java.nio.file.Path.of(System.getProperty("user.home"))));
+        return Result.success(row);
+    }
+
     @GetMapping("/local-sessions")
     public Result<Map<String, Object>> localSessions(@RequestParam(required = false) String root) {
         requireLocal();

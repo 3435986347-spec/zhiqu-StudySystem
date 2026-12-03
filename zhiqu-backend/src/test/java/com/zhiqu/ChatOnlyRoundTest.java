@@ -25,6 +25,11 @@ class ChatOnlyRoundTest {
         assertTrue(js.contains("function beginTitleEdit"), "标题不能点开修改");
         assertTrue(js.contains("/workspace/local-session"), "网页上点开文件夹里的对话没有去读原文");
         assertTrue(js.contains("action: 'sessions'") && js.contains("action: 'transcript'"), "桌面应用没有改走外壳读本机对话");
+        assertTrue(js.contains("/workspace/remembered-folders"), "网页连着本机后端时也不去找以前开过的文件夹");
+        assertTrue(Files.readString(Path.of("../deploy/desktop/windows-shell/LocalHistory.cs")).contains("app-sessions.json"),
+                "Windows 外壳不读以前记下的文件夹");
+        assertTrue(Files.readString(Path.of("../deploy/desktop/macos-shell/LocalAgent.swift")).contains("app-sessions.json"),
+                "macOS 外壳不读以前记下的文件夹");
         assertTrue(js.contains("if (!inDesktop())"), "网页也会去列本机文件夹");
         String windows = Files.readString(Path.of("../deploy/desktop/windows-shell/LocalBridge.cs"));
         String windowsReader = Files.readString(Path.of("../deploy/desktop/windows-shell/LocalSessions.cs"));
