@@ -275,8 +275,9 @@ input[data-zq-empty]::-webkit-datetime-edit-text{color:var(--zq-text3);}   /* �
 .zq-brand-name span{opacity:.55;font-weight:var(--zq-fw-regular);}
 .zq-nav{flex:1;display:flex;flex-direction:column;gap:2px;overflow-y:auto;min-height:0;}
 .zq-nav-group{padding:var(--zq-sp-4) 10px var(--zq-sp-1);font-size:var(--zq-fs-xs);font-weight:var(--zq-fw-regular);color:var(--zq-text3);}
-.zq-nav a{display:flex;align-items:center;gap:10px;min-height:32px;padding:6px 10px;border-radius:var(--zq-rs);cursor:pointer;font-size:var(--zq-fs-sm);font-weight:var(--zq-fw-regular);color:var(--zq-sb-text);text-decoration:none;}
+.zq-nav a{display:flex;align-items:center;gap:10px;min-height:36px;padding:6px 10px;border-radius:var(--zq-rs);cursor:pointer;font-size:var(--zq-fs-sm);font-weight:var(--zq-fw-regular);color:var(--zq-sb-text);text-decoration:none;transition:background .12s ease,color .12s ease;}
 .zq-nav a:hover{background:var(--zq-sb-active-bg);}
+.zq-nav a:active{background:var(--zq-tint);}
 .zq-nav a.active{color:var(--zq-sb-active-text);background:var(--zq-sb-active-bg);font-weight:var(--zq-fw-medium);}
 /* 键盘走到导航项、收起按钮上：一圈焦点环（鼠标点不出现） */
 .zq-nav a:focus-visible,.zq-side-toggle:focus-visible{outline:none;box-shadow:var(--zq-focus);}
@@ -320,12 +321,14 @@ button.zq-user{width:100%;border:none;background:transparent;color:inherit;font:
 .zq-card-lg{box-shadow:var(--zq-sh2);}
 .zq-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 14px;border:1px solid var(--zq-primary);border-radius:var(--zq-rs);background:var(--zq-primary);color:var(--zq-on-primary);font-size:var(--zq-fs-sm);font-weight:var(--zq-fw-medium);cursor:pointer;transition:background .12s ease,border-color .12s ease;}
 .zq-btn:hover{background:var(--zq-primary-dark);border-color:var(--zq-primary-dark);}
+.zq-btn:active{transform:translateY(1px);}
 /* 写请求还没回来（zhiqu-api.js 的 writeStarted，第二十二轮）：刚点的按钮变淡、光标转圈；页面顶上一句「正在保存…」 */
 button[aria-busy="true"]{opacity:.62;cursor:progress;}
 #zq-saving{position:fixed;left:50%;top:calc(env(safe-area-inset-top, 0px) + 10px);transform:translateX(-50%);z-index:99998;padding:6px 14px;border-radius:999px;background:var(--zq-card);border:1px solid var(--zq-border);box-shadow:var(--zq-sh2);color:var(--zq-text2);font-size:var(--zq-fs-xs);font-weight:var(--zq-fw-regular);pointer-events:none;}
 #zq-saving[hidden]{display:none;}
 .zq-btn-ghost{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 14px;border-radius:var(--zq-rs);background:var(--zq-card);color:var(--zq-text);border:1px solid var(--zq-border);font-size:var(--zq-fs-sm);font-weight:var(--zq-fw-regular);cursor:pointer;transition:background .12s ease;}
 .zq-btn-ghost:hover{background:var(--zq-card-soft);}
+.zq-btn-ghost:active{background:var(--zq-tint);}
 .zq-input,.zq-select,.zq-textarea{height:32px;padding:0 12px;border:1px solid var(--zq-border);border-radius:var(--zq-rs);background:var(--zq-input-bg);color:var(--zq-text);font-size:var(--zq-fs-sm);transition:border-color .12s ease,box-shadow .12s ease;}
 .zq-input:focus,.zq-select:focus,.zq-textarea:focus{border-color:var(--zq-primary);}
 .zq-input::placeholder,.zq-textarea::placeholder{color:var(--zq-text3);}
@@ -348,6 +351,7 @@ button[aria-busy="true"]{opacity:.62;cursor:progress;}
 .zq-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;container-type:inline-size;}
 .zq-day{display:flex;flex-direction:column;align-items:stretch;gap:8px;min-width:0;padding:10px 10px 11px;border:1px solid var(--zq-border-soft);border-radius:var(--zq-rm);background:transparent;color:var(--zq-text);font:inherit;text-align:left;cursor:pointer;transition:background .12s ease,border-color .12s ease;}
 .zq-day:hover{background:var(--zq-sb-active-bg);}
+.zq-day:active{background:var(--zq-tint);}
 .zq-day.is-on{border-color:var(--zq-text3);background:var(--zq-card);}
 .zq-day:focus-visible{outline:none;box-shadow:var(--zq-focus);}
 .zq-day-head{display:flex;align-items:center;justify-content:space-between;gap:4px;}
@@ -383,7 +387,8 @@ button[aria-busy="true"]{opacity:.62;cursor:progress;}
 }
 /* 清单：一条一行、行间细线 */
 .zq-agenda{display:flex;flex-direction:column;}
-.zq-agenda-row{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:12px;align-items:center;padding:11px 2px;border-bottom:1px solid var(--zq-border-soft);font-size:var(--zq-fs-base);}
+.zq-agenda-row{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:12px;align-items:center;padding:11px 8px;border-bottom:1px solid var(--zq-border-soft);border-radius:var(--zq-rs);font-size:var(--zq-fs-base);transition:background .12s ease;}
+.zq-agenda-row:hover{background:var(--zq-card-soft);}
 .zq-agenda-row:last-child{border-bottom:none;}
 .zq-agenda-row.is-done{opacity:.5;}
 .zq-agenda-time{color:var(--zq-text2);font-size:var(--zq-fs-sm);}
@@ -831,6 +836,10 @@ textarea#zq-ask-input{min-height:100px;}   /* 单行的输入框也是这个 id�
 .zq-composer-model:focus{border-color:var(--zq-border);}
 .zq-send{width:32px;height:32px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0;border:none;border-radius:999px;background:var(--zq-primary);color:var(--zq-on-primary);cursor:pointer;transition:opacity .12s ease,background .12s ease;}
 .zq-send:hover{background:var(--zq-primary-dark);}
+.zq-send:active:not(.is-busy){transform:scale(.96);}
+@media (prefers-reduced-motion:reduce){
+  .zq-btn:active,.zq-task-status:active,.zq-send:active{transform:none;}
+}
 /* 输入框空着时箭头变淡（点了也不会发 —— sendAiMessage 先看有没有字） */
 .zq-composer:has(#zq-draft:placeholder-shown) .zq-send:not(.is-busy){opacity:.35;}
 .zq-send.is-busy{cursor:default;}
@@ -1078,6 +1087,7 @@ button.zq-trace-more:hover{color:var(--zq-text);}
 .zq-seg{display:inline-flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--zq-border);border-radius:var(--zq-rs);background:var(--zq-card-soft);}
 .zq-seg>button{height:28px;padding:0 12px;border:none;border-radius:calc(var(--zq-rs) - 2px);background:transparent;color:var(--zq-text2);font:var(--zq-fw-regular) var(--zq-fs-xs)/1 var(--zq-fontBody);cursor:pointer;}
 .zq-seg>button:hover{color:var(--zq-text);}
+.zq-seg>button:active{background:var(--zq-tint);}
 .zq-seg>button.on,.zq-seg>button[aria-pressed="true"]{background:var(--zq-card);color:var(--zq-text);box-shadow:0 0 0 1px var(--zq-border),var(--zq-sh1);}
 /* 页签：下划线式 */
 .zq-tabs{display:flex;align-items:flex-end;gap:var(--zq-sp-5);border-bottom:1px solid var(--zq-border);}
@@ -1451,6 +1461,8 @@ button.zq-trace-more:hover{color:var(--zq-text);}
 .zq-search:focus-within{border-color:var(--zq-primary);}
 .zq-search .zq-ic{width:15px;height:15px;flex:none;display:inline-flex;}
 .zq-search input{flex:1;min-width:0;height:100%;padding:0;border:none;outline:none;background:transparent;color:var(--zq-text);font:inherit;font-size:var(--zq-fs-sm);}
+/* 外框已經在 :focus-within 變色。裡面再套全站 input:focus 的光環，就是輸入框裡又畫一個矩形（第二百二十七輪） */
+.zq-search input:focus{box-shadow:none;}
 .zq-search input::placeholder{color:var(--zq-text3);}
 .zq-task-more{height:32px;padding:0 12px;font-size:var(--zq-fs-sm);color:var(--zq-text2);}
 .zq-task-more[aria-expanded="true"],.zq-task-more.is-active{color:var(--zq-text);border-color:var(--zq-text3);}
@@ -1481,8 +1493,9 @@ button.zq-trace-more:hover{color:var(--zq-text);}
 .zq-task-remind{color:var(--zq-text3);font-size:var(--zq-fs-xs);}
 .zq-task-when.is-overdue{color:var(--zq-bad);}
 .zq-task-line.is-done .zq-task-quad,.zq-task-line.is-done .zq-task-pri,.zq-task-line.is-done .zq-task-when{color:var(--zq-text3);}
-.zq-task-status{display:inline-flex;align-items:center;height:22px;padding:0 9px;border:1px solid var(--zq-border);border-radius:999px;background:var(--zq-card);color:var(--zq-text2);font-size:var(--zq-fs-xs);white-space:nowrap;cursor:pointer;}
+.zq-task-status{display:inline-flex;align-items:center;height:26px;padding:0 10px;border:1px solid var(--zq-border);border-radius:999px;background:var(--zq-card);color:var(--zq-text2);font-size:var(--zq-fs-xs);white-space:nowrap;cursor:pointer;}
 .zq-task-status:hover{border-color:var(--zq-text3);color:var(--zq-text);}
+.zq-task-status:active{transform:translateY(1px);}
 .zq-task-status.is-doing{border-color:var(--zq-text3);color:var(--zq-text);}
 .zq-task-status:focus-visible{outline:none;box-shadow:var(--zq-focus);}
 .zq-task-acts{display:flex;justify-content:flex-end;gap:2px;opacity:0;transition:opacity .12s ease;}

@@ -73,6 +73,8 @@ class TasksLookTest {
         assertTrue(Integer.parseInt(min.group(1)) <= 680, "表格最小 " + min.group(1) + "px —— 最窄的桌面窗口里要横着滚");
         assertTrue(css.contains(".zq-task-line:hover .zq-task-acts,.zq-task-line:focus-within .zq-task-acts{opacity:1;}"),
                 "编辑 / 删除只在悬停时出现、键盘移过去看不见");
+        assertTrue(css.contains(".zq-search input:focus{box-shadow:none;}"),
+                "搜索框聚焦时里面又画了一圈 —— 外框已经在变色");
         int media = css.indexOf("@media (max-width: 760px){");
         assertTrue(media > 0 && css.indexOf(".zq-task-acts{opacity:1;}", media) > 0, "手机上没有悬停：编辑 / 删除要一直在");
         // 手机上一行不是一排格子：横着滚的话状态、时间、编辑删除都在屏幕外（第五十二轮暴力测试照出来的）
