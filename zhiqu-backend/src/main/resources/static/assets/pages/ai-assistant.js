@@ -45,14 +45,14 @@ async function bootAiAssistant() {
   bindAiDropZone();
 
   var addUrlBtn = $('#zq-add-url');
-  if (addUrlBtn) addUrlBtn.onclick = async function () { if (!state.notebookId) return toast('请先选择 Notebook', 'error'); var url = await askText({ title: '添加 URL 资料', label: '资料网址', placeholder: 'https://…', hint: '添加后将自动抓取网页内容并解析进当前 Notebook。', okText: '添加' }); if (!url || !url.trim()) return; safe('添加 URL', async function () { await api.post('/ai/notebooks/' + state.notebookId + '/sources', { url: url.trim() }); toast('已添加，正在抓取解析'); await loadAiSources(); }); };
+  if (addUrlBtn) addUrlBtn.onclick = async function () { if (!state.notebookId) return toast('先有一段对话，再添加网址', 'error'); var url = await askText({ title: '添加 URL 资料', label: '资料网址', placeholder: 'https://…', hint: '添加后将自动抓取网页内容并解析进当前对话。', okText: '添加' }); if (!url || !url.trim()) return; safe('添加 URL', async function () { await api.post('/ai/notebooks/' + state.notebookId + '/sources', { url: url.trim() }); toast('已添加，正在抓取解析'); await loadAiSources(); }); };
   var newNbBtn = $('#zq-new-notebook');
   if (newNbBtn) newNbBtn.onclick = function () {
     openModal({
-      title: '新建 Notebook',
+      title: '新对话',
       bodyHtml:
-        '<div class="zq-field"><label class="zq-label">名称</label><input id="zq-nb-name" class="zq-input" placeholder="例如：项目资料" value="新资料本"></div>'
-        + '<div class="zq-field"><label class="zq-label">说明（可选）</label><textarea id="zq-nb-desc" class="zq-textarea" placeholder="这个资料本用来收集什么"></textarea></div>'
+        '<div class="zq-field"><label class="zq-label">名称</label><input id="zq-nb-name" class="zq-input" placeholder="例如：今天要处理的事" value="新对话"></div>'
+        + '<div class="zq-field"><label class="zq-label">说明（可选）</label><textarea id="zq-nb-desc" class="zq-textarea" placeholder="这段对话用来处理什么"></textarea></div>'
         + '<div class="zq-modal-actions"><button type="button" class="zq-btn-ghost" id="zq-nb-cancel">取消</button><button type="button" class="zq-btn" id="zq-nb-ok">创建</button></div>',
       onMount: function (b, h) {
         var name = $('#zq-nb-name', b); try { name.select(); } catch (e) {}
@@ -63,7 +63,9 @@ async function bootAiAssistant() {
           safe('新建 Notebook', async function () {
             var nb = await api.post('/ai/notebooks', { title: title, description: description });
             setAiNotebookId(nb && nb.id ? nb.id : state.notebookId);
-            h.close(); await loadAiNotebooks(); await loadAiMessages(); toast('已新建 Notebook');
+            state.localChatId = '';
+            state.localChatTitle = '';
+            h.close(); await loadAiNotebooks(); await loadAiMessages(); toast('已新建对话');
           });
         };
       }
@@ -378,15 +380,20 @@ async function loadAiModelSelect() {
  */
 var AI_EXAMPLES = ['总结一下我上传的资料，列出要点', '根据这些资料，帮我制定下周的工作计划', '把刚才的结论整理到知识库里'];
 function aiEmptyState() {
+  if (state.localChatId && !ownedLocalNotebook()) {
+    return '<div data-ai-empty class="zq-ai-empty">'
+      + '<div class="zq-ai-empty-title">' + esc(state.localChatTitle || '这段对话') + '</div>'
+      + '这段对话记在文件夹里。这一轮先打开标题，正文还留在原来的记录里。</div>';
+  }
   if (state.aiNoModel) {
     return '<div data-ai-empty class="zq-ai-empty">'
-      + '<div class="zq-ai-empty-title">还没有可用的 AI 模型</div>'
-      + '到「设置 → AI 模型」里填一个（OpenAI 兼容、Anthropic、本地 Ollama 都行），回来就能用。'
-      + '<div class="zq-ai-empty-actions"><a class="zq-btn" href="#settings/models">去配置模型 →</a></div></div>';
+      + '<div class="zq-ai-empty-title">先接上一个模型</div>'
+      + '接上之后，直接说今天要做的事就行。'
+      + '<div class="zq-ai-empty-actions"><a class="zq-btn" href="#settings/models">去配置模型</a></div></div>';
   }
   return '<div data-ai-empty class="zq-ai-empty">'
-    + '<div class="zq-ai-empty-title">可以这样开始</div>'
-    + '左边新建 Notebook、上传资料，它就会照着你的资料回答；计划和知识库的改动都先给你确认。'
+    + '<div class="zq-ai-empty-title">今天先做哪一件</div>'
+    + '说一句就行。计划和写进知识库的改动，都会先给你看过再落地。'
     + '<div class="zq-ai-empty-actions is-examples">' + AI_EXAMPLES.map(function (t) {
       return '<button type="button" class="zq-btn-ghost" data-ai-example="' + esc(t) + '">' + esc(t) + '</button>';
     }).join('') + '</div></div>';
@@ -1810,6 +1817,7 @@ function renderAiMessages(opts) {
     var me = m.role === 'user';
     return '<div data-msg-idx="' + i + '" class="zq-msg ' + (me ? 'is-me' : 'is-ai') + '"><div data-msg-body="' + i + '" class="zq-msg-body">' + messageBodyHtml(m, i) + '</div></div>';
   }).join('');
+  host.classList.toggle('is-empty', !state.messages.length && historyLoaded());
   if (!state.messages.length) {
     host.innerHTML = moreRow + (historyLoaded() ? aiEmptyState() : '');
     $all('[data-ai-example]', host).forEach(function (b) {
@@ -1918,8 +1926,8 @@ function renderCurrentNotebookLabel() {
   var current = (state.notebooks || []).find(function (item) {
     return Number(item.id) === Number(state.notebookId);
   });
-  label.textContent = current ? '当前 Notebook：' + (current.title || '未命名') : '普通聊天（未选择 Notebook）';
-  label.title = current ? (current.title || '未命名') : '';   // 名字长时标题栏只显示开头，悬停看全名
+  label.textContent = localChatLabel(current) || (current ? (current.title || '未命名') : '本机对话');
+  label.title = label.textContent;
 }
 function renameNotebook(nb) {
   askText({ title: '重命名 Notebook', label: '名称', value: nb.title || '' }).then(function (name) {
@@ -2065,7 +2073,7 @@ async function downloadAiSource(sid, title) {
 async function loadAiSources() {
   var host = $('#zq-sources'); if (!host) return;
   if (!state.notebookId) {
-    host.innerHTML = '<div class="zq-ai-source-empty"><strong>尚未选择 Notebook</strong><span>新建 Notebook 后即可上传资料。</span></div>';
+    host.innerHTML = '<div class="zq-ai-source-empty"><strong>还没有上传</strong><span>这一段对话的文件会出现在这里。</span></div>';
     return;
   }
   var nbId = state.notebookId;
@@ -3537,6 +3545,105 @@ function paintWorkspaceChoice() {
   $('#zq-tier').title = '代码工作区的档位：' + (WS_MODE_DESC[mode] || '');
 }
 
+async function loadLocalChats() {
+  var host = $('#zq-local-chats');
+  if (!host) return;
+  var folders = knownFolders();
+  if (!state.folderOpen) state.folderOpen = {};
+  if (!folders.length) {
+    state.localSessions = [];
+    host.innerHTML = '<div class="zq-ai-empty-notebook"><strong>还没有文件夹</strong><span>选一个本机项目，命令行和代码助手的对话会列在它下面。</span></div>'
+      + '<button type="button" class="zq-local-folder-btn" data-add-folder="1">' + icon('plus') + '<span>添加文件夹</span></button>';
+    wireLocalChats(host);
+    return;
+  }
+  var blocks = [];
+  var flat = [];
+  for (var i = 0; i < folders.length; i++) {
+    var path = folders[i];
+    var data = null;
+    try { data = await api.get('/workspace/local-sessions?root=' + encodeURIComponent(path)); } catch (e) { data = null; }
+    var sessions = data && data.sessions || [];
+    sessions.forEach(function (s) { s.folder = path; });
+    flat = flat.concat(sessions);
+    if (state.folderOpen[path] == null) {
+      var current = wsStatus && (wsStatus.root || wsStatus.selectedRoot);
+      state.folderOpen[path] = current ? path === current : i === 0;
+    }
+    blocks.push({ path: path, name: (data && data.folder) || projectName(path), sessions: sessions, open: !!state.folderOpen[path] });
+  }
+  state.localSessions = flat;
+  host.innerHTML = blocks.map(function (f) {
+    var chats = f.open ? (f.sessions.length ? f.sessions.map(function (s) {
+      var on = state.localChatId === s.id;
+      return '<button type="button" class="zq-local-chat" data-local-chat="' + esc(s.id) + '"' + (on ? ' aria-current="true"' : '') + '>' + esc(s.title || '未命名对话') + '</button>';
+    }).join('') : '<div class="zq-local-empty">这个文件夹里还没有对话</div>') : '';
+    return '<div class="zq-local-folder' + (f.open ? ' is-open' : '') + '">'
+      + '<button type="button" class="zq-local-folder-btn" data-folder="' + esc(f.path) + '" aria-expanded="' + (f.open ? 'true' : 'false') + '" title="' + esc(f.path) + '">'
+      + icon('folder') + '<span>' + esc(f.name) + '</span></button>'
+      + '<div class="zq-local-folder-chats">' + chats + '</div></div>';
+  }).join('') + '<button type="button" class="zq-local-folder-btn" data-add-folder="1">' + icon('plus') + '<span>添加文件夹</span></button>';
+  wireLocalChats(host);
+}
+function knownFolders() {
+  var status = wsStatus || {};
+  var root = status.root || status.selectedRoot || '';
+  var more = [].concat(status.folders || [], recentProjects());
+  return [root].concat(more).filter(function (x, i, all) { return x && all.indexOf(x) === i; }).slice(0, 8);
+}
+function wireLocalChats(host) {
+  $all('[data-local-chat]', host).forEach(function (b) {
+    b.onclick = function () { openLocalChat(b.getAttribute('data-local-chat')); };
+  });
+  $all('[data-folder]', host).forEach(function (b) {
+    b.onclick = function () {
+      var path = b.getAttribute('data-folder');
+      state.folderOpen[path] = !state.folderOpen[path];
+      loadLocalChats();
+    };
+  });
+  var add = $('[data-add-folder]', host);
+  if (add) add.onclick = function () {
+    pickProjectFolder('', function (picked) {
+      rememberProject(picked);
+      if (wsStatus) switchWorkspace(modeForProject(wsStatus.selectedMode), picked);
+      else loadLocalChats();
+    });
+  };
+}
+function ownedLocalNotebook() {
+  var app = /^app-(\d+)$/.exec(state.localChatId || '');
+  return !!(app && (state.notebooks || []).some(function (item) { return Number(item.id) === Number(app[1]); }));
+}
+function localChatLabel(current) {
+  if (!state.localChatId || !state.localChatTitle) return '';
+  if (current && state.localChatId === 'app-' + current.id) return '';
+  return state.localChatTitle;
+}
+function openLocalChat(id) {
+  var sessions = state.localSessions || [];
+  state.localChatId = id;
+  var row = sessions.find(function (s) { return s.id === id; });
+  state.localChatTitle = row ? row.title : '';
+  var app = /^app-(\d+)$/.exec(id || '');
+  var owned = app && (state.notebooks || []).some(function (item) { return Number(item.id) === Number(app[1]); });
+  if (owned) {
+    setAiNotebookId(Number(app[1]));
+    rememberNotebook(state.notebookId);
+    clearPendingSources();
+    state.messages = [];
+    renderNotebooks();
+    renderAiMessages();
+    renderArtifacts([]);
+    loadAiMessages();
+  } else {
+    state.messages = [];
+    renderCurrentNotebookLabel();
+    renderAiMessages();
+  }
+  loadLocalChats();
+}
+
 function paintWorkspaceBar(status) {
   var bar = $('#zq-ws-bar'), tier = $('#zq-tier-pick');
   if (!bar) return;
@@ -3545,9 +3652,10 @@ function paintWorkspaceBar(status) {
   var only = !!(status && status.artifactOnly);   // 服务器上：没有文件夹，只有产物
   bar.hidden = !status || (only && (status.selectedMode || 'OFF') === 'OFF');   // 只剩一句说明：close 时没什么可说
   if (tier) tier.hidden = !status;
-  if (!status) return;
+  if (!status) { loadLocalChats(); return; }
   $('#zq-ws-project').hidden = !inDesktop() || only;   // 选择文件夹只在桌面应用里
   paintWorkspaceChoice();
+  loadLocalChats();
   $('#zq-ws-project').onclick = function () { toggleProjectMenu(); };
   $('#zq-tier').onclick = function () { toggleTierMenu(); };
   var mode = status.selectedMode || 'OFF';

@@ -5,7 +5,7 @@ const src = fs.readFileSync(process.argv[2], 'utf8');
 const a = src.indexOf('  var TASK_REMIND = ');
 const b = src.indexOf('  function taskFormHtml(', a);
 if (a < 0 || b < 0) throw new Error('抠不到 taskFormPayload');
-const { taskFormPayload, TASK_REMIND } = new Function(src.slice(a, b) + '\nreturn { taskFormPayload, TASK_REMIND };')();
+const { taskFormPayload, TASK_REMIND, remindWouldSend } = new Function(src.slice(a, b) + '\nreturn { taskFormPayload, TASK_REMIND, remindWouldSend };')();
 let fail = 0;
 function judge(name, got, want) {
   const g = JSON.stringify(got), w = JSON.stringify(want);
@@ -78,6 +78,11 @@ judge('编辑：改了的字段用新的', [r.body.title, r.body.deadline], ['�
 judge('编辑：没动的旧提醒时间（早就提醒过了）不拦', err(r), null);
 judge('编辑：改成另一个过去的时间：拦', !!err(taskFormPayload(form({ reminderTime: '2026-09-19T21:00' }), NOW, before)), true);
 judge('编辑：不出现每周重复', taskFormPayload(form({ repeatWeeks: '4', startTime: '2026-10-05T19:00' }), NOW, before).body.repeatWeeks, undefined);
+
+judge('还没填截止、也没填提醒时间：先不说发不出去', remindWouldSend({ deadline: '', reminderTime: '', mode: TASK_REMIND.DEFAULT }), false);
+judge('填了提醒时间：就算选了不提醒，到点那一次还是会发', remindWouldSend({ deadline: '', reminderTime: '2026-10-08T19:00', mode: TASK_REMIND.NONE }), true);
+judge('有截止、模式不是不提醒：要说', remindWouldSend({ deadline: '2026-10-08T22:00', reminderTime: '', mode: TASK_REMIND.DEFAULT }), true);
+judge('有截止但选了不提醒、也没有单独的提醒时间：不说', remindWouldSend({ deadline: '2026-10-08T22:00', reminderTime: '  ', mode: TASK_REMIND.NONE }), false);
 
 if (fail) { console.log(fail + ' 条红'); process.exit(1); }
 console.log('ALL-GREEN');

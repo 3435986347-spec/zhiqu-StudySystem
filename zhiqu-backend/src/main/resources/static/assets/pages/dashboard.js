@@ -28,13 +28,14 @@ async function bootDashboard() {
   if (seq !== state.dashSeq) { await pomo; return; }
   var sum = data.summary || {};
   var statNums = $all('.zq-stat-num');
-  if (statNums[0]) statNums[0].textContent = sum.pendingToday == null ? sum.todayTasks || 0 : sum.pendingToday;
-  if (statNums[1]) statNums[1].textContent = sum.overdue || 0;
+  paintStat(statNums[0], sum.pendingToday == null ? sum.todayTasks || 0 : sum.pendingToday);
+  paintStat(statNums[1], sum.overdue || 0);
   // 逾期：大于 0 时标签旁边一个红点（第四十八轮；原来数字写死大红，0 也红）
   var overdueCard = $('#zq-stat-overdue');
   if (overdueCard) overdueCard.classList.toggle('is-alert', (sum.overdue || 0) > 0);
-  if (statNums[2]) statNums[2].textContent = sum.remindersToday || 0;
-  if (statNums[3]) statNums[3].textContent = (sum.routineDone || 0) + '/' + (sum.routineTotal || 0);
+  paintStat(statNums[2], sum.remindersToday || 0);
+  paintStat(statNums[3], (sum.routineDone || 0) + '/' + (sum.routineTotal || 0));
+  state.looseCount = (data.quadrants || []).reduce(function (n, row) { return n + Number(row.total || 0); }, 0);
   // 进度条原来是设计稿写死的 width:60%（0/0、0/1 都显示六成，2026-10-03 走主流程看到的）
   var routineBar = $('#zq-routine-bar');
   if (routineBar) routineBar.style.width = (sum.routineTotal ? Math.min(100, Math.round(100 * (sum.routineDone || 0) / sum.routineTotal)) : 0) + '%';
@@ -172,6 +173,18 @@ function showDay(date) {
   });
   renderToday(d.items || [], d.date);
 }
+function paintStat(el, text) {
+  if (!el) return;
+  el.textContent = String(text);
+  el.classList.toggle('is-zero', el.textContent === '0' || el.textContent === '0/0');
+}
+/** 今天的清单是空的、四象限里却还有事：不要只说「没有安排」，把人指到下面（第二百二十六轮）。 */
+function todayBlank(isToday) {
+  var loose = isToday ? Number(state.looseCount) || 0 : 0;
+  if (!isToday) return '这一天没有安排';
+  if (loose > 0) return '今天的日程还空着，四象限里还有 ' + loose + ' 件可以排进来';
+  return '今天暂时没有安排';
+}
 function renderToday(items, date) {
   var host = $('#zq-today');
   if (!host) return;
@@ -192,7 +205,7 @@ function renderToday(items, date) {
       + '<span class="zq-agenda-desc">' + esc(x.description || fmtDate(x.deadline)) + '</span></div></div>'
       + (future ? '<span></span>' : '<button class="zq-btn-ghost zq-agenda-btn" data-task-done="' + esc(x.id || '') + '" data-kind="' + esc(x.kind || '') + '" data-date="' + esc(date || '') + '">' + (done ? '已完成' : '完成') + '</button>')
       + '</div>';
-  }).join('') : empty(isToday ? '今天暂时没有安排' : '这一天没有安排');
+  }).join('') : empty(todayBlank(isToday));
   $all('[data-task-done]', host).forEach(function (btn) {
     btn.onclick = function () {
       var id = btn.getAttribute('data-task-done');

@@ -84,6 +84,8 @@ judge('一行里没有内联样式（列宽只在样式表里写一处）', !/st
 judge('标题转义了、点标题就编辑；编辑 / 删除是两个图标按钮、读屏念得出是哪一条',
   row.includes('class="zq-task-title" data-edit-task="7"') && row.includes('写&lt;b&gt;周报&lt;/b&gt;') && !row.includes('<b>')
   && row.includes('aria-label="编辑「写&lt;b&gt;周报&lt;/b&gt;」"') && row.includes('class="zq-icon-btn is-danger" data-del-task="7"') && row.includes('<svg pencil>') && row.includes('<svg trash-2>'), row);
+judge('标题上的提示是任务名本身：字没被截断时不再盖一层「编辑」（铅笔按钮仍是「编辑」）',
+  row.includes('class="zq-task-title" data-edit-task="7" title="写&lt;b&gt;周报&lt;/b&gt;"') && (row.match(/title="编辑"/g) || []).length === 1, row);
 judge('象限是小圆点 + 名字（类名，不是整块彩色底）', row.includes('<span class="zq-task-quad"><i class="q1"></i>重要且紧急</span>'), row);
 judge('过了截止时间、没做完：截止红字，提醒是下面一行小字', row.includes('zq-task-when zq-num is-overdue')
   && row.includes('>10-09 09:00</span>') && row.includes('class="zq-task-remind zq-num" title="提醒时间">提醒 10-09 08:30</span>'), row);
