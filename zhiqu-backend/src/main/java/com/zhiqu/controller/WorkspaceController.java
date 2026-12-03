@@ -6,6 +6,7 @@ import com.zhiqu.security.LocalRequest;
 import com.zhiqu.security.SecurityUtils;
 import com.zhiqu.service.workspace.WorkspaceFolderDialog;
 import com.zhiqu.service.workspace.WorkspaceRegistry;
+import com.zhiqu.service.workspace.LocalSessionIndex;
 import com.zhiqu.service.workspace.WorkspaceService;
 import com.zhiqu.service.workspace.WorkspaceSettingsStore;
 import jakarta.servlet.http.HttpServletRequest;
@@ -82,6 +83,26 @@ public class WorkspaceController {
      * <p>没开的时候<b>也要如实说明原因</b>：用户在配置里写了 mode 却看不到工作区时，
      * 必须能知道是哪一条前置没满足，而不是以为功能坏了。
      */
+    /**
+     * 当前选中文件夹里的本机会话（命令行和应用写在 .zhiqu/setup.json）。不读别的目录，也不读记录正文。
+     */
+    @GetMapping("/local-sessions")
+    public Result<Map<String, Object>> localSessions(@RequestParam(required = false) String root) {
+        requireLocal();
+        java.nio.file.Path path = workspace().access().root();
+        if (root != null && !root.isBlank()) {
+            java.nio.file.Path asked = java.nio.file.Path.of(root);
+            path = asked.isAbsolute() && java.nio.file.Files.isDirectory(asked) ? asked : null;
+        }
+        Map<String, Object> row = new LinkedHashMap<>();
+        String folder = "";
+        if (path != null && path.getFileName() != null) folder = path.getFileName().toString();
+        row.put("path", path == null ? "" : path.toString());
+        row.put("folder", folder);
+        row.put("sessions", LocalSessionIndex.read(path));
+        return Result.success(row);
+    }
+
     @GetMapping("/status")
     public Result<Map<String, Object>> status() {
         requireTierAccess();
