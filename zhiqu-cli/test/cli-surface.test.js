@@ -152,6 +152,41 @@ test('交互输入框铺满终端，长输入在框内横向滚动且不越界',
   ui.close();
 });
 
+// 用户 2026-12-03：连续按两下退格，框上面那一行就被吞掉、整个框往上挪一行。
+// readline 整行重画（退格、方向键、字长过一行）时按自己记的行数挪光标，和框的位置对不上。
+test('输入框里退格、挪光标、长输入都不吞掉框上面的输出', async () => {
+  for (const live of [false, true]) {
+    const { ui, vt, input } = tty(40, { composer: true });
+    ui.line('第一行输出');
+    ui.line('第二行输出');
+    if (live) ui.beginLive(); else ui.askComposer();
+    await tick();
+    const keep = () => {
+      const all = vt.lines().join('\n');
+      assert.ok(all.includes('第一行输出') && all.includes('第二行输出'), `${live ? '干活时' : '空闲时'}：\n${all}`);
+      assert.equal(vt.lines().filter((line) => line.startsWith('╭')).length, 1, all);
+    };
+    for (const ch of 'hello') await type(input, ch);
+    for (let i = 0; i < 3; i++) { await type(input, '\x7f'); keep(); }
+    await type(input, '\x7f\x7f');
+    keep();
+    assert.equal(ui.rl.line, '');
+    for (const ch of 'abc') await type(input, ch);
+    await type(input, '\x1b[D');
+    await type(input, '\x7f');
+    keep();
+    assert.equal(ui.rl.line, 'ac');
+    await type(input, '\x05\x7f\x7f');
+    assert.equal(ui.rl.line, '');
+    for (const ch of 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ') await type(input, ch);
+    keep();
+    await type(input, '\x7f\x7f');
+    keep();
+    assert.ok(vt.lines().some((line) => line.includes('ABCDEFGH ')), vt.lines().join('\n'));
+    ui.close();
+  }
+});
+
 test('输入光标是黑底白字方块，移动到字符上时字符变白', async () => {
   const { ui, input, chunks } = tty(20, { composer: true, color: true });
   ui.beginLive();

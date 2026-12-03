@@ -186,8 +186,12 @@ export class Ui {
       if (this.pasteKey(s, key || {})) return;
       if (this.menuKey(key || {})) return;
       if (this.liveKey(key || {})) return;
-      for (const listener of originals) listener.call(input, s, key);
-      this.afterKey();
+      const k = key || {};
+      // 回车、Ctrl+C / D / L 照旧让 readline 自己写（换行、收尾、清屏都靠它）；其余的键只改字，框自己重画
+      const own = k.name === 'return' || k.name === 'enter' || (k.ctrl && ['c', 'd', 'l'].includes(k.name));
+      const drawn = own ? (originals.forEach((listener) => listener.call(input, s, key)), true)
+        : this.quietly(() => { for (const listener of originals) listener.call(input, s, key); });
+      this.afterKey(drawn);
     });
   }
 
@@ -252,8 +256,21 @@ export class Ui {
   /** 短的一行原样进输入行；有换行或者很长就放一个占位，回车时换回原文。 */
   insertPaste(text) {
     if (!text) return;
-    this.rl.write(this.pasteSlot(text));
-    this.afterKey();
+    this.afterKey(this.quietly(() => this.rl.write(this.pasteSlot(text))));
+  }
+
+  /**
+   * 输入框开着时，让 readline 只改 rl.line / rl.cursor、不往屏幕上画；返回 readline 有没有画。
+   * 框只显示光标附近的一行，readline 却按整段原文算光标在第几行：退格、方向键、翻历史时它整行重画，
+   * 先按它记的行数往上挪 —— 和框的位置对不上，每按一下就吞掉框上面一行输出（用户 2026-12-03：「连续按两下删除键就把上面一行吞掉」）；
+   * 字长过一行之后，打字也一样。readline 不画，光标就一直停在框里那一行，接着由框整块重画。
+   */
+  quietly(fn) {
+    if (!this.usesComposer()) { fn(); return true; }
+    const output = this.rl.output;
+    this.rl.output = null;
+    try { fn(); } finally { this.rl.output = output; }
+    return false;
   }
 
   /** 输入行里放什么：短的一行原样；有换行或者很长就是一个占位（回车时 expandPastes 换回原文）。 */
@@ -336,7 +353,7 @@ export class Ui {
   }
 
   /** 每次按键之后：输入还是「/ 开头、没空格」就按它筛，否则收起菜单。输入框开着时顺手把框的宽度画齐。 */
-  afterKey() {
+  afterKey(drawn = true) {
     if (!this.rl) return;
     const line = this.rl.line;
     if (this.dismissed !== null && line !== this.dismissed) this.dismissed = null;
@@ -354,7 +371,7 @@ export class Ui {
       else this.menu = { items, sel };
     }
     if (menuChanged || this.usesComposer()) {
-      if (this.usesComposer()) this.composerDirty = true;
+      if (this.usesComposer() && drawn) this.composerDirty = true;
       this.refreshComposer();
     }
   }
@@ -1479,7 +1496,7 @@ export class Ui {
       this.cursorHidden = true;
       this.output.write('\u001b[?25l');
     }
-    this.rl.prevRows = 1;
+    this.rl.prevRows = 0;
     this.composerDirty = false;
     this.composerCols = this.cols();
   }
