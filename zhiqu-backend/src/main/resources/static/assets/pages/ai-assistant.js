@@ -3924,10 +3924,12 @@ function switchWorkspace(mode, root) {
   // 桌面应用的档位和文件夹记在这台电脑上，不改服务器的工作区（服务器碰不到用户的磁盘）
   if (inDesktop()) {
     var folders = (wsStatus && wsStatus.folders) || [];
-    if (root && folders.length && folders.indexOf(root) < 0) {
+    var known = listedFolder(folders, root);
+    if (root && folders.length && !known) {
       toast('这个文件夹还没在本机授权过：用「选择文件夹…」再选一次它就行', 'error');
       return;
     }
+    if (known) root = known;
     try {
       localStorage.setItem('zq.desktop.mode', mode);
       if (root) localStorage.setItem('zq.desktop.folder', root);
@@ -3981,8 +3983,21 @@ function isProvisionalTitle(title) {
   var t = String(title || '').trim();
   return t === '新对话' || t === '默认 Notebook' || t === '未命名聊天' || t === '未命名对话';
 }
+/** Windows 盘符和 UNC 不区分大小写，斜杠两边都能写。Linux 上只差大小写的两个目录仍是两个。 */
+function folderKey(path) {
+  var text = String(path || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+  if (/^[a-zA-Z]:\//.test(text) || text.slice(0, 2) === '//') text = text.toLowerCase();
+  return text;
+}
 function sameFolder(a, b) {
-  return String(a || '').replace(/[\\/]+$/, '') === String(b || '').replace(/[\\/]+$/, '');
+  var left = folderKey(a), right = folderKey(b);
+  return !!left && left === right;
+}
+function listedFolder(list, path) {
+  var key = folderKey(path);
+  if (!key) return '';
+  for (var i = 0; i < (list || []).length; i++) if (folderKey(list[i]) === key) return list[i];
+  return '';
 }
 function folderDrafts() {
   try {
@@ -4417,7 +4432,11 @@ function knownFolders() {
   var status = wsStatus || {};
   var root = status.root || status.selectedRoot || '';
   var more = [].concat(status.folders || [], recentProjects());
-  return [root].concat(more).filter(function (x, i, all) { return x && all.indexOf(x) === i; }).slice(0, 20);
+  return [root].concat(more).filter(function (x, i, all) {
+    if (!x) return false;
+    for (var j = 0; j < i; j++) if (sameFolder(all[j], x)) return false;
+    return true;
+  }).slice(0, 20);
 }
 function wireLocalChats(host) {
   $all('[data-local-chat]', host).forEach(function (b) {
@@ -4586,11 +4605,15 @@ function toggleProjectMenu() {
   function toProject(picked) { switchWorkspace(modeForProject(wsStatus.selectedMode), picked); }
   // 桌面里只列外壳真的授权过的：最近项目里可能留着网页那会儿的路径（服务器上的目录），
   // 在桌面上点它只会得到一句「没授权过」—— 那不如不列
-  var recents = recentProjects().filter(function (r) { return !desktop || (wsStatus.folders || []).indexOf(r) >= 0; });
-  var list = [root].concat(desktop ? (wsStatus.folders || []) : []).concat(recents).filter(function (x, i, all) { return x && all.indexOf(x) === i; });
+  var recents = recentProjects().filter(function (r) { return !desktop || listedFolder(wsStatus.folders || [], r); });
+  var list = [root].concat(desktop ? (wsStatus.folders || []) : []).concat(recents).filter(function (x, i, all) {
+    if (!x) return false;
+    for (var j = 0; j < i; j++) if (sameFolder(all[j], x)) return false;
+    return true;
+  });
   menu.innerHTML = (list.length ? '<div class="zq-ws-menu-head">最近的项目</div>' : '')
     + list.map(function (r) {
-      return '<button type="button" role="menuitem" class="zq-ws-menu-item" data-ws-root="' + esc(r) + '"' + (r === root ? ' aria-current="true"' : '') + ' title="' + esc(r) + '">'
+      return '<button type="button" role="menuitem" class="zq-ws-menu-item" data-ws-root="' + esc(r) + '"' + (sameFolder(r, root) ? ' aria-current="true"' : '') + ' title="' + esc(r) + '">'
         + icon('folder') + '<span class="zq-ws-menu-name">' + esc(projectName(r)) + '</span><span class="zq-ws-menu-path">' + esc(r) + '</span></button>';
     }).join('')
     + '<div class="zq-ws-menu-sep"></div>'
@@ -4729,7 +4752,7 @@ async function loadDesktopWorkspace() {
     if (WS_MODE_ORDER.indexOf(savedMode) >= 0) mode = savedMode;
     root = localStorage.getItem('zq.desktop.folder') || '';
   } catch (e) { /* 没有就关着 */ }
-  if (folders.indexOf(root) < 0) root = folders[0] || '';
+  root = listedFolder(folders, root) || folders[0] || '';
   var available = !!(st && st.available);
   paintWorkspaceBar({
     selectedMode: mode, selectedRoot: root, folders: folders, desktop: true, available: available,
@@ -4935,4 +4958,4 @@ function pumpSendQueue() {
 
 // 给测试直接 import 的纯函数（第三十七轮）：step-note-check.js（执行轨迹里一条叙述的转义）、diff-check.js（改动草稿的逐行对比）。
 // 它们只用到 esc —— 测试 bind 一个只有 esc 的 sh 就能跑。
-export { traceStepsHtml, traceActivitySummary, mergeTraceStep, diffLines, diffHtml, generatedFilesHtml, chatTurnFilesHtml, attachmentTileHtml, sentFileTileHtml, sideFileGridHtml, panelArtifactCards, genPreviewKind, genPreviewNode, humanSize, earlierGeneratedFiles, earlierFilesCard, listedFolderSession, isProvisionalTitle, parseSlash, slashMatches, slashBlocked, bindSlash, paintSlash, sendAiMessage, paintWorkspaceBar, createDecisionView, decisionComplete, decisionPayload };
+export { traceStepsHtml, traceActivitySummary, mergeTraceStep, diffLines, diffHtml, generatedFilesHtml, chatTurnFilesHtml, attachmentTileHtml, sentFileTileHtml, sideFileGridHtml, panelArtifactCards, genPreviewKind, genPreviewNode, humanSize, earlierGeneratedFiles, earlierFilesCard, listedFolderSession, isProvisionalTitle, sameFolder, listedFolder, parseSlash, slashMatches, slashBlocked, bindSlash, paintSlash, sendAiMessage, paintWorkspaceBar, createDecisionView, decisionComplete, decisionPayload };
