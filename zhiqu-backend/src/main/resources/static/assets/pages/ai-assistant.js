@@ -3346,10 +3346,14 @@ async function sendAiMessage(queuedText) {
   if (queuedText != null && typeof queuedText !== 'string') queuedText = null;
   var inp = $('#zq-draft'), txt = String(queuedText != null ? queuedText : (inp && inp.value) || '').trim();
   if (!txt) return;
+  // 连点发送：这一下还没进「正在回答」之前，后几次丢掉。已经在回答的不挡，下面会排队。
+  var streamingNow = state.aiSending || (state.messages || []).some(function (m) { return m.status === 'STREAMING'; });
+  if (state.sendEntering && !streamingNow && queuedText == null) return;
+  if (!streamingNow && queuedText == null) state.sendEntering = true;
   // 斜杠命令和选文件夹只在桌面应用里（第一百三十一轮，用户：网页上没有）。网页里 / 开头就是一句话
   var slash = inDesktop() && queuedText == null ? parseSlash(inp.value) : null, codeCommand = null;
   closeSlashMenu();
-  if (slash && !slash.def.turn) { runLocalSlash(slash); return; }
+  if (slash && !slash.def.turn) { state.sendEntering = false; runLocalSlash(slash); return; }
   // 正在回答时又发了一条（第一百三十二轮）：普通的话排进队列，这一轮结束自动发。
   // 原来这里是 `if (state.aiSending) return;` —— 字被吃掉了，用户以为发出去了。
   // 命令（/review 这种要起一轮的）不排：一轮没完不发新的一轮，字留着，等完了再按
@@ -3366,7 +3370,7 @@ async function sendAiMessage(queuedText) {
   }
   if (slash) {
     var blocked = slashBlocked(slash.def);
-    if (blocked) { toast(blocked, 'error'); return; }   // 字留着，切好了接着发；没叫模型
+    if (blocked) { state.sendEntering = false; toast(blocked, 'error'); return; }   // 字留着，切好了接着发；没叫模型
     codeCommand = slash.def.name.slice(1);
   }
   // 看着文件夹里的原文时再发送：在同一个文件夹里新开一段，不把这句话写进那段旧记录，也不挪到「只聊天」。
@@ -3377,7 +3381,7 @@ async function sendAiMessage(queuedText) {
     state.messages = [];
     if (stayFolder) {
       var opened = await startFolderChat(stayFolder);
-      if (!opened) return;
+      if (!opened) { state.sendEntering = false; return; }
     } else {
       state.localChatId = '';
       state.localChatTitle = '';
@@ -3392,6 +3396,7 @@ async function sendAiMessage(queuedText) {
     try {
       await ensureFreshNotebook();
     } catch (e) {
+      state.sendEntering = false;
       toast('没能开始新对话：' + ((e && e.message) || '请稍后再试'), 'error');
       return;
     }
@@ -3402,7 +3407,7 @@ async function sendAiMessage(queuedText) {
   }
   var desktopTurn = inDesktop() && (codeCommand || codeModeOn());
   if (watchTitle && state.notebookId != null && !desktopTurn) watchAutoTitle(state.notebookId);
-  if (desktopTurn) return sendDesktopTurn(txt, codeCommand);
+  if (desktopTurn) { state.sendEntering = false; return sendDesktopTurn(txt, codeCommand); }
   // 草稿等服务器确认收到了这条消息（任一事件带 userMessageId）才删；没收到就把字放回输入框（第十五轮）。
   // 原来一按发送就清空：没配模型、被限流、一刷新，这句话就没了。
   if (state.chatDraft) state.chatDraft.flush();
@@ -3411,6 +3416,7 @@ async function sendAiMessage(queuedText) {
   setDraftHeight(inp, DRAFT_BASE_HEIGHT); // 收回单行，否则清空后仍撑着上一条的高度
   paintSlash();
   state.aiSending = true;
+  state.sendEntering = false;
   markPendingSend(txt);   // 中途被导航打断的话，回来能知道「这一条没落地」
   stopStreamWatch();   // SSE 接管，轮询再跑就会和它抢着改同一批消息
   var sendButton = $('#zq-send');
@@ -4032,8 +4038,53 @@ function draftPlaceholder() {
     ? '给 AI 发消息（⌘/Ctrl + 回车发送，回车换行，/ 看命令）'
     : '今天想先处理什么？';
 }
+var folderChatFlight = null;
+function vacantFolderChat(folder) {
+  var found = null;
+  (state.notebooks || []).forEach(function (nb) {
+    if (!nb || nb.id == null || !nb.folderPath || !sameFolder(nb.folderPath, folder)) return;
+    if (!isProvisionalTitle(nb.title)) return;
+    found = nb;
+  });
+  return found;
+}
+function showFolderNotebook(nb, folder) {
+  selectFolder(folder);
+  if (!state.folderOpen) state.folderOpen = {};
+  state.folderOpen[folder] = true;
+  state.freshChat = false;
+  state.transcriptOnly = false;
+  state.transcriptMissing = false;
+  state.localChatId = 'app-' + nb.id;
+  state.localChatTitle = nb.title || '未命名聊天';
+  state.localChatFolder = folder;
+  setAiNotebookId(nb.id);
+  rememberNotebook(nb.id);
+  state.messages = [];
+  messageLoadRevision++;
+  state.historyOf = { notebookId: nb.id };
+  clearPendingSources();
+  renderCurrentNotebookLabel();
+  renderAiMessages();
+  renderArtifacts([]);
+  loadLocalChats();
+  var draft = $('#zq-draft');
+  if (draft) {
+    draft.placeholder = draftPlaceholder();
+    draft.focus();
+  }
+  return nb.id;
+}
 async function startFolderChat(folder) {
   if (!folder) return null;
+  if (folderChatFlight) return folderChatFlight;
+  var vacant = vacantFolderChat(folder);
+  if (vacant) return showFolderNotebook(vacant, folder);
+  folderChatFlight = openNewFolderChat(folder);
+  try { return await folderChatFlight; }
+  finally { folderChatFlight = null; }
+}
+async function openNewFolderChat(folder) {
   selectFolder(folder);
   if (!state.folderOpen) state.folderOpen = {};
   state.folderOpen[folder] = true;
