@@ -950,7 +950,7 @@ html[data-zq-mode="dark"] .zq-attach-page{background:
 .zq-status-name{min-width:0;color:var(--zq-text);}
 .zq-status-row[data-todo="done"] .zq-status-name{color:var(--zq-text3);text-decoration:line-through;}
 .zq-status-row.is-hint .zq-status-verb{color:var(--zq-text3);}
-.zq-status-chip{padding:1px 6px;border-radius:6px;background:var(--zq-card-soft);color:var(--zq-text);font-family:var(--zq-fontMono);font-size:var(--zq-fs-xs);}
+.zq-status-chip{padding:1px 6px;border-radius:6px;background:var(--zq-card-soft);color:var(--zq-text);font-family:var(--zq-fontM);font-size:var(--zq-fs-xs);}
 .zq-trace-step{border-radius:var(--zq-rs);}
 .zq-trace-line{display:flex;align-items:center;gap:8px;min-width:0;padding:3px 6px;font-size:var(--zq-fs-sm);color:var(--zq-text2);line-height:1.5;border-radius:var(--zq-rs);}
 details.zq-trace-step>summary{cursor:pointer;list-style:none;user-select:none;}
@@ -1075,6 +1075,8 @@ html[data-zq-mode="dark"] .zq-file-card:hover{background:#3A3A3C;}
 .zq-ai-cols{flex:1;display:flex;min-height:0;align-items:stretch;}
 /* 两侧面板：展开时的宽度只写在这里（setupPanels 读算出来的 flex-basis 当展开宽度）；手机上浮在对话上面，要和页面同一个不透明的底色 */
 .zq-ai-side{flex:0 0 218px;min-width:0;border-right:1px solid var(--zq-border-soft);background:var(--zq-bg);display:flex;flex-direction:column;overflow-y:auto;}
+/* 左栏展开文件夹时先留好滚动槽，标题按钮和列表行不因出现滚动条而变窄；44px收起竖条沿用原来的隐藏溢出。 */
+.zq-ai-side[data-zq-collapse="left"]:not(.zq-collapsed){overflow-y:scroll!important;scrollbar-gutter:stable;}
 .zq-ai-side[data-zq-collapse="right"]{flex-basis:380px;margin:10px 10px 10px 0;border:1px solid var(--zq-border);border-radius:16px;background:var(--zq-card);box-shadow:0 1px 2px color-mix(in srgb, var(--zq-text) 6%, transparent);overflow:hidden;}
 .zq-ai-side[data-zq-collapse="right"]>.zq-cbtn,
 .zq-ai-side[data-zq-collapse="right"]>.zq-rail{display:none!important;}
