@@ -103,6 +103,12 @@ public interface AiService {
     /** 删除单条聊天消息 */
     void deleteChatMessage(Long userId, Long messageId);
 
+    /**
+     * 用第一句话给还没起名的对话起标题，并写回去。已经有名字就原样返回，失败返回空串。
+     * 桌面本机这一轮不走 streamChat，页面在发出第一句时调这个，不必等整轮结束。
+     */
+    String suggestChatTitle(Long userId, Long notebookId, String message);
+
     /** 手动保存长期记忆 */
     void saveMemory(Long userId, String memoryText);
 

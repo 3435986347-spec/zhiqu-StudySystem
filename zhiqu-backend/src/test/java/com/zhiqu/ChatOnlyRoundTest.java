@@ -67,6 +67,12 @@ class ChatOnlyRoundTest {
                 "发出去的文件没有记在那条消息上");
         assertTrue(svc.contains("maybeAutoTitle(userId, notebookId, config, limitedMessage,"),
                 "第一句话之后没有去起标题");
+        assertTrue(Files.readString(Path.of("src/main/java/com/zhiqu/service/ai/ChatTitle.java")).contains("不要复述原话"),
+                "标题还是在复述用户的原话");
+        assertTrue(js.contains("/auto-title"), "桌面这一轮结束前没有去请模型起标题");
+        assertTrue(js.contains("function titleRollHtml"), "新标题不是从左到右滚出来的");
+        assertTrue(css.contains(".zq-title-roll>span{"), "标题滚动没有进样式表");
+        assertFalse(js.contains("function retitleIfProvisional"), "桌面还在用第一句话的前 20 个字当标题");
         assertTrue(svc.contains("writeContext.history().isEmpty() && !writeContext.historyFull()"),
                 "被截空的历史也会被当成第一句话");
         assertFalse(js.contains("这段记录只供查看"), "文件夹里的记录还在说发送会另开一段只聊天");

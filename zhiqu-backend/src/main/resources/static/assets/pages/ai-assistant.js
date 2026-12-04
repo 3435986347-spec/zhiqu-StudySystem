@@ -2401,7 +2401,11 @@ function renderCurrentNotebookLabel() {
   if (!label || label.getAttribute('data-editing') === '1') return;
   var text = currentChatTitle();
   var node = label.querySelector('.zq-chat-title-text');
-  if (node) node.textContent = text;
+  var roll = rollingTitle(state.notebookId);
+  if (node) {
+    if (roll) node.innerHTML = titleRollHtml(text);
+    else node.textContent = text;
+  } else if (roll) label.innerHTML = titleRollHtml(text);
   else label.textContent = text;
   label.title = (state.notebookId != null && !state.transcriptOnly) || (state.transcriptOnly && state.localChatId) ? '点击修改标题' : text;
 }
@@ -3034,7 +3038,6 @@ async function finishDesktopTurn(st, result) {
   localCall({ action: 'ack', runId: st.runId }).catch(function () {});
   endTurn(st);
   if (st.sameNb()) { await loadAiMessages(); await renderAgentPanels(); loadLocalChats(); }
-  await retitleIfProvisional(st.nb, info.message);
 }
 async function resumeDesktopTurn(info) {
   if (!inDesktop() || currentTurn()) return;
@@ -3664,7 +3667,11 @@ async function sendAiMessage(queuedText) {
   }
   var desktopTurn = inDesktop() && (codeCommand || codeModeOn());
   if (watchTitle && state.notebookId != null && !desktopTurn) watchAutoTitle(state.notebookId);
-  if (desktopTurn) { state.sendEntering = false; return sendDesktopTurn(txt, codeCommand); }
+  if (desktopTurn) {
+    if (watchTitle && state.notebookId != null) requestAutoTitle(state.notebookId, txt);
+    state.sendEntering = false;
+    return sendDesktopTurn(txt, codeCommand);
+  }
   // 草稿等服务器确认收到了这条消息（任一事件带 userMessageId）才删；没收到就把字放回输入框（第十五轮）。
   // 原来一按发送就清空：没配模型、被限流、一刷新，这句话就没了。
   if (state.chatDraft) state.chatDraft.flush();
@@ -4230,17 +4237,41 @@ function paintWorkspaceChoice() {
   $('#zq-tier').title = '代码工作区的档位：' + (WS_MODE_DESC[mode] || '');
 }
 
-async function retitleIfProvisional(notebookId, message) {
-  if (notebookId == null) return;
+function titleRollHtml(text) {
+  return '<span class="zq-title-roll">' + Array.from(String(text || '')).map(function (ch) {
+    return '<span>' + esc(ch) + '</span>';
+  }).join('') + '</span>';
+}
+function rollingTitle(notebookId) {
+  return state.rollTitleId != null && Number(state.rollTitleId) === Number(notebookId);
+}
+function revealTitle(notebookId, title) {
   var nb = (state.notebooks || []).find(function (x) { return Number(x.id) === Number(notebookId); });
-  if (!nb || !isProvisionalTitle(nb.title)) return;
-  var next = String(message || '').trim().split(/\r?\n/)[0].replace(/\s+/g, ' ').trim();
-  if (next.length > 20) next = next.slice(0, 20).trim();
-  if (!next || isProvisionalTitle(next)) return;
-  try { await api.put('/ai/notebooks/' + notebookId, { title: next }); } catch (e) { return; }
-  nb.title = next;
+  if (nb && title) nb.title = title;
+  if (state.localChatId === 'app-' + notebookId && title) state.localChatTitle = title;
+  state.rollTitleId = Number(notebookId);
   renderCurrentNotebookLabel();
   renderChatSidebar();
+  if (state.rollTimer) clearTimeout(state.rollTimer);
+  state.rollTimer = setTimeout(function () {
+    if (Number(state.rollTitleId) !== Number(notebookId)) return;
+    state.rollTitleId = null;
+    renderCurrentNotebookLabel();
+    renderChatSidebar();
+  }, 1100);
+}
+/** 桌面本机这一轮不走聊天流。第一句一发出就请模型起标题，不必等命令跑完，也不把原话截成 20 个字。 */
+function requestAutoTitle(notebookId, message) {
+  if (notebookId == null) return;
+  var nb = (state.notebooks || []).find(function (x) { return Number(x.id) === Number(notebookId); });
+  if (nb && !isProvisionalTitle(nb.title)) return;
+  api.post('/ai/notebooks/' + notebookId + '/auto-title', { message: String(message || '').slice(0, 800) }).then(function (data) {
+    var title = data && data.title;
+    if (!title || isProvisionalTitle(title)) return;
+    var row = (state.notebooks || []).find(function (x) { return Number(x.id) === Number(notebookId); });
+    if (row && row.title === title) return;
+    revealTitle(notebookId, title);
+  }).catch(function () {});
 }
 function isProvisionalTitle(title) {
   var t = String(title || '').trim();
@@ -4495,22 +4526,26 @@ function watchAutoTitle(notebookId) {
   state.titleWatchFor = notebookId;
   var tries = 0;
   function tick() {
-    if (Number(state.notebookId) !== Number(notebookId)) return;
     var nb = (state.notebooks || []).find(function (x) { return Number(x.id) === Number(notebookId); });
     if (nb && nb.title && !isProvisionalTitle(nb.title)) {
       state.titleWatchFor = null;
-      renderCurrentNotebookLabel();
-      renderChatSidebar();
+      if (state.rollTitleId == null) revealTitle(notebookId, nb.title);
       return;
     }
-    if (tries++ >= 5) { state.titleWatchFor = null; return; }
+    if (tries++ >= 20) { state.titleWatchFor = null; return; }
     setTimeout(function () {
       api.get('/ai/notebooks').then(function (list) {
-        if (Number(state.notebookId) !== Number(notebookId)) return;
+        var next = (list || []).find(function (x) { return Number(x.id) === Number(notebookId); });
+        var arrived = next && next.title && !isProvisionalTitle(next.title);
         state.notebooks = list || [];
+        if (arrived) {
+          state.titleWatchFor = null;
+          revealTitle(notebookId, next.title);
+          return;
+        }
         tick();
       }).catch(function () { tick(); });
-    }, 700);
+    }, 400);
   }
   tick();
 }
@@ -4537,7 +4572,7 @@ function chatOnlyNotebooks() {
 function chatRowHtml(nb) {
   var on = !state.freshChat && !state.transcriptOnly && !state.localChatId && Number(nb.id) === Number(state.notebookId);
   return '<div class="zq-chat-row" data-chat-nb="' + nb.id + '"' + (on ? ' aria-current="true"' : '') + '>'
-    + '<button type="button" class="zq-chat-row-name">' + esc(nb.title || '新对话') + '</button>'
+    + '<button type="button" class="zq-chat-row-name">' + (rollingTitle(nb.id) ? titleRollHtml(nb.title || '新对话') : esc(nb.title || '新对话')) + '</button>'
     + '<button type="button" class="zq-chat-row-more" data-chat-more="' + nb.id + '" aria-label="对话操作" title="对话操作">' + icon('more-horizontal') + '</button>'
     + '</div>';
 }
@@ -4567,7 +4602,8 @@ function folderSectionHtml() {
         var on = state.localChatId === s.id && sameFolder(state.localChatFolder, f.path);
         var owner = sessionNotebook(s);
         return '<div class="zq-chat-row zq-chat-row-nested" data-local-row="' + esc(s.id) + '" data-local-folder="' + esc(f.path) + '"' + (on ? ' aria-current="true"' : '') + '>'
-          + '<button type="button" class="zq-chat-row-name" data-local-chat="' + esc(s.id) + '" data-local-folder="' + esc(f.path) + '">' + esc(sessionLabel(s)) + '</button>'
+          + '<button type="button" class="zq-chat-row-name" data-local-chat="' + esc(s.id) + '" data-local-folder="' + esc(f.path) + '">'
+          + ((owner && rollingTitle(owner.id)) ? titleRollHtml(sessionLabel(s)) : esc(sessionLabel(s))) + '</button>'
           + (owner ? '<button type="button" class="zq-chat-row-more" data-chat-more="' + owner.id + '" aria-label="对话操作" title="对话操作">' + icon('more-horizontal') + '</button>'
             : '<button type="button" class="zq-chat-row-more" data-local-more="' + esc(s.id) + '" data-local-folder="' + esc(f.path) + '" aria-label="对话操作" title="对话操作">' + icon('more-horizontal') + '</button>')
           + '</div>';

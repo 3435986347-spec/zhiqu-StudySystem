@@ -101,6 +101,20 @@ test('Windows runHosted：假模型网关驱动真本机命令，令牌只走 Au
   assert.ok(events.some(event => event.type === 'trace'));
 });
 
+test('没有沙箱、联网开着、只读档：能查外网域名，不能把文件写进工作区', async () => {
+  const root = tmpdir();
+  const tools = new DesktopTools({ root, canWrite: false, shellWrite: false, allowDirectShell: true, sandboxNetwork: 'on', home: os.homedir() });
+  assert.equal(tools.sandbox && tools.sandbox.kind, 'direct-windows');
+  const looked = await tools.commitShell(tools.prepareShell({
+    command: 'node -e "require(\'dns\').lookup(\'example.com\',(e,a)=>{if(e){console.log(\'ERR:\'+e.code);process.exit(1)}console.log(\'IP:\'+a)})"',
+  }));
+  assert.equal(looked.exitCode, 0, looked.content);
+  assert.match(looked.content, /IP:\d+\.\d+\.\d+\.\d+/);
+  const wrote = await tools.commitShell(tools.prepareShell({ command: 'echo no > inside.txt' }));
+  assert.equal(wrote.exitCode, 126);
+  assert.equal(fs.existsSync(path.join(root, 'inside.txt')), false);
+});
+
 test('直接 shell：命令里写明的工作区外路径和 .git 不执行，工作区里的相对路径照常写', async () => {
   const root = tmpdir();
   const outside = path.join(tmpdir(), 'outside.txt');
