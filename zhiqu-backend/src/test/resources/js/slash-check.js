@@ -199,7 +199,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     type('/mo');
     assert.ok(key('Tab'));
     assert.equal(draft().value, '/mode ');
-    assert.deepEqual(names(), ['/mode close', '/mode plan', '/mode manual', '/mode auto']);
+    assert.deepEqual(names(), ['/mode plan', '/mode manual', '/mode auto']);
     type('/mode m');
     assert.deepEqual(names(), ['/mode manual']);
     type('/ini');
@@ -245,7 +245,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     type('/mode 随便');
     assert.ok(key('Enter'));
     assert.equal(draft().value, '/mode 随便');
-    assert.match(toasts[0].t, /close、plan、manual、auto.*随便/);
+    assert.match(toasts[0].t, /plan、manual、auto.*随便/);
     assert.equal(toasts[0].k, 'error');
     assert.equal(puts.length, 0);
   });
@@ -322,8 +322,8 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 
   await check('/init、/review 差什么说什么，不叫模型，字留着（切好了接着发）', async () => {
     const cases = [
-      [{ selectedMode: 'OFF', selectedRoot: '/p', enabled: false }, '/review', /代码模式关着.*\/mode plan/],
-      [{ selectedMode: 'OFF', selectedRoot: '/p', enabled: false }, '/init', /代码模式关着.*\/mode manual/],
+      [{ selectedMode: 'OFF', selectedRoot: '/p', enabled: false }, '/review', /代码工作区尚未开启.*\/mode plan/],
+      [{ selectedMode: 'OFF', selectedRoot: '/p', enabled: false }, '/init', /代码工作区尚未开启.*\/mode manual/],
       [{ selectedRoot: '' }, '/review', /要先选项目.*\/project/],
       [{ selectedRoot: '', selectedMode: 'WRITE' }, '/init', /要先选项目/],
       [{ selectedMode: 'READ' }, '/init', /plan 是只读的/],

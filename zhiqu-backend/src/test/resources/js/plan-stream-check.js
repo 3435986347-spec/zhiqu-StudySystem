@@ -53,10 +53,11 @@ function environment(events, detail = []) {
     }
   };
   // 流传输是外部边界，其余发送/回调/合并/弹窗代码照着发布实现执行。
-  const module = new Function('emitEvents', source + '\n'
+  const dom = { getElementById: () => null, querySelector: () => null };
+  const module = new Function('emitEvents', 'document', source + '\n'
     + 'streamAiChat = async function (body, callback) { await emitEvents(callback); };\n'
     + 'return { bind, sendAiMessage, renderAgentPanels, messageBodyHtml, '
-    + 'setAiNotebookId: typeof setAiNotebookId === "function" ? setAiNotebookId : null };')(async callback => events(callback, context));
+    + 'setAiNotebookId: typeof setAiNotebookId === "function" ? setAiNotebookId : null };')(async callback => events(callback, context), dom);
   module.bind(shared);
   const context = { module, state, requests, modals, writes, artifacts, buttons, input, detail,
     delayReload: () => { delayed = true; },

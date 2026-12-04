@@ -515,13 +515,15 @@ class JsCodeAgentSandboxTest {
     @Test
     @DisplayName("命令看不到后端的环境变量（AI 密钥、数据库密码都在那里）：只有沙箱实现给的那几个")
     void 环境干净() throws Exception {
-        JsCodeAgent js = agent("EXEC", "", CLI_DIR, List.of(shell("env | cut -d= -f1"), text("好了")));
+        JsCodeAgent js = agent("EXEC", "", CLI_DIR, List.of(shell("env | cut -d= -f1; printf '\\nFIXED_PAGERS:%s:%s\\n' \"$GIT_PAGER\" \"$PAGER\""), text("好了")));
         needSandbox(js);
         run(js, true, true);
         List<String> names = List.of(toolOutput().split("\n"));
         assertTrue(names.contains("TMPDIR"), "对照：要看得到沙箱实现给的：" + names);
         java.util.Set<String> mayAppear = java.util.Set.of("PATH", "HOME", "LANG", "PWD", "SHLVL", "_", "OLDPWD", "TERM", "TMPDIR", "JAVA_HOME", "LC_ALL",
-                "VIRTUAL_ENV", "CONDA_PREFIX", "GOROOT", "GOPATH", "GOMODCACHE", "CARGO_HOME", "RUSTUP_HOME", "PYENV_ROOT", "NVM_DIR", "SDKROOT", "DEVELOPER_DIR");
+                "VIRTUAL_ENV", "CONDA_PREFIX", "GOROOT", "GOPATH", "GOMODCACHE", "CARGO_HOME", "RUSTUP_HOME", "PYENV_ROOT", "NVM_DIR", "SDKROOT", "DEVELOPER_DIR", "GIT_PAGER", "PAGER");
+        // sandbox.js 主动写死 cat 以免分页器启动外部程序；这两项同名出现不能误判为继承后端值。
+        assertTrue(toolOutput().contains("FIXED_PAGERS:cat:cat"), "分页器必须由沙箱固定为cat，不能继承宿主值");
         int checked = 0;
         for (String key : System.getenv().keySet()) {
             if (!mayAppear.contains(key)) {

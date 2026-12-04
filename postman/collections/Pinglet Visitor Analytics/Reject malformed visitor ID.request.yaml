@@ -1,0 +1,26 @@
+$kind: http-request
+name: Reject malformed visitor ID
+order: 3000
+method: POST
+url: '{{base_url}}/_pinglet/ping'
+headers:
+  Origin: 'https://zhiqustudy.com'
+  Sec-Fetch-Site: same-origin
+  Content-Type: application/json
+settings:
+  disableCookies: true
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!/^http:\/\/(?:127\.0\.0\.1|localhost):[0-9]+$/.test(pm.variables.get('base_url'))) {
+        throw new Error('Visitor fixtures are restricted to a local isolated collector');
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('HTTP 400', () => pm.response.to.have.status(400));
+body:
+  type: json
+  content: |-
+    {"pkg":"zhiqu-web","pkgVersion":"1","event":"pageview","clientId":"invalid","nodeVersion":"","platform":"web","ci":false}

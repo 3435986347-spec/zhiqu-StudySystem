@@ -13,6 +13,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 只聊天时输入框上方的文件夹收起来、也不走代码模式。
  */
 class ChatRowDeleteTest {
+    @Test
+    @DisplayName("本机CLI记录可删除：取消和失败保留、成功只移除目标、运行中保护")
+    void 本机聊天删除行为() throws Exception {
+        assertTrue(NodeRunner.run(Path.of("src/test/resources/js/local-session-delete-check.js"),
+                Path.of("src/main/resources/static/assets/pages/ai-assistant.js")), "本机聊天删除行为不符");
+    }
+
     private static String between(String text, String from, String to) {
         int a = text.indexOf(from);
         int b = a < 0 ? -1 : text.indexOf(to, a + from.length());

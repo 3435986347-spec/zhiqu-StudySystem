@@ -11,7 +11,7 @@ import { ApiError } from '../src/api.js';
 import { lastScreenshot, newGoal } from '../src/goal.js';
 import { SessionStore } from '../src/session.js';
 import { LocalTools } from '../src/tools/local.js';
-import { analyzePng, describePage, findChrome, FLAT_SHARE, injectProbe, PROBE_PATH, PROBE_SCRIPT, screenshotPage, serveDir } from '../src/tools/preview.js';
+import { analyzePng, describePage, findChrome, FLAT_SHARE, injectProbe, PROBE_PATH, PROBE_SCRIPT, serveDir } from '../src/tools/preview.js';
 import { fakeApi, fakeUi, tmpdir, write } from './helpers.js';
 
 // ── 自己编一张 PNG：每行轮流用 5 种滤波，解码那边 5 种都要认 ──
@@ -192,20 +192,33 @@ test('真 Chrome：页面里抛错、console.error、黑底空画布 —— 文�
   const chrome = findChrome();
   if (!chrome || /zhiqu-webkit-shot/.test(chrome)) { t.skip('这台机器没有 Chrome'); return; }
   const root = tmpdir();
+  const previews = [];
+  t.after(async () => {
+    const closed = await Promise.allSettled(previews.map((tools) => tools.closePreview()));
+    fs.rmSync(root, { recursive: true, force: true });
+    for (const result of closed) if (result.status === 'rejected') throw result.reason;
+  });
+  async function preview(rel) {
+    // 每个样本沿用原来的一次新会话；真 Chrome 走 CLI 当前的常驻 CDP 预览路径。
+    const tools = new LocalTools({ root });
+    tools.chrome = chrome;
+    previews.push(tools);
+    const result = await tools.previewPage({ path: rel, width: 640, height: 480 });
+    assert.ok(!result.error, result.error);
+    return result.content;
+  }
   write(root, 'bad.html', `<!doctype html><html><head><title>坏页面</title><style>html,body{margin:0;background:#000}canvas{width:100vw;height:100vh;display:block}</style></head>
 <body><canvas></canvas><script>console.error('自己报的错');Promise.reject(new Error('没接住的拒绝'));undefinedFunction();</script></body></html>`);
   write(root, 'ok.html', '<!doctype html><html><head><title>好页面</title></head><body style="font:40px sans-serif"><h1>你好，鹈鹕</h1><p style="color:#c33">一些文字</p><p style="background:#39c;color:#fff">更多</p></body></html>');
-  const bad = await screenshotPage({ root, rel: 'bad.html', chrome, width: 640, height: 480 });
-  assert.ok(!bad.error, bad.error);
-  assert.match(bad.page, /报错 1 条：「Uncaught ReferenceError: undefinedFunction is not defined \(\/bad\.html:2\)」/, `行号要和磁盘上的文件对得上（脚本在第 2 行）：${bad.page}`);
-  assert.match(bad.page, /未处理的 Promise 拒绝 1 条：「没接住的拒绝」/, bad.page);
-  assert.match(bad.page, /console\.error 1 条：「自己报的错」/, bad.page);
-  assert.match(bad.page, /标题「坏页面」/);
-  assert.match(bad.page, /几乎是单色/, bad.page);
-  const ok = await screenshotPage({ root, rel: 'ok.html', chrome, width: 640, height: 480 });
-  assert.ok(!ok.error, ok.error);
-  assert.match(ok.page, /报错：没有/, ok.page);
-  assert.match(ok.page, /可见文字（开头）「你好，鹈鹕 一些文字 更多」/, ok.page);
+  const bad = await preview('bad.html');
+  assert.match(bad, /报错 1 条：「Uncaught ReferenceError: undefinedFunction is not defined \(\/bad\.html:2\)」/, `行号要和磁盘上的文件对得上（脚本在第 2 行）：${bad}`);
+  assert.match(bad, /未处理的 Promise 拒绝 1 条：「没接住的拒绝」/, bad);
+  assert.match(bad, /console\.error 1 条：「自己报的错」/, bad);
+  assert.match(bad, /标题「坏页面」/);
+  assert.match(bad, /几乎是单色/, bad);
+  const ok = await preview('ok.html');
+  assert.match(ok, /报错：没有/, ok);
+  assert.match(ok, /可见文字（开头）「你好，鹈鹕 一些文字 更多」/, ok);
 });
 
 // ── 核对员看最后一张截图 ──

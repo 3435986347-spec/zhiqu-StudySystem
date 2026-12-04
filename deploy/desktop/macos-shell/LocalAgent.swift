@@ -218,6 +218,7 @@ final class LocalAgent {
     private var saySeq = 0
     private var decisionBatches: [String: DecisionBatch] = [:]
     private var stopping = false
+    private var deletingHistory = false
 
     init(config: Config) {
         self.config = config
@@ -228,6 +229,60 @@ final class LocalAgent {
     }
 
     var running: Bool { !finishedRun }
+
+    /// 用包里的共享存储实现删除记录，不让页面拼文件名或自行改索引；期间不能启动另一轮。
+    func deleteSession(root: String, id: String, completion: @escaping ([String: Any]?, String?) -> Void) {
+        guard !running, !deletingHistory else { completion(nil, "本机任务还在运行或删除中，请稍后重试"); return }
+        guard id.range(of: "^[A-Za-z0-9_-]{1,64}$", options: .regularExpression) != nil else {
+            completion(nil, "本机会话编号不对"); return
+        }
+        let helper = config.host.deletingLastPathComponent().appendingPathComponent("session-history.js")
+        guard FileManager.default.isExecutableFile(atPath: config.node.path), FileManager.default.fileExists(atPath: helper.path) else {
+            completion(nil, "安装包里缺少删除对话组件，请更新桌面应用"); return
+        }
+        let node = config.node
+        let userHome = config.home
+        deletingHistory = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var result: [String: Any]?
+            var problem: String?
+            do {
+                let process = Process(), input = Pipe(), output = Pipe()
+                process.executableURL = node
+                process.arguments = [helper.path]
+                process.currentDirectoryURL = helper.deletingLastPathComponent()
+                process.environment = ["PATH": node.deletingLastPathComponent().path + ":/usr/bin:/bin", "HOME": userHome,
+                                       "TMPDIR": NSTemporaryDirectory(), "LANG": "en_US.UTF-8"]
+                process.standardInput = input
+                process.standardOutput = output
+                process.standardError = FileHandle.nullDevice
+                let ended = DispatchSemaphore(value: 0)
+                process.terminationHandler = { _ in ended.signal() }
+                try process.run()
+                let payload = try JSONSerialization.data(withJSONObject: ["action": "deleteSession", "root": root, "id": id])
+                input.fileHandleForWriting.write(payload + Data([10]))
+                try? input.fileHandleForWriting.close()
+                if ended.wait(timeout: .now() + 30) == .timedOut {
+                    process.terminate()
+                    if ended.wait(timeout: .now() + 2) == .timedOut { kill(process.processIdentifier, SIGKILL) }
+                    problem = "删除对话超时，请刷新后重试"
+                } else {
+                    let data = output.fileHandleForReading.readDataToEndOfFile()
+                    if data.count <= 16_384, let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                        if process.terminationStatus == 0, reply["deleted"] as? String == id {
+                            result = ["deleted": id]
+                            if let warning = reply["warning"] as? String { result?["warning"] = String(warning.prefix(1000)) }
+                        }
+                        else { problem = reply["error"] as? String ?? "删除对话失败，请刷新后重试" }
+                    } else { problem = "删除对话组件返回了无效结果，请更新桌面应用" }
+                }
+            } catch { problem = "删除对话组件未能运行，请更新桌面应用" }
+            DispatchQueue.main.async { [weak self] in
+                self?.deletingHistory = false
+                completion(result, problem)
+            }
+        }
+    }
 
     /// 交给宿主的那一行。要紧的字段只从外壳来：根目录、家目录、服务器、联网、时间和轮数
     static func payload(_ req: LocalRunRequest, root: String, config: Config) -> [String: Any] {
@@ -259,6 +314,7 @@ final class LocalAgent {
 
     /// 起一轮。返回 nil = 起来了；否则是说给页面的原因。onMessage 收宿主的每一行，最后一定有一条 {"type":"exit"}
     func start(_ req: LocalRunRequest, root: String, onMessage: @escaping ([String: Any]) -> Void) -> String? {
+        guard !deletingHistory else { return "正在删除对话，请稍后再发送" }
         guard !running else { return "上一轮还没完，先停下它" }
         guard available else { return "安装包里缺本机代码助手（node 或命令行源码），重新安装一下" }
         let fm = FileManager.default

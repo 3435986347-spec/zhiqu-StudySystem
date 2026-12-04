@@ -1,0 +1,7 @@
+$kind: collection
+name: Pinglet Visitor Analytics
+description: Local-only contract checks for the self-hosted public visitor collector. Start the actual loopback Pinglet wrapper and a local Caddy route first. Never run fixtures against production.
+variables:
+  base_url: 'http://127.0.0.1:19456'
+auth:
+  type: noauth

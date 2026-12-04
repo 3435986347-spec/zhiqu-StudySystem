@@ -11,6 +11,8 @@ Windows 那份（`deploy/windows/`）是之前的。
 ├─ config/application-prod.yml           # 配置和密钥（root:zhiqu 640）。主密钥在这里，丢了库里的密文就解不开
 ├─ data/uploads, downloads, workspace-state
 ├─ data/artifact-spaces/                 # 生成到产物的临时空间：单独一块 4G 的小文件系统，写满了也只满这一块
+├─ data/pinglet/                         # 网站访客NDJSON与管理会话，独立zhiqu-pinglet账号，发布不替换
+├─ app/pinglet/current                   # 指向已校验的Pinglet程序版本；上一版留作回退
 ├─ logs/
 ├─ backups/                              # 每晚一份（root 700），留 7 天。和数据在同一台机器上，要真的安全得再同步到别处
 └─ deploy/                               # 脚本、命令行源码（跑隔离判据用）
@@ -22,12 +24,20 @@ Windows 那份（`deploy/windows/`）是之前的。
 
 本机（开发机）上，先把脚本传过去，在服务器上装好依赖和配置：
 
+先在项目根目录准备锁定的 Pinglet 0.2.2 离线包（只有开发机访问 npm，服务器不下载依赖）：
+
+```bash
+npm ci --prefix deploy/ubuntu/pinglet --omit=dev --ignore-scripts --no-audit --no-fund
+node deploy/ubuntu/pinglet/prepare-bundle.mjs build/pinglet-bundle
+```
+
 ```bash
 ssh -i ~/.ssh/zhiqu_server ubuntu@134.175.110.207 'mkdir -p ~/zhiqu-StudySystem/incoming'
 ```
 
 ```bash
 scp -i ~/.ssh/zhiqu_server -r deploy/ubuntu ubuntu@134.175.110.207:zhiqu-StudySystem/incoming/deploy-ubuntu
+scp -i ~/.ssh/zhiqu_server -r build/pinglet-bundle ubuntu@134.175.110.207:zhiqu-StudySystem/incoming/
 ```
 
 ```bash
@@ -135,6 +145,44 @@ ZHIQU_SSH="-i $HOME/.ssh/zhiqu_server" bash deploy/ubuntu/deploy-from-dev.sh
 ```
 
 先传到旁边再改名，传到一半断了服务还是用旧的。
+
+## 网站访客统计（Pinglet 0.2.2）
+
+正常安装和两种部署脚本默认准备、上传、更新并启用统计服务；单独更新现有站点也可在上传脚本和离线包后执行：
+
+```bash
+sudo bash /home/ubuntu/zhiqu-StudySystem/incoming/deploy-ubuntu/install-pinglet.sh /home/ubuntu/zhiqu-StudySystem/incoming/pinglet-bundle
+```
+
+`ENABLE_PINGLET=0` 可显式跳过本次安装/更新；Windows 也可用 `-SkipPinglet`。这不会停止已经安装的服务，也不会修改网页统计脚本。暂停既有采集服务使用 `sudo systemctl stop zhiqu-pinglet`；之后正常部署会重新启用。
+
+服务以独立 `zhiqu-pinglet` 账号运行 Node，只有 `data/pinglet` 可写，监听 `127.0.0.1:3456`。没有 Docker、数据库或运行时 npm 下载；程序不使用上游自带启动器，所以不会混入 Pinglet 自己的使用事件。管理员密码首次安装时在服务器生成，保存在 `config/pinglet.env`（root:zhiqu-pinglet 640），以后安装不重置、不打印，也不放进 JAR 或网页。
+
+公网仅允许 `POST /_pinglet/ping`，要求生产域名的 `Origin` 与 `Sec-Fetch-Site: same-origin`，限制为 2KB，并在代理时去掉 Cookie、Authorization、Referer 和写令牌；转给上游的限流 IP 由 Caddy 实际连接地址重新设置。适配服务在调用上游前仅允许固定的 `zhiqu-web` / `pageview` 字段，不接收页面地址、查询参数、账号、标题或其他属性。其他 `/_pinglet/*` 均为 404，管理统计与登录只在回环地址可达。
+
+通过 SSH 在服务器查看，密码由脚本从配置读取，不进入命令行或输出：
+
+```bash
+sudo /home/ubuntu/zhiqu-StudySystem/deploy/pinglet-stats.sh
+sudo /home/ubuntu/zhiqu-StudySystem/deploy/pinglet-stats.sh --json
+sudo systemctl status zhiqu-pinglet --no-pager
+sudo journalctl -u zhiqu-pinglet -n 30 --no-pager
+```
+
+`totalPings` 是累计页面访问（PV），`uniqueUsers` 是累计独立浏览器标识：跨设备、隐私模式或清理浏览器存储会重新计数，不能当作真实人数。`days` 是 **UTC 日期的每日 PV**，不是每日 UV。没有配置第三方数据服务；可伪造 HTTP 请求的机器人仍可能制造统计噪声。
+
+`data/pinglet` 与 `config` 进入原有每晚备份。追加中的 NDJSON 先按文件当前长度复制到固定快照，并去掉尚未写完的最后一行，再归档；不影响正在运行的统计服务。发布只更换校验过的程序链接、重启统计服务并验证本机健康检查；启动失败时恢复旧程序链接，数据与密码都不回退。Caddy 配置先验证再替换、reload，已有配置旁边保留 `.bak-pinglet-*`。
+
+本地检查（都不访问生产）：
+
+```bash
+npm test --prefix deploy/ubuntu/pinglet
+CADDY_BIN=/path/to/caddy npm run test:proxy --prefix deploy/ubuntu/pinglet
+node deploy/ubuntu/pinglet/verify-bundle.mjs build/pinglet-bundle
+bash -n deploy/ubuntu/install-pinglet.sh
+```
+
+HTTP 判据会启动随机本机端口和临时数据目录，检查固定字段、来源、2KB 边界、管理鉴权、重启持久化，以及真实 Caddy 的路径隔离和请求头清理。systemd 账号、ACL 与实际 reload 的最终验收需要 Ubuntu 环境；本机语法和 HTTP 检查不能代替它。
 
 ## 看状态
 

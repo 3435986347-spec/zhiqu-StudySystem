@@ -64,6 +64,8 @@ class DesktopLocalAgentTest {
     void 本机代码助手() throws Exception {
         Map<String, String> r = runCheck();
         for (String k : r.keySet()) assertFalse(k.startsWith("timeout."), "检查程序有一步没等到：" + k + "\n" + r);
+        assertEquals("true", r.get("fixture.homeIsolated"), "Foundation 的默认家目录没有指向临时夹具");
+        assertEquals("true", r.get("fixture.initialHistoryEmpty"), "临时家目录混入了外部历史记录");
         assertSnapshotContract(r);
         String gatewayUrl = "http://127.0.0.1:" + server.getAddress().getPort();
 
@@ -133,6 +135,12 @@ class DesktopLocalAgentTest {
         assertTrue(r.get("bridge.pick").startsWith("pick:ok") && r.get("bridge.pick").replace("\\/", "/").contains("\"folder\":\"" + projReal + "\""),
                 "选好的文件夹要按真实路径回给页面：" + r.get("bridge.pick") + " ≠ " + projReal);
         assertEquals(projReal, r.get("bridge.folders"), "选好的文件夹没记下（或者把家目录也记下了）");
+        assertEquals("true", r.get("fixture.controlledHistory"), "默认历史目录没有读到临时夹具的受控记录");
+        String rememberedReal = tmp.resolve("work/remembered-project").toRealPath().toString();
+        String rememberedStatus = r.get("bridge.rememberedStatus");
+        assertTrue(rememberedStatus.startsWith("rememberedStatus:ok")
+                        && rememberedStatus.replace("\\/", "/").contains(rememberedReal),
+                "桥没有读取临时家目录中的历史文件夹：" + rememberedStatus);
         assertEquals("true", r.get("pick.panel"), "选文件夹的框能选文件");
         assertTrue(r.get("bridge.off").startsWith("off:err") && r.get("bridge.off").contains("档位"), r.get("bridge.off"));
         assertTrue(r.get("bridge.badToken").startsWith("badToken:err") && r.get("bridge.badToken").contains("令牌"), r.get("bridge.badToken"));
@@ -318,9 +326,24 @@ class DesktopLocalAgentTest {
                 "-o", bin.toString(), src.resolve("main.swift").toString(), src.resolve("LocalAgent.swift").toString(),
                 src.resolve("PageView.swift").toString(), src.resolve("Server.swift").toString(), src.resolve("MiniPanel.swift").toString());
         Path work = Files.createDirectories(tmp.resolve("work"));
+        Path fixtureHome = Files.createDirectories(work.resolve("home")).toRealPath();
         Path host = Path.of("../zhiqu-cli/src/host/code-host.js").toRealPath();
-        String text = DesktopPageViewTest.run(150, bin.toString(), work.toString(), node, host.toString(),
-                "http://127.0.0.1:" + server.getAddress().getPort(), TOKEN);
+        // LocalHistory 的默认参数来自 NSHomeDirectory，而不来自 LocalAgent.Config.home。
+        // 进程启动前同时隔离 Foundation 与 POSIX HOME，不能读取运行测试者的真实历史。
+        Path log = tmp.resolve("isolated-local-agent.log");
+        ProcessBuilder pb = new ProcessBuilder(bin.toString(), work.toString(), node, host.toString(),
+                "http://127.0.0.1:" + server.getAddress().getPort(), TOKEN)
+                .redirectErrorStream(true).redirectOutput(log.toFile());
+        pb.environment().put("HOME", fixtureHome.toString());
+        pb.environment().put("CFFIXED_USER_HOME", fixtureHome.toString());
+        Process check = pb.start();
+        check.getOutputStream().close();
+        if (!check.waitFor(150, TimeUnit.SECONDS)) {
+            check.destroyForcibly().waitFor(10, TimeUnit.SECONDS);
+            fail("隔离的桌面检查程序超时：\n" + Files.readString(log));
+        }
+        String text = Files.readString(log, StandardCharsets.UTF_8);
+        assertEquals(0, check.exitValue(), () -> "隔离的桌面检查程序失败：\n" + text);
         Map<String, String> map = new HashMap<>();
         for (String line : text.split("\n")) {
             int eq = line.indexOf('=');

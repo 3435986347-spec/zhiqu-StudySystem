@@ -177,6 +177,22 @@ namespace Zhiqu.Desktop
                 Check(server.Seen.All(s => s.Auth == "Bearer " + Token && !s.Body.Contains(Token)), "token transport");
                 Check(server.Streams.Count >= 3 && server.Streams[0].Contains("Windows 本机直接运行"), "direct boundary absent from model prompt");
 
+                string deleteRoot = Directory.CreateDirectory(Path.Combine(work, "delete-project")).FullName;
+                string deleteRecords = Directory.CreateDirectory(Path.Combine(deleteRoot, ".zhiqu", "sessions")).FullName;
+                File.WriteAllText(Path.Combine(deleteRecords, "native-delete.jsonl"), "{\"type\":\"message\"}\n", Utf8);
+                File.WriteAllText(Path.Combine(deleteRecords, "keep.jsonl"), "{\"type\":\"message\"}\n", Utf8);
+                File.WriteAllText(Path.Combine(deleteRoot, ".zhiqu", "setup.json"), "{\"sessions\":[{\"id\":\"native-delete\"},{\"id\":\"keep\"}],\"lastSessionId\":\"native-delete\"}", Utf8);
+                File.WriteAllText(Path.Combine(deleteRoot, "project.txt"), "kept", Utf8);
+                var deleted = await agent.DeleteSession(deleteRoot, "native-delete");
+                Check(Text(deleted, "deleted") == "native-delete", "native session deletion reply");
+                Check(!File.Exists(Path.Combine(deleteRecords, "native-delete.jsonl")) && File.Exists(Path.Combine(deleteRecords, "keep.jsonl")), "native deletion removed wrong record");
+                Check(File.ReadAllText(Path.Combine(deleteRoot, "project.txt"), Utf8) == "kept", "native deletion touched project files");
+                Check(!File.ReadAllText(Path.Combine(deleteRoot, ".zhiqu", "setup.json"), Utf8).Contains("native-delete"), "native deletion left session index row");
+                bool invalidDelete = false;
+                try { await agent.DeleteSession(deleteRoot, "../outside"); } catch (InvalidOperationException) { invalidDelete = true; }
+                Check(invalidDelete, "native deletion accepted path traversal id");
+                Log("agent.deleteSession", "record,index,project-retained,id-guard");
+
                 var decisionBody = RunBody(root, "DECIDE-WINDOWS");
                 decisionBody["userDecision"] = true;
                 var decisionRequest = LocalRunRequest.Parse(decisionBody, out parseError);

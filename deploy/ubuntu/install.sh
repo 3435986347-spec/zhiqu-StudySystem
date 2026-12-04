@@ -10,7 +10,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 echo "== 装依赖"
 apt-get update -qq
-apt-get install -y -qq openjdk-17-jre-headless mysql-server redis-server bubblewrap caddy nodejs acl rsync e2fsprogs python3 git >/dev/null
+apt-get install -y -qq openjdk-17-jre-headless mysql-server redis-server bubblewrap caddy nodejs acl rsync e2fsprogs python3 git curl >/dev/null
 
 echo "== 账号和目录"
 id zhiqu >/dev/null 2>&1 || useradd --system --home-dir /var/lib/zhiqu --create-home --shell /usr/sbin/nologin zhiqu
@@ -105,4 +105,7 @@ echo "== Caddy"
 install -m 644 "$HERE/Caddyfile" /etc/caddy/Caddyfile
 systemctl enable caddy >/dev/null
 systemctl restart caddy
+if [ "${ENABLE_PINGLET:-1}" != 0 ]; then
+  BASE="$BASE" bash "$HERE/install-pinglet.sh" "${PINGLET_BUNDLE:-$BASE/incoming/pinglet-bundle}"
+fi
 echo "好了。服务器上跑命令默认还关着：sudo bash $BASE/deploy/verify-hosted-shell.sh 全过了才会打开。"

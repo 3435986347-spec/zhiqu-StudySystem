@@ -87,7 +87,7 @@ function setup({ status, storage, desktop, folders, picked } = {}) {
     state: { chatOnly: false }, paintChatOnly: () => {}, startChatOnly: () => {},
   };
   const names = Object.keys(fakes);
-  const api = new Function(...names, body + '\nreturn { paintWorkspaceBar, codeModeOn, recentProjects, rememberProject, projectName, WS_MODE_NAME, WS_MODE_DESC, WS_PICK_TIMEOUT_MS, wsStatus: () => wsStatus };')(...names.map((n) => fakes[n]));
+  const api = new Function(...names, body + '\nreturn { paintWorkspaceBar, codeModeOn, recentProjects, rememberProject, projectName, WS_MODE_NAME, WS_MODE_DESC, WS_PICK_TIMEOUT_MS, switchWorkspace, wsStatus: () => wsStatus };')(...names.map((n) => fakes[n]));
   const settle = async () => { for (let i = 0; i < 20; i++) { while (pending.length) pending.shift()(); await new Promise((r) => setImmediate(r)); } };
   const openTier = () => { tier.onclick(); return tierItems; };
   const choose = (m) => { if (tierMenu.hidden) tier.onclick(); tierItems.find((x) => x.getAttribute('data-ws-mode') === m).onclick(); };
@@ -101,10 +101,10 @@ const checks = [];
 const check = (name, fn) => checks.push([name, fn]);
 const on = { selectedMode: 'READ', selectedRoot: '/w/a', enabled: true };
 
-check('名字照用户定的：close / plan / manual / auto 对着 OFF / READ / WRITE / EXEC，面板里按能力从小到大；只写名字（用户：「去掉档位下面的小字」），说明在悬停提示里', () => {
+check('档位菜单只列plan/manual/auto，旧OFF仅显示未开启、不自动打开；说明留在悬停提示里', () => {
   const t = setup({ status: on });
-  assert.deepEqual(t.api.WS_MODE_NAME, { OFF: 'close', READ: 'plan', WRITE: 'manual', EXEC: 'auto' });
-  assert.deepEqual(t.openTier().map((i) => [i.getAttribute('data-ws-mode'), i.name]), [['OFF', 'close'], ['READ', 'plan'], ['WRITE', 'manual'], ['EXEC', 'auto']]);
+  assert.deepEqual(t.api.WS_MODE_NAME, { OFF: '未开启', READ: 'plan', WRITE: 'manual', EXEC: 'auto' });
+  assert.deepEqual(t.openTier().map((i) => [i.getAttribute('data-ws-mode'), i.name]), [['READ', 'plan'], ['WRITE', 'manual'], ['EXEC', 'auto']]);
   assert.ok(t.tierItems().every((i) => i.tip === t.api.WS_MODE_DESC[i.getAttribute('data-ws-mode')]), '每档的悬停提示要是它那一句说明');
   assert.ok(!/<span/.test(t.tierMenu.innerHTML), '档位下面的小字又回来了');
 });
@@ -119,7 +119,7 @@ check('画出来：按钮写当前这一档、项目名是文件夹名（完整�
   assert.ok(t.project.title.includes('/Users/me/code/game/'));
   t.api.paintWorkspaceBar({ selectedMode: 'OFF', selectedRoot: '', enabled: false });
   assert.equal(t.projectName.textContent, '选择项目');
-  assert.equal(t.tierName.textContent, 'close');
+  assert.equal(t.tierName.textContent, '未开启');
   t.api.paintWorkspaceBar(null);
   assert.equal(t.bar.hidden, true, '接口拒绝了（服务器上没打开）还露着项目');
   assert.equal(t.tierPick.hidden, true, '接口拒绝了（服务器上没打开）还露着档位');
@@ -163,7 +163,7 @@ check('走不走代码模式看档位（用户：「代码按钮删掉，感觉�
   t.api.paintWorkspaceBar(null);
   assert.equal(t.api.codeModeOn(), false, '不是管理员还走');
   const u = setup({ status: on });
-  u.choose('OFF');
+  u.api.switchWorkspace('OFF', u.api.wsStatus().selectedRoot);
   assert.equal(u.api.codeModeOn(), false, '切到 close 要马上算关了');
   await u.settle();
   assert.equal(u.api.codeModeOn(), false);
@@ -179,7 +179,7 @@ check('选的就是当前这一档：什么都不发', async () => {
 
 check('在途时又选了几下：只补发最后那一下，名字跟着最后选的走', async () => {
   const t = setup({ status: on });
-  t.choose('EXEC'); t.choose('WRITE'); t.choose('OFF'); t.choose('WRITE');
+  t.choose('EXEC'); t.choose('WRITE'); t.choose('READ'); t.choose('WRITE');
   assert.equal(t.tierName.textContent, 'manual');
   assert.equal(t.puts.length, 1, '在途时又发了请求');
   await t.settle();
@@ -218,7 +218,7 @@ check('菜单里点「选择文件夹…」：弹系统的选文件夹框（不�
   await u.settle();
   assert.equal(u.puts.length, 0, '取消了不该发');
   assert.equal(u.pagePicker.length, 0, '取消了不该再弹页面里的');
-  assert.equal(u.tierName.textContent, 'close');
+  assert.equal(u.tierName.textContent, '未开启');
 });
 
 check('桌面：选了一个新文件夹，选完就能切过去（不能拿旧的 folders 把刚选的判成没授权过）', async () => {
@@ -413,15 +413,14 @@ check('面板：Esc 收起、焦点回按钮、监听拿掉；点别处收起，
 
   t.tier.onclick();
   const items = t.tierItems();
-  assert.equal(doc.activeElement, items[1], '焦点应当在当前这一档（plan）');
+  assert.equal(doc.activeElement, items[0], '焦点应当在当前这一档（plan）');
   let prevented = 0;
   t.listeners.keydown[0]({ key: 'ArrowDown', preventDefault() { prevented++; } });
-  assert.equal(doc.activeElement, items[2]);
+  assert.equal(doc.activeElement, items[1]);
   t.listeners.keydown[0]({ key: 'ArrowUp', preventDefault() { prevented++; } });
   t.listeners.keydown[0]({ key: 'ArrowUp', preventDefault() { prevented++; } });
-  t.listeners.keydown[0]({ key: 'ArrowUp', preventDefault() { prevented++; } });
-  assert.equal(doc.activeElement, items[3], '从第一项往上绕到最后一项');
-  assert.equal(prevented, 4);
+  assert.equal(doc.activeElement, items[2], '从第一项往上绕到最后一项');
+  assert.equal(prevented, 3);
 
   t.project.onclick();
   assert.equal(t.tierMenu.hidden, true, '开项目菜单时档位面板要收');

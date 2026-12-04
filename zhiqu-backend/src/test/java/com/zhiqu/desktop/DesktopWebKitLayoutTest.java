@@ -85,9 +85,15 @@ class DesktopWebKitLayoutTest {
         assertEquals("3", out.get("traceCases"), "三种宽度没有都量到：" + out);
         for (String size : new String[]{"wide", "narrow", "tiny"}) {
             String key = "trace." + size;
+            assertEquals("1", out.get(key + ".todoBlocks"), key + " 没画出真实的任务清单块：" + out);
+            assertEquals("2", out.get(key + ".todoRows"), key + " 任务清单里的两项没都画出来：" + out);
+            assertEquals("1", out.get(key + ".todoText"), key + " 任务清单的长文本没进入几何样本：" + out);
+            assertEquals("1", out.get(key + ".todoVisible"), key + " 任务清单应直接可见，不用再展开：" + out);
             assertEquals("7", out.get(key + ".steps"), key + " 没画出七步：" + out);
-            // 七步里思考没有细节、跑着的那一步不给展开：有细节的五步都要展开（量的是展开之后的样子）
-            assertEquals("5", out.get(key + ".open"), key + " 有细节的五步没都展开（量的是展开之后）：" + out);
+            // 第二百三十八轮起 todo 直接显示；其余四份细节仍展开，思考与 running 仍不可展开。
+            assertEquals("4", out.get(key + ".open"), key + " 四个可展开步骤没都展开（量的是展开之后）：" + out);
+            assertEquals("2", out.get(key + ".nonExpandable"), key + " 思考或 running 被画成了可展开步骤：" + out);
+            assertEquals("5", out.get(key + ".visibleDetails"), key + " 四份展开细节与直接显示的任务清单没有全部进入样本：" + out);
             assertTrue(Double.parseDouble(out.get(key + ".overflow")) <= 0.5, key + " 长命令 / 长输出 / 长路径把回答那一栏撑出去 " + out.get(key + ".overflow") + "px");
             assertTrue(Double.parseDouble(out.get(key + ".scrollWidth")) <= 0.5, key + " 回答那一栏出现了横向滚动：" + out.get(key + ".scrollWidth") + "px");
             assertTrue(Double.parseDouble(out.get(key + ".tallestLine")) <= 30, key + " 一步的那一行被挤成了好几行（" + out.get(key + ".tallestLine") + "px 高）：长的对象要省略，不是折行");

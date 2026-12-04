@@ -131,6 +131,11 @@ namespace Zhiqu.Desktop
                     case "transcript":
                         value = LocalSessions.Transcript(ReadableFolder(body), Json.Text(body, "id"));
                         break;
+                    case "deleteSession":
+                        await _runGate.WaitAsync();
+                        try { value = await _agent.DeleteSession(ReadableFolder(body), Json.Text(body, "id")); }
+                        finally { _runGate.Release(); }
+                        break;
                     default: throw new InvalidOperationException("认不出的请求");
                 }
                 Reply(id, value, null);

@@ -25,7 +25,11 @@ class UnhandledFailureTest {
     @DisplayName("unhandledrejection 的监听器装上了（函数写好了没人调，等于没有）")
     void 监听器装上了() throws Exception {
         String code = SourceText.stripComments(Files.readString(Path.of("src/main/resources/static/assets/zhiqu-api.js")));
-        assertTrue(code.contains("window.addEventListener('unhandledrejection', function (e) { reportUnhandled(e.reason); });"),
-                "没有把 reportUnhandled 挂到 unhandledrejection 上 —— 没接住的失败又会一声不吭");
+        String signature = "window.addEventListener('unhandledrejection', function (e) {";
+        int start = code.indexOf(signature), end = start < 0 ? -1 : code.indexOf("\n  });", start);
+        assertTrue(start >= 0 && end > start, "没有注册 unhandledrejection 监听器");
+        String handler = code.substring(start, end);
+        assertTrue(handler.contains("var reason = e.reason;") && handler.contains("reportUnhandled(reason)"),
+                "没有把事件的 reason 交给 reportUnhandled —— 没接住的失败又会一声不吭");
     }
 }

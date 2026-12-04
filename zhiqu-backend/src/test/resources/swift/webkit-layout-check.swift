@@ -139,8 +139,21 @@ let measure = """
     result['trace.' + size + '.overflow'] = Math.round(worst * 10) / 10;
     result['trace.' + size + '.scrollWidth'] = host.scrollWidth - host.clientWidth;
     result['trace.' + size + '.tallestLine'] = Math.round(Math.max.apply(null, lines));
-    result['trace.' + size + '.steps'] = host.querySelectorAll('.zq-trace-step').length;
-    result['trace.' + size + '.open'] = host.querySelectorAll('details.zq-trace-step[open]').length;
+    // todo 也是逻辑上的一步；第二百三十八轮起直接显示，不再套在 details.zq-trace-step 里。
+    var trace = host.querySelector('.zq-trace'), todos = trace.querySelectorAll(':scope > .zq-status[data-kind="todo"]');
+    var todoVisible = [].slice.call(todos).filter(function (el) {
+      var style = getComputedStyle(el), r = el.getBoundingClientRect();
+      return style.display !== 'none' && style.visibility !== 'hidden' && r.width > 0 && r.height > 0;
+    }).length;
+    var open = host.querySelectorAll('details.zq-trace-step[open]').length;
+    result['trace.' + size + '.steps'] = trace.querySelectorAll(':scope > .zq-trace-step, :scope > .zq-status[data-kind="todo"]').length;
+    result['trace.' + size + '.todoBlocks'] = todos.length;
+    result['trace.' + size + '.todoRows'] = trace.querySelectorAll('.zq-status[data-kind="todo"] > .zq-status-row[data-todo]').length;
+    result['trace.' + size + '.todoText'] = !!(todos[0] && todos[0].querySelector('.zq-status-name').textContent === 'x'.repeat(600));
+    result['trace.' + size + '.todoVisible'] = todoVisible;
+    result['trace.' + size + '.open'] = open;
+    result['trace.' + size + '.nonExpandable'] = trace.querySelectorAll(':scope > div.zq-trace-step[data-kind="thinking"], :scope > div.zq-trace-step[data-state="running"]').length;
+    result['trace.' + size + '.visibleDetails'] = open + todoVisible;
     traceCases++;
   });
   var spin = document.querySelector('#trace-wide .zq-trace-step[data-state="running"] .zq-trace-icon');

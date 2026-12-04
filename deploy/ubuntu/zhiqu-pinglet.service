@@ -1,0 +1,41 @@
+[Unit]
+Description=Zhiqu website visitor analytics (Pinglet 0.2.2)
+After=network.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=zhiqu-pinglet
+Group=zhiqu-pinglet
+WorkingDirectory=/home/ubuntu/zhiqu-StudySystem/app/pinglet/current
+EnvironmentFile=/home/ubuntu/zhiqu-StudySystem/config/pinglet.env
+Environment=PINGLET_OPT_OUT=1
+Environment=DO_NOT_TRACK=1
+ExecStart=/usr/bin/node --max-old-space-size=96 /home/ubuntu/zhiqu-StudySystem/app/pinglet/current/server.mjs
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+UMask=0077
+MemoryHigh=96M
+MemoryMax=160M
+TasksMax=32
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/ubuntu/zhiqu-StudySystem/data/pinglet
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

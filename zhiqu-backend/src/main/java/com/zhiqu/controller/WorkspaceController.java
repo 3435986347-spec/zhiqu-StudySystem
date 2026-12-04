@@ -10,8 +10,10 @@ import com.zhiqu.service.workspace.LocalSessionIndex;
 import com.zhiqu.service.workspace.RememberedFolders;
 import com.zhiqu.service.workspace.WorkspaceService;
 import com.zhiqu.service.workspace.WorkspaceSettingsStore;
+import com.zhiqu.service.ai.LocalSessionHistory;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -46,11 +48,14 @@ public class WorkspaceController {
     private final WorkspaceRegistry workspaces;
     private final WorkspaceFolderDialog folderDialog;
     private final HttpServletRequest request;
+    private final LocalSessionHistory sessionHistory;
 
-    public WorkspaceController(WorkspaceRegistry workspaces, WorkspaceFolderDialog folderDialog, HttpServletRequest request) {
+    public WorkspaceController(WorkspaceRegistry workspaces, WorkspaceFolderDialog folderDialog, HttpServletRequest request,
+                               LocalSessionHistory sessionHistory) {
         this.workspaces = workspaces;
         this.folderDialog = folderDialog;
         this.request = request;
+        this.sessionHistory = sessionHistory;
     }
 
     /**
@@ -125,6 +130,30 @@ public class WorkspaceController {
         row.put("messages", transcript.messages());
         row.put("earlier", transcript.earlier());
         return Result.success(row);
+    }
+
+    /** 只删除用户已选过的本机文件夹中的一条聊天；锁与文件边界由同一份 CLI 实现复核。 */
+    @DeleteMapping("/local-session")
+    public Result<Map<String, Object>> deleteLocalSession(@RequestParam(required = false) String root,
+                                                        @RequestParam(required = false) String id) {
+        requireLocal();
+        if (id == null || !id.matches("[A-Za-z0-9_-]{1,64}")) throw new BusinessException("聊天记录无效，请刷新后重试");
+        java.nio.file.Path path;
+        try {
+            java.nio.file.Path asked = resolveSessionRoot(root);
+            if (asked == null) throw new BusinessException("请先选择聊天所在的文件夹");
+            path = asked.toRealPath();
+            String selected = workspace().currentSelection().root();
+            boolean known = selected != null && !selected.isBlank() && java.nio.file.Files.isDirectory(java.nio.file.Path.of(selected))
+                    && java.nio.file.Path.of(selected).toRealPath().equals(path);
+            if (!known) {
+                known = RememberedFolders.list(java.nio.file.Path.of(System.getProperty("user.home"))).contains(path.toString());
+            }
+            if (!known) throw new BusinessException("请先在本机选择这个文件夹，再删除其中的聊天");
+        } catch (java.io.IOException | java.nio.file.InvalidPathException e) {
+            throw new BusinessException("聊天所在的文件夹不可用，请重新选择");
+        }
+        return Result.success(sessionHistory.delete(path, id));
     }
 
     @GetMapping("/status")

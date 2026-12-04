@@ -10,7 +10,7 @@ export function bind(sh) {
   askConfirm, askText, openModal, popMenu, drafts, keepDraft, freqLabel, normalizeModelList, renderMarkdown, renderMathIn, icon } = sh);
 }
 
-export const boots = { 'ai-assistant.html': (sh) => { bind(sh); startWaitTicker(); return bootAiAssistant(); } };
+export const boots = { 'ai-assistant.html': (sh) => { bind(sh); return bootAiAssistant(); } };
 
 async function bootAiAssistant() {
   bindTurnLifecycle();
@@ -668,6 +668,8 @@ function loadTraceDetail(m, index) {
 /** SSE 的 trace.step：按 id 合进这条回答（同一步先 running、后 ok / error，位置不变） */
 function mergeTraceStep(m, step) {
   if (!m || !step || step.id == null) return;
+  m._activityPhase = 'trace';
+  m._processing = '';
   m.steps = m.steps || { steps: [] };
   var list = m.steps.steps;
   for (var i = 0; i < list.length; i++) {
@@ -1972,12 +1974,12 @@ function messageBodyHtml(m, i) {
   if (legacy) m = Object.assign({}, m, { content: legacy.content });
   // 流式中的内容换行完好且可能只收到半截,跳过压平回填,防止启发式误触
   var statusNote = !me && String(m.status || '').toUpperCase() !== 'STREAMING' ? statusRowsHtml(m.content) : '';
-  var body = statusNote || (m.content ? renderMarkdown((me || m.status === 'STREAMING') ? m.content : reflowFlatMarkdown(m.content)) : (m.status === 'STREAMING' ? '<span class="zq-msg-wait" data-wait-since="' + waitSince(m) + '">' + waitText(waitSince(m)) + '</span>' : ''));
+  var body = statusNote || (m.content ? renderMarkdown((me || m.status === 'STREAMING') ? m.content : reflowFlatMarkdown(m.content)) : (m.status === 'STREAMING' ? '<span class="zq-msg-wait" data-live-activity role="status" data-wait-since="' + waitSince(m) + '">' + esc(waitText(waitSince(m), m)) + '</span>' : ''));
   // 刷新之后那条消息会带着「已经生成的一半」回来（后端阶段性落库）。
   // 光有半截正文看不出它是写完了还是还在写 —— 补一个尾巴说清楚，
   // 否则用户会以为回答就到这里为止。
   if (!me && m.content && String(m.status || '').toUpperCase() === 'STREAMING') {
-    body += '<div class="zq-msg-note">' + esc(m._processing || '仍在生成…') + '</div>';
+    body += '<div class="zq-msg-note" data-live-activity role="status">' + esc(waitText(waitSince(m), m)) + '</div>';
   }
   // 失败了要说出来，哪怕已经出来了半截（原来有半截正文就把错误原因丢掉，看着像是模型说完了）；
   // 能用但不完整（输出上限、内容审核、太长）也说。两句都存在库里，刷新之后还在。
@@ -2008,8 +2010,8 @@ function messageBodyHtml(m, i) {
 }
 
 /**
- * 还没收到第一个字时，说出已经等了多久（第十九轮）。模型卡住时服务器要 60 秒才放弃（回答之前的检索、代码循环更久），
- * 而网页没有「停止」：原来这段时间里只有一行一动不动的「正在生成…」，看不出是在想还是已经死了。
+ * 灰色过程行只显示实际事件对应的动作，不用等待秒数或随机文案代替进度。
+ * 网页 SSE 与桌面桥都把步骤合进同一条消息，因此切到下一条命令时同一行立即更新。
  */
 function waitSince(m) {
   if (m._startedAt) return m._startedAt;
@@ -2018,21 +2020,37 @@ function waitSince(m) {
   var t = m.createdAt ? serverTime(m.createdAt) : NaN;
   return isFinite(t) && t <= nowMs() ? t : nowMs();
 }
-function waitText(since) {
-  var s = Math.floor((nowMs() - since) / 1000);
-  if (s < 5) return '正在生成…';
-  if (s < 30) return '正在生成…（已等 ' + s + ' 秒）';
-  return '还在等模型开始回答（已等 ' + s + ' 秒）';
+function liveActivityText(m) {
+  m = m || {};
+  if (m.status && String(m.status).toUpperCase() !== 'STREAMING') return '';
+  function short(text) {
+    var line = String(text || '').split(/\r?\n/)[0].replace(/\s+/g, ' ').trim();
+    return line.length > 88 ? line.slice(0, 87) + '…' : line;
+  }
+  if (m._processing) return short(m._processing);
+  if (m._activityPhase === 'writing') return '正在撰写回复…';
+  if (m._activityPhase === 'thinking') return '正在思考…';
+  var list = m.steps && m.steps.steps || [];
+  for (var i = list.length - 1; i >= 0; i--) {
+    var step = list[i];
+    if (!step || String(step.status || '').toLowerCase() !== 'running' || step.kind === 'note') continue;
+    var verbs = { read: '正在读取', list: '正在查看', search: '正在搜索', create: '正在新建', edit: '正在修改',
+      patch: '正在修改', delete: '正在删除', run: '正在运行', todo: '正在更新任务清单', steer: '正在处理补充信息' };
+    if (step.kind === 'thinking') return '正在思考…';
+    if (step.target && verbs[step.kind]) return short(verbs[step.kind] + ' ' + step.target);
+    var title = short(step.title);
+    if (title) return /^(正在|等待|需要)/.test(title) ? title : '正在' + title;
+    return (verbs[step.kind] || '正在执行当前步骤') + '…';
+  }
+  var latest = list.length ? list[list.length - 1] : null;
+  if (latest && latest.kind === 'note' && latest.title) return short(latest.title);
+  if (list.length && m._activityPhase !== 'writing') return '正在整理结果…';
+  if (m.content) return '正在撰写回复…';
+  if (m.reasoningSummary || m.reasoning) return '正在思考…';
+  return '正在处理请求…';
 }
-// 原来是壳顶层的一个 setInterval（每一页都在跑，只是别的页上找不到这个元素）。挪进模块后改成启动这一页时开一次 ——
-// 模块被 import 时不该有副作用（测试在 node 里 import 它，那里没有 document）。
-var waitTicker = null;
-function startWaitTicker() {
-  if (waitTicker) return;
-  waitTicker = setInterval(function () {
-    var nodes = document.querySelectorAll('[data-wait-since]');
-    for (var i = 0; i < nodes.length; i++) nodes[i].textContent = waitText(Number(nodes[i].getAttribute('data-wait-since')));
-  }, 1000);
+function waitText(since, m) {
+  return liveActivityText(m);
 }
 
 /**
@@ -3370,9 +3388,14 @@ function makeStreamApplier(st) {
       var text = data.text || data.delta || data.content || '';
       if (st.replay) {
         st.replayContent = (st.replayContent || '') + text;
+        var previousContentLength = String(assistant.content || '').length;
         // 全量重放在旁边累计，追上快照之后才替换；不先清空、不重复追加已看过的内容。
-        if (st.replayContent.length >= String(assistant.content || '').length) assistant.content = st.replayContent;
-      } else assistant.content = (assistant.content || '') + text;
+        if (st.replayContent.length >= previousContentLength) assistant.content = st.replayContent;
+        if (st.replayContent.length > previousContentLength) { assistant._activityPhase = 'writing'; assistant._processing = ''; }
+      } else {
+        assistant.content = (assistant.content || '') + text;
+        assistant._activityPhase = 'writing'; assistant._processing = '';
+      }
       // 只改这一条气泡。退回全量渲染的两种情形：节点还没渲染出来（第一个增量），
       // 或 DOM 不是预期形状。不假装成功，也不静默什么都不做。
       if (st.sameNb() && !patchStreamingMessage(state.messages.indexOf(assistant))) renderAiMessages();
@@ -3381,8 +3404,13 @@ function makeStreamApplier(st) {
       var reasoning = data.text || data.delta || '';
       if (st.replay) {
         st.replayReasoning = (st.replayReasoning || '') + reasoning;
-        if (st.replayReasoning.length >= String(assistant.reasoningSummary || '').length) assistant.reasoningSummary = st.replayReasoning;
-      } else assistant.reasoningSummary = (assistant.reasoningSummary || '') + reasoning;
+        var previousReasoningLength = String(assistant.reasoningSummary || '').length;
+        if (st.replayReasoning.length >= previousReasoningLength) assistant.reasoningSummary = st.replayReasoning;
+        if (st.replayReasoning.length > previousReasoningLength) { assistant._activityPhase = 'thinking'; assistant._processing = ''; }
+      } else {
+        assistant.reasoningSummary = (assistant.reasoningSummary || '') + reasoning;
+        assistant._activityPhase = 'thinking'; assistant._processing = '';
+      }
       if (st.sameNb()) renderAiMessages();
     }
     else if (event === 'agent.step.start' || event === 'agent.step.done' || event === 'agent.step.note') {
@@ -3400,9 +3428,16 @@ function makeStreamApplier(st) {
       var step = data.step;
       var prior = (assistant.steps && assistant.steps.steps || []).find(function (s) { return step && s.id === step.id; });
       // 已知完成的步骤不能在补齐旧事件时倒退成运行中；快照只有摘要时仍补上重放里的细节。
-      var oldTerminal = prior && /^(DONE|FAILED|ERROR|CANCELED)$/.test(String(prior.status || '').toUpperCase());
-      var newTerminal = step && /^(DONE|FAILED|ERROR|CANCELED)$/.test(String(step.status || '').toUpperCase());
-      if (!st.replay || !oldTerminal || newTerminal) mergeTraceStep(assistant, step);
+      var oldTerminal = prior && /^(OK|DONE|FAILED|ERROR|CANCELED)$/.test(String(prior.status || '').toUpperCase());
+      var newTerminal = step && /^(OK|DONE|FAILED|ERROR|CANCELED)$/.test(String(step.status || '').toUpperCase());
+      if (!st.replay || !oldTerminal || newTerminal) {
+        var activityBeforeReplay = assistant._activityPhase, processingBeforeReplay = assistant._processing;
+        mergeTraceStep(assistant, step);
+        if (st.replay && oldTerminal) {
+          assistant._activityPhase = activityBeforeReplay;
+          assistant._processing = processingBeforeReplay;
+        }
+      }
       if (st.sameNb() && !patchStreamingMessage(state.messages.indexOf(assistant))) renderAiMessages();
     }
     // 消息太长被截了中间（后端 UserMessageFit）：说给用户，而且多停一会儿 —— 这句话要读完
@@ -3526,6 +3561,7 @@ async function reattachRunningTurn() {
 }
 
 async function sendAiMessage(queuedText) {
+  if (localChatDeleting(state.localChatFolder, state.localChatId)) { toast('正在删除这段对话，请稍候', 'error'); return; }
   // 只认字符串：DOM 事件、数字之类当没传（第一百三十四轮，点击发送时传进来的是 PointerEvent）
   if (queuedText != null && typeof queuedText !== 'string') queuedText = null;
   var inp = $('#zq-draft'), txt = String(queuedText != null ? queuedText : (inp && inp.value) || '').trim();
@@ -3812,7 +3848,9 @@ function localCall(body) {
 // 项目按钮在输入框上方，档位按钮在输入框下面那条工具里。前提（回环 / 目录存在 / 本机的请求）由后端裁决，前端不复述 ——
 // 选了的档位没生效时，把后端说的原因（reason）写出来，不偷偷改按钮。
 var WS_MODE_ORDER = ['OFF', 'READ', 'WRITE', 'EXEC'];   // 按能力从小到大，最常用的离按钮最近
-var WS_MODE_NAME = { OFF: 'close', READ: 'plan', WRITE: 'manual', EXEC: 'auto' };
+// OFF 保留为旧设置和后端默认安全状态，菜单只提供三个可选档位。
+var WS_MODE_CHOICES = ['READ', 'WRITE', 'EXEC'];
+var WS_MODE_NAME = { OFF: '未开启', READ: 'plan', WRITE: 'manual', EXEC: 'auto' };
 var WS_MODE_DESC = {
   OFF: '关闭。普通聊天，AI 助手看不到任何本机文件。',
   READ: '只读。AI 能读项目文件夹、跑命令查东西，出方案；命令关在系统沙箱里，一个字节都改不了。',
@@ -3838,7 +3876,7 @@ function projectName(root) {
 
 var wsStatus = null, wsBarBusy = false, wsBarNext = null;
 // 这一句走不走代码模式：档位开着（不是 close，而且生效了）就走。用户 2026-11-05：「代码按钮删掉，感觉多余了」——
-// 选了项目、选了档位就是要它在里面干活；原来还要再按一个按钮，不按就靠关键词猜，猜漏了就是「我无法操作你的电脑」。想普通聊天切到 close。
+// 选了项目、选了档位就是要它在里面干活；普通聊天使用「只聊天」入口。
 // 能不能写、能不能跑照旧由档位卡在后端（门在 CodeWorkspaceAgent）；编辑工具的改动先成草稿，auto 档 shell 写的直接落盘（用户定的）
 function codeModeOn() {
   if (state.chatOnly && inDesktop()) return false;   // 只聊天：不走文件夹里的代码模式
@@ -3884,8 +3922,8 @@ function compactableMessages(exclude) {
 }
 
 var SLASH_COMMANDS = [
-  { name: '/mode', args: 'close | plan | manual | auto', desc: '切换档位', choices: function () {
-    return WS_MODE_ORDER.map(function (m) { return { value: WS_MODE_NAME[m], desc: WS_MODE_DESC[m] }; });
+  { name: '/mode', args: 'plan | manual | auto', desc: '切换档位', choices: function () {
+    return WS_MODE_CHOICES.map(function (m) { return { value: WS_MODE_NAME[m], desc: WS_MODE_DESC[m] }; });
   } },
   { name: '/effort', args: 'instant | medium | high | extra | max', desc: '思考档位：想得越久答得越稳，也越慢、越费 token', choices: function () {
     return AI_EFFORTS.map(function (e) { return { value: e, desc: AI_EFFORT_DESC[e] }; });
@@ -3934,7 +3972,7 @@ function slashModels() {
 /** /init、/review 现在做不了的话，告诉用户差什么（不叫模型）。能做返回 null */
 function slashBlocked(def) {
   if (!inDesktop()) return def.name + ' 只在桌面应用里';
-  if (!wsStatus || (wsStatus.selectedMode || 'OFF') === 'OFF') return '代码模式关着（close）。先切档位：/mode ' + (def.name === '/review' ? 'plan' : 'manual');
+  if (!wsStatus || (wsStatus.selectedMode || 'OFF') === 'OFF') return '代码工作区尚未开启。先切档位：/mode ' + (def.name === '/review' ? 'plan' : 'manual');
   if (!wsStatus.selectedRoot) return def.name + ' 要先选项目：/project';
   if (!wsStatus.enabled) return '代码工作区没有生效：' + (wsStatus.reason || '看一下项目和档位');
   if (def.name === '/init' && wsStatus.selectedMode === 'READ') return 'plan 是只读的，写不了 ZHIQU.md。先切档位：/mode manual';
@@ -3955,8 +3993,8 @@ var localSlashActions = {
   '/mode': function (arg) {
     if (!wsStatus) return slashNo('工作区的状态还没读到，等一下再切');
     if (!arg) { toggleTierMenu(); return true; }
-    var mode = WS_MODE_ORDER.filter(function (m) { return WS_MODE_NAME[m] === arg; })[0];
-    if (!mode) return slashNo('/mode 接 close、plan、manual、auto，收到 ' + arg);
+    var mode = arg === 'close' ? 'OFF' : WS_MODE_CHOICES.filter(function (m) { return WS_MODE_NAME[m] === arg; })[0];
+    if (!mode) return slashNo('/mode 接 plan、manual、auto，收到 ' + arg);
     chooseTier(mode);
     return true;
   },
@@ -4244,7 +4282,9 @@ function forgetFolderDraft(id) {
 function listedFolderSession(session) {
   if (!session || !session.id) return false;
   // 应用自己的那段（app-编号）在左侧删掉之后，本机的记录文件还在：列表读回来时它不该又冒出来（第二百三十九轮）
-  if (state.notebooksLoaded && /^app-\d+$/.test(String(session.id)) && !sessionNotebook(session)) return false;
+  var appId = /^app-(\d+)$/.exec(String(session.id));
+  if (state.notebooksLoaded && appId && !sessionNotebook(session)
+      && !(state.notebooks || []).some(function (nb) { return Number(nb.id) === Number(appId[1]); })) return false;
   if (session.draft) return true;
   var count = Number(session.messages);
   if (!Number.isFinite(count)) count = 0;
@@ -4255,7 +4295,9 @@ function listedFolderSession(session) {
 function sessionNotebook(session) {
   var m = /^app-(\d+)$/.exec(String(session && session.id || ''));
   if (!m) return null;
-  return (state.notebooks || []).find(function (nb) { return Number(nb.id) === Number(m[1]); }) || null;
+  return (state.notebooks || []).find(function (nb) {
+    return Number(nb.id) === Number(m[1]) && session.folder && nb.folderPath && sameFolder(session.folder, nb.folderPath);
+  }) || null;
 }
 function sessionLabel(session) {
   var nb = sessionNotebook(session);
@@ -4480,7 +4522,7 @@ function chatOnlyNotebooks() {
   if (inDesktop()) {
     (state.localSessions || []).forEach(function (s) {
       var m = /^app-(\d+)$/.exec(String(s.id || ''));
-      if (m) taken[m[1]] = true;
+      if (m && sessionNotebook(s)) taken[m[1]] = true;
     });
     folderDrafts().forEach(function (d) { taken[String(d.id)] = true; });
   }
@@ -4520,14 +4562,14 @@ function folderSectionHtml() {
     html += blocks.map(function (f) {
       var shown = (f.sessions || []).filter(listedFolderSession);
       // 和只聊天同一种行（第二百三十九轮）：悬停出三个点。原来是一个光秃秃的按钮，删不了、也改不了名。
-      // 命令行留下的记录不是应用的数据：三个点里只有重命名（名字记在这台电脑上），删不了文件夹里的文件
+      // 本机记录只删这一条会话，不删除工作区文件；由本机宿主再次检查路径和运行锁。
       var chats = f.open ? (shown.length ? shown.map(function (s) {
-        var on = state.localChatId === s.id;
+        var on = state.localChatId === s.id && sameFolder(state.localChatFolder, f.path);
         var owner = sessionNotebook(s);
-        return '<div class="zq-chat-row zq-chat-row-nested" data-local-row="' + esc(s.id) + '"' + (on ? ' aria-current="true"' : '') + '>'
-          + '<button type="button" class="zq-chat-row-name" data-local-chat="' + esc(s.id) + '">' + esc(sessionLabel(s)) + '</button>'
+        return '<div class="zq-chat-row zq-chat-row-nested" data-local-row="' + esc(s.id) + '" data-local-folder="' + esc(f.path) + '"' + (on ? ' aria-current="true"' : '') + '>'
+          + '<button type="button" class="zq-chat-row-name" data-local-chat="' + esc(s.id) + '" data-local-folder="' + esc(f.path) + '">' + esc(sessionLabel(s)) + '</button>'
           + (owner ? '<button type="button" class="zq-chat-row-more" data-chat-more="' + owner.id + '" aria-label="对话操作" title="对话操作">' + icon('more-horizontal') + '</button>'
-            : '<button type="button" class="zq-chat-row-more" data-local-more="' + esc(s.id) + '" aria-label="对话操作" title="对话操作">' + icon('more-horizontal') + '</button>')
+            : '<button type="button" class="zq-chat-row-more" data-local-more="' + esc(s.id) + '" data-local-folder="' + esc(f.path) + '" aria-label="对话操作" title="对话操作">' + icon('more-horizontal') + '</button>')
           + '</div>';
       }).join('') : '<div class="zq-local-empty">这个文件夹里还没有对话</div>') : '';
       var current = !state.chatOnly && wsStatus && sameFolder(wsStatus.selectedRoot, f.path);
@@ -4554,6 +4596,7 @@ function wireChatSidebar(host) {
     var id = Number(more.getAttribute('data-chat-more'));
     var localRow = more.closest ? more.closest('[data-local-row]') : null;
     var localId = localRow ? localRow.getAttribute('data-local-row') : '';
+    var localFolder = localRow ? localRow.getAttribute('data-local-folder') : '';
     more.onclick = function (e) {
       e.stopPropagation();
       var nb = (state.notebooks || []).find(function (x) { return Number(x.id) === id; });
@@ -4561,7 +4604,7 @@ function wireChatSidebar(host) {
       var rect = more.getBoundingClientRect();
       popMenu(rect.left, rect.bottom + 4, [
         { label: '重命名', onClick: function () {
-          if (localId) openLocalChat(localId); else openChatNotebook(id);
+          if (localId) openLocalChat(localId, localFolder); else openChatNotebook(id);
           beginTitleEdit();
         } },
         { label: '删除', danger: true, onClick: function () { deleteChatNotebook(nb); } }
@@ -4570,11 +4613,15 @@ function wireChatSidebar(host) {
   });
   $all('[data-local-more]', host).forEach(function (more) {
     var localId = more.getAttribute('data-local-more');
+    var folder = more.getAttribute('data-local-folder');
     more.onclick = function (e) {
       e.stopPropagation();
+      var row = (state.localSessions || []).find(function (s) { return s.id === localId && (!folder || sameFolder(s.folder, folder)); });
+      if (!row) return;
       var rect = more.getBoundingClientRect();
       popMenu(rect.left, rect.bottom + 4, [
-        { label: '重命名', onClick: function () { openLocalChat(localId); beginTitleEdit(); } }
+        { label: '重命名', onClick: function () { openLocalChat(localId, folder); beginTitleEdit(); } },
+        { label: '删除', danger: true, onClick: function () { deleteLocalChat(row); } }
       ]);
     };
   });
@@ -4610,18 +4657,72 @@ function openChatNotebook(id) {
       : '今天想先处理什么？';
   }
 }
+var deletingLocalChats = {};
+function localChatDeleteKey(folder, id) { return folderKey(folder) + '\n' + String(id || ''); }
+function localChatDeleting(folder, id) { return !!(id && deletingLocalChats[localChatDeleteKey(folder, id)]); }
+function localChatDeletionBusy(row) {
+  return state.localChatId === row.id && sameFolder(state.localChatFolder, row.folder)
+    && (state.sendEntering || state.aiSending || currentTurn() || runningTurn());
+}
+async function deleteLocalChat(row) {
+  if (!row || !row.id || !row.folder) return;
+  var owner = sessionNotebook(row);
+  if (owner) return deleteChatNotebook(owner);
+  var id = row.id, folder = row.folder, key = localChatDeleteKey(folder, id);
+  if (deletingLocalChats[key]) return;
+  if (localChatDeletionBusy(row)) { toast('这段对话正在生成，请结束后再删除', 'error'); return; }
+  deletingLocalChats[key] = true;
+  try {
+    if (!await askConfirm({ title: '删除对话',
+      message: '删除「' + sessionLabel(row) + '」的本机聊天记录和附属截图？工作区文件会保留。删除后不可恢复。',
+      okText: '删除', danger: true })) return;
+    if (localChatDeletionBusy(row)) { toast('这段对话正在生成，请结束后再删除', 'error'); return; }
+    return await safe('删除对话', async function () {
+      var receipt;
+      try {
+        receipt = inDesktop() ? await localCall({ action: 'deleteSession', folder: folder, id: id })
+          : await api.del('/workspace/local-session?root=' + encodeURIComponent(folder) + '&id=' + encodeURIComponent(id));
+      } catch (error) {
+        if (inDesktop() && /认不出的请求|unknown.*request|not supported/i.test(String(error && error.message || error))) {
+          throw new Error('请更新桌面应用后再删除本机聊天记录');
+        }
+        throw error;
+      }
+      if (!receipt || receipt.deleted !== id) throw new Error('没能确认聊天记录已删除，请刷新后重试');
+      var current = state.localChatId === id && sameFolder(state.localChatFolder, folder);
+      state.localSessions = (state.localSessions || []).filter(function (s) { return s.id !== id || !sameFolder(s.folder, folder); });
+      (state.folderBlocks || []).forEach(function (block) {
+        if (sameFolder(block.path, folder)) block.sessions = (block.sessions || []).filter(function (s) { return s.id !== id; });
+      });
+      var titles = localTitles();
+      delete titles[localTitleKey(folder, id)];
+      try { localStorage.setItem('zq.local.titles', JSON.stringify(titles)); } catch (e) {}
+      if (current) { setChatOnly(false); openBlankChat(); state.localChatFolder = folder; }
+      renderChatSidebar();
+      toast(receipt.warning || '已删除');
+      await renderAgentPanels();
+    });
+  } finally { delete deletingLocalChats[key]; }
+}
+function notebookDeletionBusy(nb) {
+  return !!(chatTurns[turnKey(nb.id)] || runningTurn(nb.id)
+    || (state.sendEntering && Number(state.notebookId) === Number(nb.id)));
+}
 async function deleteChatNotebook(nb) {
   if (!nb) return;
+  if (notebookDeletionBusy(nb)) { toast('这段对话正在生成，请结束后再删除', 'error'); return; }
   if (!await askConfirm({
     title: '删除对话',
     message: '删除「' + (nb.title || '新对话') + '」？聊天记录和资料会一并删除。删除后不可恢复。',
     okText: '删除',
     danger: true
   })) return;
-  safe('删除对话', async function () {
-    var wasLocal = state.localChatId === 'app-' + nb.id;
-    var wasCurrent = wasLocal || Number(state.notebookId) === Number(nb.id);
+  if (notebookDeletionBusy(nb)) { toast('这段对话正在生成，请结束后再删除', 'error'); return; }
+  return safe('删除对话', async function () {
     await api.del('/ai/notebooks/' + nb.id);
+    var wasLocal = state.localChatId === 'app-' + nb.id && nb.folderPath
+      && sameFolder(state.localChatFolder, nb.folderPath);
+    var wasCurrent = state.localChatId ? wasLocal : !state.transcriptOnly && Number(state.notebookId) === Number(nb.id);
     forgetFolderDraft(nb.id);
     state.notebooks = (state.notebooks || []).filter(function (x) { return Number(x.id) !== Number(nb.id); });
     if (wasCurrent) {
@@ -4732,7 +4833,7 @@ function knownFolders() {
 }
 function wireLocalChats(host) {
   $all('[data-local-chat]', host).forEach(function (b) {
-    b.onclick = function () { openLocalChat(b.getAttribute('data-local-chat')); };
+    b.onclick = function () { openLocalChat(b.getAttribute('data-local-chat'), b.getAttribute('data-local-folder')); };
   });
   $all('[data-folder]', host).forEach(function (b) {
     b.onclick = function () {
@@ -4799,18 +4900,18 @@ function localTranscriptMessages(messages, sessionId) {
     return result;
   });
 }
-function openLocalChat(id) {
+function openLocalChat(id, folderHint) {
   if (state.sendEntering) return;
   setChatOnly(false);
   var sessions = state.localSessions || [];
   state.freshChat = false;
   state.localChatId = id;
-  var row = sessions.find(function (s) { return s.id === id; });
+  var row = sessions.find(function (s) { return s.id === id && (!folderHint || sameFolder(s.folder, folderHint)); });
   state.localChatTitle = row ? sessionLabel(row) : '';
   state.localChatFolder = row && row.folder || '';
   if (state.localChatFolder) selectFolder(state.localChatFolder);
   var app = /^app-(\d+)$/.exec(id || '');
-  var owned = app && (state.notebooks || []).some(function (item) { return Number(item.id) === Number(app[1]); });
+  var owned = app && row && sessionNotebook(row);
   if (owned) {
     state.transcriptOnly = false;
     state.transcriptMissing = false;
@@ -4846,7 +4947,7 @@ function openLocalChat(id) {
     return;
   }
   fetchLocalTranscript(folder, id).then(function (data) {
-    if (state.localChatId !== id) return;
+    if (state.localChatId !== id || !sameFolder(state.localChatFolder, folder)) return;
     var msgs = (data && data.messages) || [];
     state.transcriptMissing = !msgs.length;
     state.transcriptEarlier = !!(data && data.earlier);
@@ -4854,7 +4955,7 @@ function openLocalChat(id) {
     state.historyOf = { notebookId: state.notebookId };
     renderAiMessages();
   }).catch(function () {
-    if (state.localChatId !== id) return;
+    if (state.localChatId !== id || !sameFolder(state.localChatFolder, folder)) return;
     state.transcriptMissing = true;
     state.messages = [];
     state.historyOf = { notebookId: state.notebookId };
@@ -4914,7 +5015,7 @@ function toggleTierMenu() {
   var menu = $('#zq-tier-menu'), btn = $('#zq-tier');
   if (wsMenuOpen && wsMenuOpen.menu === menu) { closeWorkspaceMenu(); return; }
   var current = wsStatus.selectedMode || 'OFF';
-  menu.innerHTML = WS_MODE_ORDER.map(function (m) {
+  menu.innerHTML = WS_MODE_CHOICES.map(function (m) {
     return '<button type="button" role="menuitemradio" class="zq-tier-item" data-ws-mode="' + m + '" aria-checked="' + (m === current) + '" title="' + esc(WS_MODE_DESC[m]) + '">' + esc(WS_MODE_NAME[m]) + '</button>';
   }).join('');
   $all('[data-ws-mode]', menu).forEach(function (b) {
@@ -5294,4 +5395,4 @@ function pumpSendQueue() {
 
 // 给测试直接 import 的纯函数（第三十七轮）：step-note-check.js（执行轨迹里一条叙述的转义）、diff-check.js（改动草稿的逐行对比）。
 // 它们只用到 esc —— 测试 bind 一个只有 esc 的 sh 就能跑。
-export { filesForTurn, traceStepsHtml, traceActivitySummary, mergeTraceStep, diffLines, diffHtml, generatedFilesHtml, chatTurnFilesHtml, attachmentTileHtml, sentFileTileHtml, sideFileGridHtml, panelArtifactCards, genPreviewKind, genPreviewNode, humanSize, earlierGeneratedFiles, earlierFilesCard, listedFolderSession, isProvisionalTitle, sameFolder, listedFolder, parseSlash, slashMatches, slashBlocked, bindSlash, paintSlash, sendAiMessage, paintWorkspaceBar, createDecisionView, decisionComplete, decisionPayload };
+export { filesForTurn, traceStepsHtml, traceActivitySummary, mergeTraceStep, liveActivityText, makeStreamApplier, diffLines, diffHtml, generatedFilesHtml, chatTurnFilesHtml, attachmentTileHtml, sentFileTileHtml, sideFileGridHtml, panelArtifactCards, genPreviewKind, genPreviewNode, humanSize, earlierGeneratedFiles, earlierFilesCard, listedFolderSession, isProvisionalTitle, sameFolder, listedFolder, parseSlash, slashMatches, slashBlocked, bindSlash, paintSlash, sendAiMessage, paintWorkspaceBar, createDecisionView, decisionComplete, decisionPayload };

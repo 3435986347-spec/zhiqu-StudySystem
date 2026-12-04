@@ -259,6 +259,7 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
     ///   {action: "apply", folder, files:[{path, content, baseline}]} → {written}（基线不符一个都不写；路径出不了选过的文件夹）
     ///   {action: "sessions", folder} → {path, folder, sessions}（只读选过的文件夹里的 .zhiqu/setup.json）
     ///   {action: "transcript", folder, id} → {id, messages}（只读这段记录里给人看的原文）
+    ///   {action: "deleteSession", folder, id} → {deleted: id}（只删指定对话，运行中拒绝）
     /// 和别的桥一样只认自己网站的主框架；根目录只认选过的文件夹，服务器地址用外壳自己的（见 LocalAgent.swift 开头）
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
@@ -383,6 +384,13 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
                 replyHandler(nil, "这个文件夹还没在「选文件夹」里选过"); return
             }
             replyHandler(LocalSessions.transcript(folder, id: (body["id"] as? String) ?? ""), nil)
+        case "deleteSession":
+            guard let folder = readableFolder(body["folder"] as? String) else {
+                replyHandler(nil, "这个文件夹还没在「选文件夹」里选过"); return
+            }
+            agent.deleteSession(root: folder, id: (body["id"] as? String) ?? "") { result, error in
+                replyHandler(result, error)
+            }
         default:
             replyHandler(nil, "认不出的请求")
         }

@@ -63,6 +63,8 @@ Obsidian 风格的个人知识空间：资料（Raw Source）、待合入变更�
 
 参考计划（提交 → 审核 → 按开始日期套用）、成就（收在头像菜单里）、监管后台（流量、账号、反馈、运行异常、计划审核）、运行异常上报、账号与安全设置。
 
+网站可自托管 [Pinglet](https://github.com/endgegnerbert-tech/pinglet) 统计匿名浏览量与独立浏览器数；不发送聊天、任务、Wiki、账号或网址内容，桌面应用与命令行不参与。浏览器开启 DNT / GPC 时不采集，也可在本站控制台执行 `localStorage.setItem('zq.analytics.disabled', '1')` 后刷新关闭。部署、查看统计与口径见 [Ubuntu 部署说明](deploy/ubuntu/README.md)。
+
 ## 架构
 
 ```text

@@ -15,6 +15,11 @@ let proj = tmp.appendingPathComponent("proj")
 let home = tmp.appendingPathComponent("home")
 try! fm.createDirectory(at: proj, withIntermediateDirectories: true)
 try! fm.createDirectory(at: home, withIntermediateDirectories: true)
+// 必须在构造 PageView / UserDefaults / LocalHistory 之前检查，禁止夹具回退到用户真实目录。
+guard LocalFolders.real(NSHomeDirectory()) == LocalFolders.real(home.path) else {
+    fputs("Desktop test requires an isolated Foundation home\n", stderr)
+    exit(2)
+}
 try! "hello-project\n".write(to: proj.appendingPathComponent("a.txt"), atomically: true, encoding: .utf8)
 try! "HOME-SECRET\n".write(to: home.appendingPathComponent("secret.txt"), atomically: true, encoding: .utf8)
 
@@ -23,6 +28,8 @@ func json(_ v: Any) -> String {
     guard let d = try? JSONSerialization.data(withJSONObject: v, options: [.fragmentsAllowed]), let s = String(data: d, encoding: .utf8) else { return "\(v)" }
     return s
 }
+out("fixture.homeIsolated", true)
+out("fixture.initialHistoryEmpty", LocalHistory.roots().isEmpty)
 
 ignoreBrokenPipe()
 let app = NSApplication.shared
@@ -183,6 +190,18 @@ step("pickCancel", { nextFolder = nil; js("call('pickCancel', {action: 'pick'})"
 step("pickCancel.report", { out("bridge.pickCancel", message("pickCancel:")) }, until: { true })
 step("pick", { nextFolder = proj; js("call('pick', {action: 'pick'})") }, until: { has("pick:") })
 step("pick.report", { out("bridge.pick", message("pick:")); out("bridge.folders", web.localFolders.all.joined(separator: ",")) }, until: { true })
+// 受控历史来自临时 HOME；用默认 roots() 验证桥真正走了隔离后的 Foundation 家目录。
+let remembered = tmp.appendingPathComponent("remembered-project")
+step("history.fixture", {
+    try! fm.createDirectory(at: remembered.appendingPathComponent(".zhiqu"), withIntermediateDirectories: true)
+    let metadata = home.appendingPathComponent(".zhiqu")
+    try! fm.createDirectory(at: metadata, withIntermediateDirectories: true)
+    let data = try! JSONSerialization.data(withJSONObject: ["sessions": ["fixture": ["root": LocalFolders.real(remembered.path)]]])
+    try! data.write(to: metadata.appendingPathComponent("app-sessions.json"))
+    out("fixture.controlledHistory", LocalHistory.roots() == [LocalFolders.real(remembered.path)])
+    js("call('rememberedStatus', {action: 'status'})")
+}, until: { has("rememberedStatus:") })
+step("history.report", { out("bridge.rememberedStatus", message("rememberedStatus:")) }, until: { true })
 // 确认写盘：只写选过的文件夹里的相对路径；基线不符、软链指到外面、没选过的，一个字节都不写
 let outside = tmp.appendingPathComponent("outside")
 try! fm.createDirectory(at: outside, withIntermediateDirectories: true)

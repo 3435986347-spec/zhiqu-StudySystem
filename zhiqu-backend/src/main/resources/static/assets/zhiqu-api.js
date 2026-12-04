@@ -2625,6 +2625,16 @@
   // 弹窗跟着地址走：点菜单是一次普通的 hash 跳转（往历史里加一条），所以刷新还在、后退就关。关掉弹窗时，那一条是跳转加的就后退回去
   // （不留一条「还是这一页」的历史），是直接带着 hash 打开的（刷新、外面的链接）就把 hash 抹掉。换栏只改地址、不加历史。
   var SELF_SRC = (function () { try { return (document.currentScript && document.currentScript.src) || ''; } catch (e) { return ''; } })();
+  function loadVisitorAnalytics() {
+    try {
+      if (location.origin !== 'https://zhiqustudy.com' || desktopBridge() || window.top !== window.self
+          || window.__ZQ_DISABLE_ANALYTICS__ || window.__zqVisitorAnalyticsLoading) return;
+      window.__zqVisitorAnalyticsLoading = true;
+      var src = new URL('zhiqu-analytics.js', SELF_SRC);
+      src.search = new URL(SELF_SRC).search;
+      import(src.href).then(function (mod) { mod.bootVisitorAnalytics(); }).catch(function () {});
+    } catch (e) { /* 统计加载失败不影响登录与业务。 */ }
+  }
   /**
    * 加载 assets/ 下的一个 ES 模块（第三十轮的设置弹窗、第三十一轮起的页面模块，方案第 4 步）。同一个只加载一次。
    * 带上和壳同一个缓存令牌（?v=）：发版换了壳，模块跟着换，浏览器的 HTTP 缓存不会拿旧模块配新壳。
@@ -2819,5 +2829,6 @@
   // （原来用它的是看板番茄钟那段内联脚本；第四十九轮番茄钟挪进了壳，现在没有内联脚本在用）
   window.zqApi = { api: api, reload: route, today: today, localDate: localDate, now: nowMs, serverTime: serverTime, businessDate: businessDate, toast: toast, recordPomodoro: recordPomodoro,
     notify: pageNotify, askNotifyPermission: askNotifyPermission, logout: logout, openDesktopDownload: openDesktopDownload };
+  loadVisitorAnalytics();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', route); else route();
 })();

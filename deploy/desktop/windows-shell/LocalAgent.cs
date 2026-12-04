@@ -155,7 +155,7 @@ namespace Zhiqu.Desktop
         private int _bufferCount;
         private readonly byte[] _stderr = new byte[4096];
         private int _stderrCount;
-        private bool _running, _gotResult, _stdoutDone, _exited, _stopping;
+        private bool _running, _gotResult, _stdoutDone, _exited, _stopping, _deletingHistory;
         private int _saySeq;
         private static readonly Regex DecisionShape = new Regex(@"^[A-Za-z0-9_-]{1,64}$", RegexOptions.Compiled);
         private readonly Dictionary<string, DecisionBatch> _decisions = new Dictionary<string, DecisionBatch>();
@@ -172,6 +172,63 @@ namespace Zhiqu.Desktop
         internal int TimeoutMs { get { return _config.TimeoutMs; } }
         internal int MaxRounds { get { return _config.MaxRounds; } }
         internal string Network { get { return _config.Network; } }
+
+        internal async Task<Dictionary<string, object>> DeleteSession(string root, string id)
+        {
+            if (id == null || !Regex.IsMatch(id, @"^[A-Za-z0-9_-]{1,64}$")) throw new InvalidOperationException("本机会话编号不对");
+            lock (_gate)
+            {
+                if (_running || _deletingHistory) throw new InvalidOperationException("本机任务还在运行或删除中，请稍后重试");
+                _deletingHistory = true;
+            }
+            try
+            {
+                if (_config.Runtime == null) _config.Runtime = await LocalRuntime.PrepareAsync().ConfigureAwait(false);
+                string helper = Path.Combine(Path.GetDirectoryName(_config.Host), "session-history.js");
+                if (!File.Exists(_config.Node) || !File.Exists(helper)) throw new InvalidOperationException("安装包里缺少删除对话组件，请更新桌面应用");
+                return await Task.Run(() =>
+                {
+                    var start = new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = _config.Node, Arguments = Quote(helper), WorkingDirectory = Path.GetDirectoryName(helper),
+                        UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                        StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+                    };
+                    start.EnvironmentVariables.Clear();
+                    start.EnvironmentVariables["PATH"] = Path.GetDirectoryName(_config.Node) + Path.PathSeparator + Environment.GetFolderPath(Environment.SpecialFolder.System);
+                    start.EnvironmentVariables["HOME"] = _config.Home;
+                    start.EnvironmentVariables["USERPROFILE"] = _config.Home;
+                    start.EnvironmentVariables["SystemRoot"] = Environment.GetEnvironmentVariable("SystemRoot");
+                    using (var process = new System.Diagnostics.Process { StartInfo = start })
+                    {
+                        if (!process.Start()) throw new InvalidOperationException("删除对话组件未能运行，请更新桌面应用");
+                        var output = process.StandardOutput.ReadToEndAsync();
+                        var errors = process.StandardError.ReadToEndAsync();
+                        byte[] payload = Encoding.UTF8.GetBytes(Json.Stringify(new Dictionary<string, object> { { "action", "deleteSession" }, { "root", root }, { "id", id } }) + "\n");
+                        process.StandardInput.BaseStream.Write(payload, 0, payload.Length);
+                        process.StandardInput.Close();
+                        if (!process.WaitForExit(30000))
+                        {
+                            try { process.Kill(); } catch { }
+                            throw new InvalidOperationException("删除对话超时，请刷新后重试");
+                        }
+                        string text = output.GetAwaiter().GetResult();
+                        errors.GetAwaiter().GetResult();
+                        Dictionary<string, object> reply = null;
+                        if (text.Length <= 16384) { try { reply = Json.Object(text); } catch { } }
+                        if (process.ExitCode == 0 && Json.Text(reply, "deleted") == id)
+                        {
+                            var deleted = new Dictionary<string, object> { { "deleted", id } };
+                            string warning = Json.Text(reply, "warning");
+                            if (warning != null) deleted["warning"] = Json.Limit(warning, 1000);
+                            return deleted;
+                        }
+                        throw new InvalidOperationException(Json.Text(reply, "error") ?? "删除对话失败，请更新桌面应用后重试");
+                    }
+                }).ConfigureAwait(false);
+            }
+            finally { lock (_gate) { _deletingHistory = false; } }
+        }
 
         internal static int RoundsSetting()
         {
@@ -240,6 +297,7 @@ namespace Zhiqu.Desktop
 
         internal async Task<string> Start(LocalRunRequest req, string root, Action<Dictionary<string, object>> onMessage)
         {
+            lock (_gate) { if (_deletingHistory) return "正在删除对话，请稍后再发送"; }
             if (Running) return "上一轮还没完，先停下它";
             if (_config.Runtime == null) _config.Runtime = await LocalRuntime.PrepareAsync().ConfigureAwait(false);
             if (!Available) return "安装包里缺本机代码助手（node 或命令行源码），请重新安装";
@@ -260,7 +318,7 @@ namespace Zhiqu.Desktop
             {
                 lock (_gate)
                 {
-                    if (_running) return "上一轮还没完，先停下它";
+                    if (_running || _deletingHistory) return "上一轮还没完或正在删除对话，请稍后重试";
                     _process = process; _onMessage = onMessage; _work = work; _token = req.Token;
                     _bufferCount = 0; _stderrCount = 0; _gotResult = false; _stdoutDone = false; _exited = false; _stopping = false;
                     _decisions.Clear();

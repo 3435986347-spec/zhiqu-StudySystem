@@ -1,0 +1,26 @@
+$kind: http-request
+name: Reject foreign origin
+order: 4000
+method: POST
+url: '{{base_url}}/_pinglet/ping'
+headers:
+  Origin: 'https://untrusted.example'
+  Sec-Fetch-Site: same-origin
+  Content-Type: application/json
+settings:
+  disableCookies: true
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!/^http:\/\/(?:127\.0\.0\.1|localhost):[0-9]+$/.test(pm.variables.get('base_url'))) {
+        throw new Error('Visitor fixtures are restricted to a local isolated collector');
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('HTTP 403', () => pm.response.to.have.status(403));
+body:
+  type: json
+  content: |-
+    {"pkg":"zhiqu-web","pkgVersion":"1","event":"pageview","clientId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","nodeVersion":"","platform":"web","ci":false}

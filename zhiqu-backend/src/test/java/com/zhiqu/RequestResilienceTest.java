@@ -48,7 +48,9 @@ class RequestResilienceTest {
             while (m.find()) {
                 seen++;
                 String args = m.group(1);
-                if (write.matcher(args).find() && !args.contains("'/ai/chat/stream'")) {
+                // 访客统计是独立的公开采集协议，必须 omit 凭证、不重试；不能交给带登录令牌的业务 request()。
+                boolean anonymousPing = f.getFileName().toString().equals("zhiqu-analytics.js") && args.contains("'/_pinglet/ping'");
+                if (write.matcher(args).find() && !args.contains("'/ai/chat/stream'") && !anonymousPing) {
                     bypass.add(f.getFileName() + "：fetch(" + args.substring(0, Math.min(120, args.length())));
                 }
             }

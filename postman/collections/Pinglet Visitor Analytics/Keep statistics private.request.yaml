@@ -1,0 +1,22 @@
+$kind: http-request
+name: Keep statistics private
+order: 5000
+method: GET
+url: '{{base_url}}/_pinglet/stats'
+headers:
+  Origin: 'https://zhiqustudy.com'
+  Sec-Fetch-Site: same-origin
+  Content-Type: application/json
+settings:
+  disableCookies: true
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      if (!/^http:\/\/(?:127\.0\.0\.1|localhost):[0-9]+$/.test(pm.variables.get('base_url'))) {
+        throw new Error('Visitor fixtures are restricted to a local isolated collector');
+      }
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('HTTP 404', () => pm.response.to.have.status(404));

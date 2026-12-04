@@ -1077,6 +1077,7 @@ html[data-zq-mode="dark"] .zq-file-card:hover{background:#3A3A3C;}
 .zq-ai-side{flex:0 0 218px;min-width:0;border-right:1px solid var(--zq-border-soft);background:var(--zq-bg);display:flex;flex-direction:column;overflow-y:auto;}
 /* 左栏展开文件夹时先留好滚动槽，标题按钮和列表行不因出现滚动条而变窄；44px收起竖条沿用原来的隐藏溢出。 */
 .zq-ai-side[data-zq-collapse="left"]:not(.zq-collapsed){overflow-y:scroll!important;scrollbar-gutter:stable;}
+[data-live-activity]{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .zq-ai-side[data-zq-collapse="right"]{flex-basis:380px;margin:10px 10px 10px 0;border:1px solid var(--zq-border);border-radius:16px;background:var(--zq-card);box-shadow:0 1px 2px color-mix(in srgb, var(--zq-text) 6%, transparent);overflow:hidden;}
 .zq-ai-side[data-zq-collapse="right"]>.zq-cbtn,
 .zq-ai-side[data-zq-collapse="right"]>.zq-rail{display:none!important;}
@@ -1125,6 +1126,8 @@ html[data-zq-mode="dark"] .zq-file-card:hover{background:#3A3A3C;}
 .zq-chat-row-more .zq-icon{width:14px;height:14px;}
 .zq-chat-row-nested{margin:0 0 2px 18px;}
 .zq-side-head{display:flex;align-items:center;justify-content:space-between;gap:4px;}
+/* 「只聊天」标题会滚到吸顶收起按钮下面，给加号留出独立的点击位置。 */
+.zq-ai-side[data-zq-collapse="left"]:not(.zq-collapsed) #zq-local-chats>.zq-side-head{padding-right:32px;}
 .zq-side-head .zq-local-folder-add{width:22px;height:22px;margin:6px 4px 0 0;}
 .zq-side-head:hover .zq-local-folder-add,.zq-side-head:focus-within .zq-local-folder-add{opacity:1;}
 #zq-ws-bar[data-chat-only="true"],#zq-tier-pick[data-chat-only="true"]{display:none;}

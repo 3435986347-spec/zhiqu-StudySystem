@@ -23,9 +23,19 @@ if [ "${SKIP_BUILD:-}" != 1 ]; then
   echo "==> 1/4 编译后端（一分钟左右，不出声是正常的）"
   (cd "$ROOT/zhiqu-backend" && mvn -o -q clean package -DskipTests)
 fi
+PINGLET_ENABLED=1
+if [ "${ENABLE_PINGLET:-1}" = 0 ]; then PINGLET_ENABLED=0; fi
+if [ "$PINGLET_ENABLED" = 1 ]; then
+  echo "==> 准备Pinglet 0.2.2离线包（服务器不从外网下载）"
+  npm ci --prefix "$ROOT/deploy/ubuntu/pinglet" --omit=dev --ignore-scripts --no-audit --no-fund
+  node "$ROOT/deploy/ubuntu/pinglet/prepare-bundle.mjs" "$ROOT/build/pinglet-bundle"
+fi
 echo "==> 2/4 传部署脚本和命令行源码"
 $SSH "$HOST" "mkdir -p $BASE/incoming"
-rsync -az -e "$SSH" "$ROOT/deploy/ubuntu/" "$HOST:$BASE/incoming/deploy-ubuntu/"
+rsync -az --exclude node_modules -e "$SSH" "$ROOT/deploy/ubuntu/" "$HOST:$BASE/incoming/deploy-ubuntu/"
+if [ "$PINGLET_ENABLED" = 1 ]; then
+  rsync -az --delete -e "$SSH" "$ROOT/build/pinglet-bundle/" "$HOST:$BASE/incoming/pinglet-bundle/"
+fi
 rsync -az --delete --exclude node_modules --exclude .zhiqu -e "$SSH" "$ROOT/zhiqu-cli/src" "$ROOT/zhiqu-cli/test" "$ROOT/zhiqu-cli/package.json" "$HOST:$BASE/incoming/zhiqu-cli/"
 echo "==> 3/4 传后端（$(du -h "$ROOT/zhiqu-backend/target/zhiqu-backend-0.0.1-SNAPSHOT.jar" | cut -f1)，几十秒）"
 rsync -az --progress -e "$SSH" "$ROOT/zhiqu-backend/target/zhiqu-backend-0.0.1-SNAPSHOT.jar" "$HOST:$BASE/incoming/zhiqu-backend.jar"
@@ -33,6 +43,9 @@ echo "==> 4/4 换上新的、重启（网站会断二三十秒）"
 # 先传到旁边再改名：传到一半断了，服务还是用旧的
 $SSH "$HOST" "sudo -n bash -s" <<REMOTE
 set -euo pipefail
+if [ "$PINGLET_ENABLED" = 1 ]; then
+  BASE=$BASE bash $BASE/incoming/deploy-ubuntu/install-pinglet.sh $BASE/incoming/pinglet-bundle
+fi
 install -m 644 $BASE/incoming/zhiqu-backend.jar $BASE/app/.zhiqu-backend.jar.new
 mv $BASE/app/.zhiqu-backend.jar.new $BASE/app/zhiqu-backend.jar
 rm -rf $BASE/deploy/zhiqu-cli

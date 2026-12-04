@@ -1,0 +1,43 @@
+openapi: 3.0.3
+info:
+  title: Local chat history deletion
+  version: '1'
+  description: Only on an authenticated loopback development instance, for an explicitly selected or remembered local folder. Production, proxy and foreign Host requests are refused before any filesystem operation. Never exercise against real chat history as a test.
+paths:
+  /api/workspace/local-session:
+    delete:
+      operationId: deleteLocalSession
+      summary: Delete one idle CLI chat and its attached image records
+      description: The UI asks for irreversible-deletion confirmation. The shared CLI helper checks IDs, filesystem boundaries, live turn locks and index locking. It removes this chat record and index entry; project files and other chats stay intact. The existing Idempotency-Key write interceptor applies. Refusals are BusinessException responses using the application's existing error envelope.
+      parameters:
+        - in: query
+          name: root
+          description: Absolute path to the selected or remembered folder. Omission uses the current workspace root.
+          schema: {type: string}
+        - in: query
+          name: id
+          required: true
+          schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,64}$'}
+        - in: header
+          name: Idempotency-Key
+          schema: {type: string}
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Success or the existing application-level business error envelope; inspect code.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: integer}
+                  message: {type: string}
+                  data:
+                    type: object
+                    properties:
+                      deleted: {type: string}
+                      warning: {type: string, description: A committed deletion with residual temporary file cleanup to complete.}
+        '401': {description: Authentication required by the existing security chain}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer}

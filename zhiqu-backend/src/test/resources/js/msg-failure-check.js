@@ -29,7 +29,8 @@ function sliceMod(startMark, endMark) {
   return modSrc.slice(a, b);
 }
 const bodySrc = sliceMod('function messageBodyHtml(m, i) {', '/**\n * 流式增量');
-// waitText 用业务时钟（第二十一轮）：把那一段也抠进来 —— 真的实现，不是替身
+const statusSrc = sliceMod('function statusRowsHtml(content) {', 'function traceStepHtml(');
+// 起点仍用业务时钟；灰色过程行按实际活动事件更新，不再按秒数替换动作。
 const clockSrc = slice('  var clock = { zone:', '  /** 浏览器的钟面和业务时区不一样时');
 if (!/function waitText/.test(bodySrc)) throw new Error('抠出来的片段里没有 waitText —— 抠错地方了');
 
@@ -41,7 +42,7 @@ const mod = new Function(
   + 'function reflowFlatMarkdown(s) { return s; }\n'
   + 'function traceStepsHtml() { return ""; }\n'
   + 'function traceActivitySummary() { return ""; }\n'
-  + escSrc + '\n' + clockSrc + '\n' + bodySrc + '\nreturn { messageBodyHtml, waitText };')();
+  + escSrc + '\n' + clockSrc + '\n' + statusSrc + '\n' + bodySrc + '\nreturn { messageBodyHtml, waitText };')();
 
 let fail = 0;
 function judge(name, cond, detail) {
@@ -83,14 +84,14 @@ for (const evil of ['<img src=x onerror=alert(1)>', '<script>alert(1)</script>',
   const html = mod.messageBodyHtml({ role: 'user', content: '你好', errorMessage: 'x', notice: 'y' }, 0);
   judge('用户的消息不显示失败原因 / 说明', !/data-msg-(error|notice)/.test(html), html);
 }
-// 6 还没收到第一个字：说出等了多久
+// 6 没收到正文时显示当前活动，不再显示等模型或等待秒数
 {
   const now = Date.now();
-  judge('刚开始：正在生成…', mod.waitText(now - 1000) === '正在生成…', mod.waitText(now - 1000));
-  judge('10 秒：说出秒数', mod.waitText(now - 10_000).includes('已等 10 秒'), mod.waitText(now - 10_000));
-  judge('40 秒：说还在等模型', mod.waitText(now - 40_000).includes('还在等模型'), mod.waitText(now - 40_000));
-  const html = mod.messageBodyHtml({ role: 'assistant', status: 'STREAMING', content: '', _startedAt: now - 12_000 }, 0);
-  judge('等待的那一行带着起点（每秒刷新靠它）', html.includes('data-wait-since="' + (now - 12_000) + '"') && html.includes('已等 12 秒'), html);
+  const first = { role: 'assistant', status: 'STREAMING', content: '', _startedAt: now - 12_000 };
+  judge('没有实际步骤时显示处理中', mod.waitText(now - 1000, first) === '正在处理请求…', mod.waitText(now - 1000, first));
+  judge('等待40秒也不会变成等模型或秒数', mod.waitText(now - 40_000, first) === '正在处理请求…', mod.waitText(now - 40_000, first));
+  const html = mod.messageBodyHtml(first, 0);
+  judge('灰行显示活动且保留开始时刻', html.includes('data-live-activity') && html.includes('data-wait-since="' + (now - 12_000) + '"') && html.includes('正在处理请求') && !html.includes('已等'), html);
 }
 
 // 第一百二十八轮：命令行旧存档的「> 过程：…」那一行（heredoc 被当 Markdown / 公式渲染成乱码）—— 收起来、只说一共几步；正文照旧

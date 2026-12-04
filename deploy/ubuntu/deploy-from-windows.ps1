@@ -8,9 +8,11 @@ param(
     [string]$Base = "/home/ubuntu/zhiqu-StudySystem",
     [string]$KeyPath = "",
     [switch]$SkipBuild,
-    [switch]$SkipNpmCheck
+    [switch]$SkipNpmCheck,
+    [switch]$SkipPinglet
 )
 $ErrorActionPreference = "Stop"
+$UsePinglet = -not $SkipPinglet -and $env:ENABLE_PINGLET -ne "0"
 function Assert-Exit([string]$What) {
     if ($LASTEXITCODE -ne 0) { throw "$What（退出码 $LASTEXITCODE）" }
 }
@@ -90,6 +92,16 @@ if ($KeyPath) {
     $deployStage = Join-Path $stage "deploy-ubuntu"
     $cliStage = Join-Path $stage "zhiqu-cli"
     Copy-Item (Join-Path $Root "deploy\ubuntu") $deployStage -Recurse -Force
+    $copiedModules = Join-Path $deployStage "pinglet\node_modules"
+    if (Test-Path -LiteralPath $copiedModules) { Remove-Item -LiteralPath $copiedModules -Recurse -Force }
+    $pingletBundle = Join-Path $stage "pinglet-bundle"
+    if ($UsePinglet) {
+        Write-Host "准备 Pinglet 0.2.2 离线包（服务器不从外网下载）"
+        & $Npm ci --prefix (Join-Path $Root "deploy\ubuntu\pinglet") --omit=dev --ignore-scripts --no-audit --no-fund
+        Assert-Exit "安装锁定的 Pinglet"
+        & $Node (Join-Path $Root "deploy\ubuntu\pinglet\prepare-bundle.mjs") $pingletBundle
+        Assert-Exit "准备 Pinglet 离线包"
+    }
     New-Item -ItemType Directory -Path $cliStage -Force | Out-Null
     Copy-Item (Join-Path $Root "zhiqu-cli\src") (Join-Path $cliStage "src") -Recurse -Force
     Copy-Item (Join-Path $Root "zhiqu-cli\test") (Join-Path $cliStage "test") -Recurse -Force
@@ -105,6 +117,12 @@ if ($KeyPath) {
     Assert-Exit "连接服务器"
     & $Scp @identity @remoteOptions -r $deployStage "${Server}:$Base/incoming/"
     Assert-Exit "上传部署脚本"
+    if ($UsePinglet) {
+        & $Ssh @identity @remoteOptions $Server "rm -rf '$Base/incoming/pinglet-bundle'"
+        Assert-Exit "清理旧的 Pinglet 上传暂存"
+        & $Scp @identity @remoteOptions -r $pingletBundle "${Server}:$Base/incoming/"
+        Assert-Exit "上传 Pinglet 离线包"
+    }
     & $Scp @identity @remoteOptions -r $cliStage "${Server}:$Base/incoming/"
     Assert-Exit "上传 CLI"
     $exeName = Split-Path -Leaf $Installer
@@ -116,8 +134,10 @@ if ($KeyPath) {
     Assert-Exit "上传后端 JAR"
 
     Write-Host "==> 5/6 原子替换并重启（网站会短暂断开）"
+    $pingletInstall = if ($UsePinglet) { "BASE='$Base' bash '$Base/incoming/deploy-ubuntu/install-pinglet.sh' '$Base/incoming/pinglet-bundle'" } else { "" }
     $remote = @"
 set -euo pipefail
+$pingletInstall
 install -m 644 '$Base/incoming/zhiqu-backend.jar' '$Base/app/.zhiqu-backend.jar.new'
 mv '$Base/app/.zhiqu-backend.jar.new' '$Base/app/zhiqu-backend.jar'
 rm -rf '$Base/deploy/zhiqu-cli'

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zhiqu.common.BusinessException;
 import com.zhiqu.common.Result;
 import com.zhiqu.service.workspace.WorkspaceFolderDialog;
+import com.zhiqu.service.ai.LocalSessionHistory;
 import com.zhiqu.service.workspace.WorkspaceProperties;
 import com.zhiqu.service.workspace.WorkspaceRegistry;
 import org.junit.jupiter.api.AfterEach;
@@ -37,13 +38,14 @@ class WorkspaceControllerAccessTest {
 
     private final MockHttpServletRequest request = new MockHttpServletRequest();
     private final WorkspaceFolderDialog dialog = mock(WorkspaceFolderDialog.class);
+    private final LocalSessionHistory history = mock(LocalSessionHistory.class);
 
     private WorkspaceController controller(String profiles) {
         request.setRemoteAddr("127.0.0.1");
         request.addHeader("Host", "localhost:8080");
         return new WorkspaceController(
                 new WorkspaceRegistry(new WorkspaceProperties(), new ObjectMapper(), dir.resolve("state.json").toString(), "127.0.0.1", profiles),
-                dialog, request);
+                dialog, request, history);
     }
 
     private static void as(long userId) {
@@ -85,7 +87,8 @@ class WorkspaceControllerAccessTest {
 
     private List<Executable> everyEndpoint(WorkspaceController c) {
         return List.of(c::status, c::settings, () -> c.updateSettings(Map.of("mode", "EXEC", "root", dir.toString())),
-                () -> c.pickFolder(null), () -> c.browse(null), () -> c.files(null), () -> c.file("x.txt"), () -> c.search("x", null));
+                () -> c.pickFolder(null), () -> c.browse(null), () -> c.files(null), () -> c.file("x.txt"), () -> c.search("x", null),
+                () -> c.deleteLocalSession(dir.toString(), "test-session"));
     }
 
     @Test
@@ -99,7 +102,7 @@ class WorkspaceControllerAccessTest {
                 fresh.addHeader(bad[0], bad[1]);
             }
             WorkspaceRegistry registry = new WorkspaceRegistry(new WorkspaceProperties(), new ObjectMapper(), dir.resolve("state.json").toString(), "127.0.0.1", "");
-            WorkspaceController c = new WorkspaceController(registry, dialog, fresh);
+            WorkspaceController c = new WorkspaceController(registry, dialog, fresh, history);
             as(33);
             for (Executable call : everyEndpoint(c)) {
                 BusinessException e = assertThrows(BusinessException.class, call);
@@ -136,7 +139,7 @@ class WorkspaceControllerAccessTest {
         WorkspaceProperties props = new WorkspaceProperties();
         props.setArtifactDir(dir.resolve("spaces").toString());
         props.setHostedEnabled(enabled);
-        return new WorkspaceController(new WorkspaceRegistry(props, new ObjectMapper(), dir.resolve("state.json").toString(), "127.0.0.1", "prod"), dialog, req);
+        return new WorkspaceController(new WorkspaceRegistry(props, new ObjectMapper(), dir.resolve("state.json").toString(), "127.0.0.1", "prod"), dialog, req, history);
     }
 
     private static MockHttpServletRequest viaCaddy() {
@@ -175,7 +178,7 @@ class WorkspaceControllerAccessTest {
         WorkspaceProperties props = new WorkspaceProperties();
         props.setArtifactDir(dir.resolve("spaces").toString());
         props.setHostedEnabled(true);
-        WorkspaceController c = new WorkspaceController(new WorkspaceRegistry(props, new ObjectMapper(), dir.resolve("state.json").toString(), "", "prod"), dialog, viaCaddy());
+        WorkspaceController c = new WorkspaceController(new WorkspaceRegistry(props, new ObjectMapper(), dir.resolve("state.json").toString(), "", "prod"), dialog, viaCaddy(), history);
         as(66);
         assertEquals("READ", data(c.updateSettings(Map.of("mode", "READ"))).get("effectiveMode"));
     }
@@ -200,7 +203,7 @@ class WorkspaceControllerAccessTest {
         props.setArtifactDir(dir.resolve("spaces").toString());
         props.setHostedEnabled(true);   // 配了也不算：这不是生产 profile
         WorkspaceRegistry registry = new WorkspaceRegistry(props, new ObjectMapper(), dir.resolve("state.json").toString(), "127.0.0.1", "");
-        WorkspaceController c = new WorkspaceController(registry, dialog, evil);
+        WorkspaceController c = new WorkspaceController(registry, dialog, evil, history);
         as(88);
         assertThrows(BusinessException.class, () -> c.updateSettings(Map.of("mode", "EXEC", "root", "")));
         assertFalse(registry.service(88L).access().enabled());
@@ -215,5 +218,30 @@ class WorkspaceControllerAccessTest {
         assertEquals("WRITE", on.get("effectiveMode"));
         assertEquals(true, on.get("artifactMode"));
         assertEquals(false, on.get("artifactOnly"));
+    }
+
+    @Test
+    void 仅已选文件夹可以删除并保持接口回包合同() throws Exception {
+        WorkspaceController c = controller("");
+        as(101);
+        Path root = Files.createDirectories(dir.resolve("selected")).toRealPath();
+        c.updateSettings(Map.of("mode", "READ", "root", root.toString()));
+        when(history.delete(root, "chosen")).thenReturn(Map.of("deleted", "chosen"));
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(c).build();
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/workspace/local-session")
+                        .param("root", root.toString()).param("id", "chosen"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.code").value(200))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.deleted").value("chosen"));
+        assertEquals(Map.of("deleted", "chosen"), data(c.deleteLocalSession(root.toString(), "chosen")));
+        verify(history, org.mockito.Mockito.times(2)).delete(root, "chosen");
+        assertThrows(BusinessException.class, () -> c.deleteLocalSession(root.toString(), "../escape"));
+        Path foreign = Files.createDirectories(dir.resolve("unselected")).toRealPath();
+        String previous = System.getProperty("user.home");
+        try {
+            System.setProperty("user.home", dir.toString());
+            assertThrows(BusinessException.class, () -> c.deleteLocalSession(foreign.toString(), "chosen"));
+        } finally { System.setProperty("user.home", previous); }
+        verify(history, never()).delete(foreign, "chosen");
     }
 }
