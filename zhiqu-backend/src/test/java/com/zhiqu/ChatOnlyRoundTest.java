@@ -45,12 +45,18 @@ class ChatOnlyRoundTest {
         assertTrue(pop.contains("e.key !== 'Escape'"), "对话菜单按 Esc 关不掉");
         assertTrue(css.contains(".zq-chat-title:hover{color:var(--zq-text);background:var(--zq-sb-active-bg);}"),
                 "标题悬停没有缓出的变色");
-        assertTrue(css.contains(".zq-chat-row:hover,.zq-chat-row:focus-within{background:color-mix(in srgb, var(--zq-text) 10%, transparent);}"),
-                "对话名字悬停没有缓出的底色");
+        assertTrue(css.contains(".zq-chat-row:hover,.zq-chat-row:focus-within{background:color-mix(in srgb, var(--zq-text) 5%, transparent);}"),
+                "对话悬停底不是立刻出现的淡一层");
         assertTrue(css.contains(".zq-chat-row:hover .zq-chat-row-name,.zq-chat-row:focus-within .zq-chat-row-name,.zq-chat-row[aria-current=\"true\"] .zq-chat-row-name{color:var(--zq-text);}"),
                 "对话名字悬停没有变色");
-        assertTrue(css.contains(".zq-chat-row{display:flex;align-items:center;border-radius:var(--zq-rs);transition:background .32s cubic-bezier(.19,1,.22,1);}"),
-                "对话名字的底色不是缓出的");
+        assertTrue(css.contains(".zq-chat-row{display:flex;align-items:center;height:32px;border-radius:8px;}"),
+                "对话行不是 32px、圆角 8px、悬停立刻到位");
+        assertTrue(css.contains(".zq-chat-row[aria-current=\"true\"]{background:color-mix(in srgb, var(--zq-text) 10%, transparent);}"),
+                "选中的对话底不是大约 10%");
+        assertTrue(css.contains(".zq-chat-row-more:hover{background:transparent;"),
+                "三个点悬停还在自己铺一块底");
+        assertFalse(css.contains(".zq-send:active:not(.is-busy){transform:scale(.96);}"),
+                "发送键按下还在缩小");
         assertTrue(css.contains(".zq-chat-row-more{flex:none;display:inline-flex;align-items:center;justify-content:center;"),
                 "三个点没有落在悬停底的正中间");
         assertTrue(css.contains(".zq-file-card{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border:none;border-radius:12px;background:#F7F7F7;"),
