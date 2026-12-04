@@ -9,6 +9,10 @@ package com.zhiqu.service.ai;
 public final class ChatTitle {
     public static final int MAX_CHARS = 20;
 
+    /** 主题，不是把用户的第一句话截到 20 个字。网页和桌面共用这一句。 */
+    public static final String PROMPT = "你在给这段对话起一个短标题。根据用户的第一句话，写出这件事的主题，具体、好认，像一个文件名。"
+            + "不要复述原话，不要「帮我」「请」「请问」，不要引号、书名号和句号。不超过16个字。只输出标题本身。";
+
     private ChatTitle() {
     }
 

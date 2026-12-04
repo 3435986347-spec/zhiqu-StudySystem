@@ -1109,6 +1109,30 @@ html[data-zq-mode="dark"] .zq-file-card:hover{background:#3A3A3C;}
 .zq-chat-title{display:inline-flex;align-items:center;gap:6px;max-width:min(420px,100%);margin-top:2px;padding:2px 6px 2px 0;border:none;border-radius:var(--zq-rs);background:transparent;color:var(--zq-text2);font:var(--zq-fw-medium) var(--zq-fs-sm)/1.5 var(--zq-fontBody);text-align:left;cursor:pointer;transition:color .2s cubic-bezier(.19,1,.22,1),background .2s cubic-bezier(.19,1,.22,1);}
 .zq-chat-title:hover{color:var(--zq-text);background:var(--zq-sb-active-bg);}
 .zq-chat-title-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.zq-title-roll{display:inline-flex;max-width:100%;overflow:hidden;white-space:nowrap;vertical-align:bottom;}
+.zq-title-roll>span{display:inline-block;animation:zq-title-slot .38s cubic-bezier(.2,.8,.2,1) both;}
+.zq-title-roll>span:nth-child(1){animation-delay:0ms}
+.zq-title-roll>span:nth-child(2){animation-delay:32ms}
+.zq-title-roll>span:nth-child(3){animation-delay:64ms}
+.zq-title-roll>span:nth-child(4){animation-delay:96ms}
+.zq-title-roll>span:nth-child(5){animation-delay:128ms}
+.zq-title-roll>span:nth-child(6){animation-delay:160ms}
+.zq-title-roll>span:nth-child(7){animation-delay:192ms}
+.zq-title-roll>span:nth-child(8){animation-delay:224ms}
+.zq-title-roll>span:nth-child(9){animation-delay:256ms}
+.zq-title-roll>span:nth-child(10){animation-delay:288ms}
+.zq-title-roll>span:nth-child(11){animation-delay:320ms}
+.zq-title-roll>span:nth-child(12){animation-delay:352ms}
+.zq-title-roll>span:nth-child(13){animation-delay:384ms}
+.zq-title-roll>span:nth-child(14){animation-delay:416ms}
+.zq-title-roll>span:nth-child(15){animation-delay:448ms}
+.zq-title-roll>span:nth-child(16){animation-delay:480ms}
+.zq-title-roll>span:nth-child(17){animation-delay:512ms}
+.zq-title-roll>span:nth-child(18){animation-delay:544ms}
+.zq-title-roll>span:nth-child(19){animation-delay:576ms}
+.zq-title-roll>span:nth-child(20){animation-delay:608ms}
+@keyframes zq-title-slot{from{transform:translateY(110%);opacity:0}to{transform:translateY(0);opacity:1}}
+@media (prefers-reduced-motion:reduce){.zq-title-roll>span{animation:none;}}
 .zq-chat-title-edit{display:inline-flex;opacity:.45;color:var(--zq-text3);transition:opacity .2s cubic-bezier(.19,1,.22,1);}
 .zq-chat-title:hover .zq-chat-title-edit,.zq-chat-title:focus-visible .zq-chat-title-edit{opacity:1;}
 .zq-chat-title-edit .zq-icon{width:13px;height:13px;}
@@ -1125,6 +1149,7 @@ html[data-zq-mode="dark"] .zq-file-card:hover{background:#3A3A3C;}
 .zq-chat-row-more:hover{background:var(--zq-card-soft);}
 .zq-chat-row-more .zq-icon{width:14px;height:14px;}
 .zq-chat-row-nested{margin:0 0 2px 18px;}
+.zq-local-folder-chats>.zq-chat-row-nested:first-child{margin-top:4px;}
 .zq-side-head{display:flex;align-items:center;justify-content:space-between;gap:4px;}
 /* 「只聊天」标题会滚到吸顶收起按钮下面，给加号留出独立的点击位置。 */
 .zq-ai-side[data-zq-collapse="left"]:not(.zq-collapsed) #zq-local-chats>.zq-side-head{padding-right:32px;}

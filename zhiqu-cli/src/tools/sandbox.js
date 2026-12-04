@@ -152,6 +152,8 @@ function seatbeltProfile({ policy, network, toolchains, gitRoots, repoChain, sec
     // 只放 IP：(allow network*) 连 unix socket 也放了
     rules.push('(allow network-bind network-inbound (local ip))');
     rules.push('(allow network-outbound (remote ip))');
+    // 外网域名走 mDNSResponder。只放这一个 socket，cupsd / usbmuxd / docker 仍不放。
+    rules.push('(allow network-outbound (remote unix-socket (path-literal "/var/run/mDNSResponder")) (remote unix-socket (path-literal "/private/var/run/mDNSResponder")))');
     rules.push('(allow mach-lookup (global-name "com.apple.dnssd.service") (global-name "com.apple.SystemConfiguration.configd") (global-name "com.apple.SystemConfiguration.DNSConfiguration") (global-name "com.apple.trustd.agent") (global-name "com.apple.trustd"))');
   }
   return { text: rules.join('\n'), params };
@@ -273,6 +275,16 @@ function hostedBwrapArgs({ root, cwd, policy, privateDir, network = 'off' }) {
     fs.writeFileSync(path.join(files, name), text);
     args.push('--ro-bind', path.join(files, name), `/etc/${name}`);
   }
+  // 联网：把解析和公开证书放进去。不挂整个 /etc（里面有 shadow、账号），也不挂 /run（系统服务的 socket 在那儿）。
+  // resolv.conf 只留 nameserver / options，不带服务器自己的 search 域。没有 nameserver 时用公开解析，不然「能联网」仍然打不开外网域名。
+  if (network !== 'off') {
+    const dns = hostedNameService(privateDir);
+    args.push('--ro-bind', dns.resolv, '/etc/resolv.conf');
+    args.push('--ro-bind', dns.nss, '/etc/nsswitch.conf');
+    for (const dir of ['/etc/ssl/certs', '/etc/ca-certificates', '/etc/pki/tls/certs']) {
+      try { if (fs.statSync(dir).isDirectory()) args.push('--ro-bind', dir, dir); } catch { /* 这台机器没有这份证书目录 */ }
+    }
+  }
   args.push('--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp');
   args.push(policy === WORKSPACE_WRITE ? '--bind' : '--ro-bind', root, HOSTED_WORK);
   args.push('--remount-ro', '/');   // 根目录是 bwrap 建的内存盘：不收的话 /etc 写得进去（碰不到服务器，但占内存，也能盖掉里面的 ld.so.preload）
@@ -282,6 +294,21 @@ function hostedBwrapArgs({ root, cwd, policy, privateDir, network = 'off' }) {
   const env = { HOME: '/tmp', TMPDIR: '/tmp', PATH: HOSTED_PATH, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', TERM: 'dumb', CI: '1', PAGER: 'cat', GIT_PAGER: 'cat', PYTHONDONTWRITEBYTECODE: '1', npm_config_cache: '/tmp/npm-cache' };
   for (const [k, v] of Object.entries(env)) args.push('--setenv', k, v);
   return args;
+}
+
+/** 沙箱里的 DNS：写成普通文件再挂进去。宿主的 resolv.conf 常常是指向 /run 的软链，而 /run 在这里不存在。 */
+function hostedNameService(privateDir) {
+  const dir = path.join(privateDir, 'hosted-dns');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  let text = '';
+  try { text = fs.readFileSync('/etc/resolv.conf', 'utf8'); } catch { text = ''; }
+  const lines = text.split('\n').map((line) => line.trim()).filter((line) => /^(nameserver|options)\s+/i.test(line));
+  const body = `${(lines.length ? lines : ['nameserver 1.1.1.1', 'nameserver 8.8.8.8']).join('\n')}\n`;
+  const resolv = path.join(dir, 'resolv.conf');
+  const nss = path.join(dir, 'nsswitch.conf');
+  fs.writeFileSync(resolv, body, { mode: 0o644 });
+  fs.writeFileSync(nss, 'passwd: files\ngroup: files\nhosts: files dns\nnetworks: files\n', { mode: 0o644 });
+  return { resolv, nss };
 }
 
 /**
@@ -434,6 +461,16 @@ export function looksBlocked(output) {
  * 没有系统沙箱的直接 shell：命令文本里写明要写到工作区外、或写进 .git / .zhiqu，就不执行。
  * 挡不住程序运行起来之后自己算出的路径。相对路径、以及只读的工作区外路径，这里不拦。
  */
+/** 没有系统沙箱的只读档：能查、能联外网，命令文本里写明要改文件就不跑。挡不住程序自己算出来的路径。 */
+export function readOnlyRefusal(command) {
+  const text = String(command || '');
+  const no = '这一档是只读的，这条命令会改文件，没有运行。要写文件用草稿，或切到 auto。';
+  if (/(?:^|[\s;&|])\d?>>?\s*\S/.test(text)) return no;
+  if (/\b(?:rm|rmdir|mv|mkdir|touch|tee|unlink|del|erase)\b/i.test(text)) return no;
+  if (/(?:writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream|copyFileSync|unlinkSync|rmSync|mkdirSync)\s*\(/.test(text)) return no;
+  return null;
+}
+
 export function directWriteRefusal(command, root) {
   const text = String(command || '');
   let base;
@@ -469,7 +506,7 @@ export function directWriteRefusal(command, root) {
 
 /** 给人和模型看的一句话：现在关在什么里面。 */
 export function describeBoundary({ policy = WORKSPACE_WRITE, network = 'off', hosted = false, direct = false } = {}) {
-  if (direct) return 'Windows 本机直接运行，不是系统沙箱；只有用户选择 auto 档才执行；命令里写明的工作区外路径、以及 .git / .zhiqu，会被拒绝。程序自己算出来的路径挡不住。改代码仍用草稿工具，shell 用来跑测试和构建';
+  if (direct) return 'Windows 本机直接运行，不是系统沙箱；能联网。auto 档能写工作区；只读档不执行写文件。命令里写明的工作区外路径、以及 .git / .zhiqu，会被拒绝。程序自己算出来的路径挡不住。改代码仍用草稿工具，shell 用来跑测试和构建';
   if (hosted) {
     return `服务器上的隔离环境，工作目录是 ${HOSTED_WORK}（就是工作区）；${policy === READ_ONLY ? '工作区只读，只能写 /tmp' : '只能写工作区和 /tmp'}；${network === 'off' ? '不能联网' : '能联网'}；只有系统目录，读不到别的文件；`
       + '一条命令最多 60 秒，内存和进程数有限，超了会被杀；不能起后台进程（background 用不了）；每条命令是一个新的 bash，/tmp 也不留到下一条（要留的放工作区）';

@@ -268,14 +268,16 @@ export async function runHosted(bridge, run, { detectBox = detectSandbox } = {})
       leftover: inbox.close() };
   }
   if (desktop) bridge.redact(desktop.token);
-  const network = typeof run.sandboxNetwork === 'string' ? run.sandboxNetwork : 'off';
+  // 没写这一项时和命令行一样默认能联网。认不出的值按断网，不能因为写错一个字把网打开。
+  const givenNetwork = typeof run.sandboxNetwork === 'string' ? run.sandboxNetwork : 'on';
+  const network = NETWORK_MODES.includes(givenNetwork) ? givenNetwork : 'off';
   let local;
   if (desktop) {
-    // 系统沙箱优先；Windows 由外壳在 auto 档明确下发 direct，本机命令不会由网页自行开启。
-    const box = run.canShell ? detectBox({ network: NETWORK_MODES.includes(network) ? network : 'off' }) : null;
+    // 系统沙箱优先。没有沙箱（Windows，或这台机器的沙箱起不来）且联网开着：本机直接命令，能出外网。网页自己开不了这条，外壳不给 canShell 就没有。
+    const box = run.canShell ? detectBox({ network }) : null;
     local = new DesktopTools({ root: run.root, canWrite: Boolean(run.canWrite), sandbox: box, shellWrite: Boolean(run.shellWrite),
-      sandboxNetwork: NETWORK_MODES.includes(network) ? network : 'off', home: run.home,
-      allowDirectShell: process.platform === 'win32' && run.shellMode === 'direct' && network === 'on' && Boolean(run.shellWrite) });
+      sandboxNetwork: network, home: run.home,
+      allowDirectShell: !box && network === 'on' && Boolean(run.canShell) });
   } else {
     const Tools = run.artifact ? ArtifactTools : DraftTools;   // 生成到产物：写进临时空间，不走草稿
     local = new Tools({ root: run.root, exec: (req, opts) => bridge.exec(req, opts),

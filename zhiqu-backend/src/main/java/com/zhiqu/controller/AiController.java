@@ -210,6 +210,14 @@ public class AiController {
         return Result.success(aiWorkspaceService.updateNotebook(SecurityUtils.getCurrentUserId(), id, body));
     }
 
+    /** 第一句话一发出就起标题。桌面本机代码这一轮不走聊天流，页面在这里问。 */
+    @PostMapping("/notebooks/{id}/auto-title")
+    public Result<Map<String, Object>> autoTitle(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        String message = body == null || body.get("message") == null ? "" : String.valueOf(body.get("message"));
+        String title = aiService.suggestChatTitle(SecurityUtils.getCurrentUserId(), id, message);
+        return Result.success(Map.of("title", title == null ? "" : title));
+    }
+
     @DeleteMapping("/notebooks/{id}")
     public Result<Void> deleteNotebook(@PathVariable Long id) {
         aiWorkspaceService.deleteNotebook(SecurityUtils.getCurrentUserId(), id);

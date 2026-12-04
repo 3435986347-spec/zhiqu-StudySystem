@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { LocalTools, READ_TOOLS, shellOutcome, shellSeconds } from './local.js';
 import { describeJob, MAX_WAIT_SECONDS, START_WAIT_MS } from './jobs.js';
-import { browserInSandbox, describeBoundary, directWriteRefusal, READ_ONLY, WORKSPACE_WRITE } from './sandbox.js';
+import { browserInSandbox, describeBoundary, directWriteRefusal, readOnlyRefusal, READ_ONLY, WORKSPACE_WRITE } from './sandbox.js';
 import { syntaxProblem } from './syntax.js';
 import { stat as diffStat } from '../render/diff.js';
 import { describe, Reason } from './guard.js';
@@ -243,16 +243,17 @@ export class ArtifactTools extends DraftTools {
  * 桌面版本机代码助手（第一百二十九轮，docs/desktop-remote-plan.md 第 2 步）：宿主是桌面外壳起的，旁边没有后端 ——
  * 命令在这台电脑上、在系统沙箱里跑，和命令行是同一份（LocalTools 的 shell / 后台命令、sandbox.js）。
  * 写照旧只成草稿、不落盘（「AI 写的东西一律先成草稿」；auto 档的 shell 直接写是用户定的例外，靠 shellWrite）；从来不给删。
- * macOS / Linux 没有系统沙箱就不给命令。Windows auto 档按用户要求提供明确标注的本机直接命令，不把这种执行称为系统沙箱。
+ * 没有系统沙箱时，联网开着就走本机直接命令（和命令行不带沙箱时能出网是同一条路）。auto 档能写工作区；只读档只查、能联外网。
  */
 export class DesktopTools extends DraftTools {
   constructor({ root, canWrite = false, sandbox = null, shellWrite = false, sandboxNetwork = 'off', home, allowDirectShell = false }) {
-    const direct = !sandbox && allowDirectShell && shellWrite;
+    const direct = !sandbox && allowDirectShell && (shellWrite || sandboxNetwork === 'on');
     super({ root, canWrite, canExec: false, canShell: Boolean(sandbox) || direct, shellWrite: (Boolean(sandbox) || direct) && shellWrite, sandboxNetwork,
       exec: async () => ({ error: '本机代码助手不经外壳跑命令。' }) });
     this.sandbox = sandbox || (direct ? { kind: 'direct-windows' } : null);
     this.home = home;
     this.directWindows = direct;
+    this.directReadOnly = direct && !shellWrite;
   }
 
   prepareShell(args = {}) {
@@ -263,7 +264,7 @@ export class DesktopTools extends DraftTools {
     if (!this.sandbox) return { error: '这一档没有可执行的命令通道。Windows 直接命令只在 auto 档提供。' };
     if (prep && prep.error) return { error: prep.error };
     if (this.directWindows) {
-      const why = directWriteRefusal(prep.command, this.root);
+      const why = directWriteRefusal(prep.command, this.root) || (this.directReadOnly ? readOnlyRefusal(prep.command) : null);
       if (why) return { content: `【Windows 本机直接运行，不是系统沙箱】\n$ ${prep.command}\n${why}`, summary: '没有运行', exitCode: 126, output: why, refused: true };
     }
     const r = await LocalTools.prototype.commitShell.call(this, prep, { policy: this.shellPolicy, unsandboxed: this.directWindows,
@@ -277,7 +278,7 @@ export class DesktopTools extends DraftTools {
     if (!this.sandbox) return { error: '这一档没有可执行的命令通道。' };
     if (prep && prep.error) return { error: prep.error };
     if (this.directWindows) {
-      const why = directWriteRefusal(prep.command, this.root);
+      const why = directWriteRefusal(prep.command, this.root) || (this.directReadOnly ? readOnlyRefusal(prep.command) : null);
       if (why) return { error: why, refused: true };
     }
     const r = await LocalTools.prototype.startJob.call(this, prep, { policy: this.shellPolicy, unsandboxed: this.directWindows,

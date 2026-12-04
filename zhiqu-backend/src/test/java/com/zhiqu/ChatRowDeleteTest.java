@@ -42,6 +42,8 @@ class ChatRowDeleteTest {
         assertTrue(between(js, "function wireChatSidebar", "function openChatNotebook").contains("deleteChatNotebook("),
                 "三个点的菜单里没有删除");
         assertTrue(css.contains(".zq-chat-row-nested{"), "文件夹里的对话没有缩进成同一种行");
+        assertTrue(css.contains(".zq-local-folder-chats>.zq-chat-row-nested:first-child{margin-top:4px;}"),
+                "文件夹下面第一条对话的悬停底贴着文件夹那一行");
         assertTrue(between(js, "function listedFolderSession", "function sessionNotebook").contains("notebooksLoaded"),
                 "删掉的对话会因为本机还留着记录又出现在文件夹下面");
         assertTrue(between(js, "async function loadAiNotebooks", "function currentChatTitle").contains("loadLocalChats()"),

@@ -3,7 +3,7 @@
 //   - 真 Ubuntu 服务器，本机沙箱（命令行在用户自己的 Linux 电脑上用的 bwrap，根目录只读挂进来）：
 //     /run/mysqld/mysqld.sock、/run/dbus/system_bus_socket、/run/snapd.socket 都连得上，联网开着关着都一样 —— 只读挂载挡不住 connect()；
 //     有 Docker 的机器上 /var/run/docker.sock 也一样，连上就等于宿主机 root。服务器上的托管沙箱（hosted）只挂几个系统目录，看不到 /run，干净。
-//   - macOS（Seatbelt）：联网开着时 `(allow network*)` 连 unix socket 也放了，/var/run/mDNSResponder、usbmuxd、portmap、cupsd 都连得上；关着时全挡。
+//   - macOS（Seatbelt）：联网开着时只放 IP，再单独放 DNS 的 mDNSResponder（外网域名要它）。usbmuxd、portmap、cupsd 仍不放。关着时全挡。
 // 改法：
 //   - bwrap：/run 换成空的 tmpfs，只把联网要的 DNS 那一份（/run/systemd/resolve）挂回来；
 //   - Seatbelt：联网开着时只放 IP（network-outbound (remote ip …)、network-bind / inbound 本机），unix socket 只放工作区和私有目录里的。
@@ -49,9 +49,14 @@ test('系统服务的 socket：外面连得上的，沙箱里联网开着、关�
   const targets = await reachableSockets();
   // 对照组要真连上过：探测命令本身坏了的话 targets 是空的（上面这条断言会红），而不是「全都连不上」
   assert.ok(targets.length > 0, `对照组：这台机器上找不到一个外面连得上的系统服务 socket（${CANDIDATES.join('、')}），这条判据什么都测不到`);
+  const dnsSockets = new Set(['/var/run/mDNSResponder', '/private/var/run/mDNSResponder']);
   for (const network of ['on', 'off', 'local']) {
     const r = await inSandbox(targets.map(probe).join('; '), { network });
-    for (const p of targets) assert.ok(r.output.includes(`NO ${p}`), `network=${network} 里 ${p} 连上了（或没跑到）：\n${r.output}`);
+    for (const p of targets) {
+      const allowDns = network === 'on' && dnsSockets.has(p);
+      const mark = allowDns ? `CONNECTED ${p}` : `NO ${p}`;
+      assert.ok(r.output.includes(mark), `network=${network} 里 ${p} 不符合（要 ${mark}）：\n${r.output}`);
+    }
   }
 });
 
@@ -63,6 +68,16 @@ test('工作区里自己起的 socket（测试框架、语言服务器）照样�
     const r = await inSandbox('node own.js', { root, network });
     assert.match(r.output, /OWN-OK/, `network=${network}：${r.output}`);
   }
+});
+
+test('Seatbelt：联网开着才放行 DNS 的 mDNSResponder，断网和只放本机都不放', () => {
+  const root = realTmp();
+  const text = (network) => sandboxedLaunch({ kind: 'seatbelt', binary: '/usr/bin/sandbox-exec' }, {
+    command: 'true', root, cwd: root, policy: WORKSPACE_WRITE, network, home: root, privateDir: root,
+  }).args.join('\n');
+  assert.match(text('on'), /mDNSResponder/);
+  assert.doesNotMatch(text('off'), /mDNSResponder/);
+  assert.doesNotMatch(text('local'), /mDNSResponder/);
 });
 
 test('联网开着时照样能连外面的 TCP、解析域名（只收 unix socket，不收 IP）', { skip }, async () => {

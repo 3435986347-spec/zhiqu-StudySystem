@@ -4453,25 +4453,44 @@ public class AiServiceImpl implements AiService {
         if (!firstMessage || notebookId == null || config == null || !hasText(message)) {
             return;
         }
-        String excerpt = message.length() > 800 ? message.substring(0, 800) : message;
         CHAT_RUNS.execute(() -> {
             try {
-                AiNotebook notebook = aiWorkspaceService.requireOwnedNotebook(userId, notebookId);
-                String current = notebook.getTitle() == null ? "" : notebook.getTitle().trim();
-                if (!ChatTitle.placeholder(current)) {
-                    return;
-                }
-                String title = ChatTitle.clean(callAiApi(config,
-                        "你给对话起一个短标题。只输出标题本身，不超过20个字，不要引号、书名号、句号或解释。",
-                        excerpt));
-                if (title.isEmpty()) {
-                    return;
-                }
-                aiWorkspaceService.renameNotebookIfUnchanged(userId, notebookId, current, title);
+                writeAutoTitle(userId, notebookId, config, message);
             } catch (RuntimeException e) {
                 log.debug("自动标题没写成：{}", e.toString());
             }
         });
+    }
+
+    @Override
+    public String suggestChatTitle(Long userId, Long notebookId, String message) {
+        try {
+            return writeAutoTitle(userId, notebookId, resolveModel(userId, null), message);
+        } catch (RuntimeException e) {
+            log.debug("自动标题没写成：{}", e.toString());
+            return "";
+        }
+    }
+
+    /** 占位标题才叫模型。返回写进去的标题；没写成是空串。用户已经改过名的不再覆盖。 */
+    private String writeAutoTitle(Long userId, Long notebookId, AiModelConfig config, String message) {
+        if (notebookId == null || config == null || !hasText(message)) {
+            return "";
+        }
+        AiNotebook notebook = aiWorkspaceService.requireOwnedNotebook(userId, notebookId);
+        String current = notebook.getTitle() == null ? "" : notebook.getTitle().trim();
+        if (!ChatTitle.placeholder(current)) {
+            return current;
+        }
+        String excerpt = message.length() > 800 ? message.substring(0, 800) : message;
+        String title = ChatTitle.clean(callAiApi(config, ChatTitle.PROMPT, excerpt));
+        if (title.isEmpty()) {
+            return "";
+        }
+        if (!aiWorkspaceService.renameNotebookIfUnchanged(userId, notebookId, current, title)) {
+            return "";
+        }
+        return title;
     }
 
     /** 调用 AI 文本接口（兼容 OpenAI / DeepSeek / 通义千问等） */

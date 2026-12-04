@@ -61,6 +61,8 @@ test('参数：网络跟着 network 走（on 才补 --share-net，而且必须�
   assert.ok(on.includes('--unshare-net') && on.includes('--share-net'), '允许联网时要补 --share-net');
   assert.ok(on.indexOf('--share-net') > on.indexOf('--unshare-net'), 'bwrap 按顺序认，--share-net 必须在 --unshare-net 后面');
   const off = make({ network: 'off' });
+  assert.match(on, /\/etc\/resolv\.conf/, '开了网却没有 DNS，域名出不了外网');
+  assert.doesNotMatch(off, /resolv\.conf/, '断网不能带上 resolv.conf');
   assert.ok(off.includes('--unshare-net') && !off.includes('--share-net'), 'off 时不能放开');
   assert.ok(!make({}).includes('--share-net'), '这一层没说要联网就是断的（默认值由配置层给）');
   assert.ok(make({ policy: READ_ONLY }).includes(`--ro-bind ${root} /work`));
@@ -174,6 +176,17 @@ test('联网档（on）：外面连得上的端口，里面也连得上（bwrap 
   const still = await run('echo x > /tmp/ok && (echo x > /home/nope 2>/dev/null || echo blocked); ls /home 2>&1 | head -n 1');
   assert.match(still.output, /blocked/, `开了网，写范围也放开了：${still.output}`);
   assert.match(still.output, /No such file or directory/, `开了网，读范围也放开了：${still.output}`);
+});
+
+test('联网档（on）：能解析外网域名；断网档没有 resolv.conf，域名解析失败', { skip }, async () => {
+  const on = await rig({ network: 'on' }).run('cat /etc/resolv.conf; python3 -c "import socket; print(\'IP\', socket.getaddrinfo(\'example.com\', 443)[0][4][0])"', { timeoutMs: 20_000 });
+  assert.match(on.output, /nameserver/, on.output);
+  assert.match(on.output, /IP \d+\.\d+\.\d+\.\d+/, on.output);
+  const hidden = await rig({ network: 'on' }).run('cat /etc/shadow /home 2>&1 | head -n 2');
+  assert.doesNotMatch(hidden.output, /root:/);
+  assert.match(hidden.output, /No such file/);
+  const off = await rig().run('cat /etc/resolv.conf 2>&1 | head -n 1');
+  assert.match(off.output, /No such file or directory/, off.output);
 });
 
 test('1 号进程是 bwrap（不是命令：不然外层一死里面的进程就成了孤儿）：它的命令行没有真路径，环境是空的，读参数的描述符关了，文件也删了', { skip }, async () => {
