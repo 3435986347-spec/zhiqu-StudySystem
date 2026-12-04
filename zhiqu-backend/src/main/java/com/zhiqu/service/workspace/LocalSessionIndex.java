@@ -20,6 +20,8 @@ public final class LocalSessionIndex {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final int MAX_BYTES = 2_000_000;
     private static final int MAX_SESSIONS = 80;
+    private static final int TAIL_BYTES = 32 * 1024 * 1024;
+    private static final int TAIL_MESSAGES = 400;
 
     private LocalSessionIndex() {
     }
@@ -151,76 +153,110 @@ public final class LocalSessionIndex {
      * 工具输出、系统塞进来的话、压缩标记都不进页面。链接指到文件夹外面的也不读。
      */
     public static List<Map<String, Object>> readTranscript(Path root, String id) {
+        return readTranscriptTail(root, id).messages();
+    }
+
+    /** 读到的那一段，和前面是不是还有更早的（页面在顶上说一句）。 */
+    public record Transcript(List<Map<String, Object>> messages, boolean earlier) {
+        static final Transcript EMPTY = new Transcript(List.of(), false);
+    }
+
+    /**
+     * 第二百三十九轮：原来超过 2MB 的记录整个读成空、超过 120 条只留最前面的 120 条 ——
+     * 用了一阵的对话一点开要么空白、要么停在开头，最新的看不到。现在从文件尾部读（最多最后 32MB），
+     * 留最新的 400 条。macOS、Windows 外壳的 LocalSessions 是同一条界。
+     */
+    public static Transcript readTranscriptTail(Path root, String id) {
         if (root == null || id == null || !id.matches("[A-Za-z0-9_-]{1,80}")) {
-            return List.of();
+            return Transcript.EMPTY;
         }
         Path realRoot;
         try {
             realRoot = root.toRealPath();
         } catch (IOException e) {
-            return List.of();
+            return Transcript.EMPTY;
         }
         Path file = realRoot.resolve(".zhiqu").resolve("sessions").resolve(id + ".jsonl");
         if (!Files.isRegularFile(file)) {
-            return List.of();
+            return Transcript.EMPTY;
         }
         Path realFile;
         try {
             realFile = file.toRealPath();
         } catch (IOException e) {
-            return List.of();
+            return Transcript.EMPTY;
         }
         if (!realFile.startsWith(realRoot)) {
-            return List.of();
+            return Transcript.EMPTY;
         }
-        try {
-            if (Files.size(realFile) > MAX_BYTES) {
-                return List.of();
+        try (java.nio.channels.FileChannel channel = java.nio.channels.FileChannel.open(realFile, java.nio.file.StandardOpenOption.READ)) {
+            long size = channel.size();
+            long start = Math.max(0L, size - TAIL_BYTES);
+            java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocate((int) (size - start));
+            channel.position(start);
+            while (buf.hasRemaining() && channel.read(buf) >= 0) {
+                // 读满为止
             }
-            List<Map<String, Object>> out = new ArrayList<>();
-            for (String line : Files.readAllLines(realFile)) {
-                if (out.size() >= 120) {
-                    break;
-                }
-                if (line == null || line.isBlank()) {
-                    continue;
-                }
-                JsonNode tree;
-                try {
-                    tree = JSON.readTree(line);
-                } catch (IOException e) {
-                    continue;
-                }
-                if (tree == null || !"message".equals(text(tree.get("type")))) {
-                    continue;
-                }
-                if ("system".equals(text(tree.get("origin")))) {
-                    continue;
-                }
-                JsonNode message = tree.get("message");
-                if (message == null || !message.isObject()) {
-                    continue;
-                }
-                String role = text(message.get("role"));
-                if (!"user".equals(role) && !"assistant".equals(role)) {
-                    continue;
-                }
-                String content = messageText(message.get("content"));
-                if (content.isEmpty()) {
-                    continue;
-                }
-                if (content.length() > 4000) {
-                    content = content.substring(0, 4000);
-                }
-                Map<String, Object> row = new LinkedHashMap<>();
-                row.put("role", role);
-                row.put("content", content);
-                out.add(row);
+            String text = new String(buf.array(), 0, buf.position(), java.nio.charset.StandardCharsets.UTF_8);
+            boolean earlier = start > 0;
+            if (earlier) {
+                // 从中间切进来的第一行是半行（也可能切在一个汉字中间），丢掉
+                int nl = text.indexOf('\n');
+                text = nl < 0 ? "" : text.substring(nl + 1);
             }
-            return out;
+            java.util.ArrayDeque<Map<String, Object>> ring = new java.util.ArrayDeque<>();
+            for (String line : text.split("\n")) {
+                Map<String, Object> row = transcriptRow(line);
+                if (row == null) {
+                    continue;
+                }
+                if (ring.size() >= TAIL_MESSAGES) {
+                    ring.pollFirst();
+                    earlier = true;
+                }
+                ring.addLast(row);
+            }
+            return new Transcript(new ArrayList<>(ring), earlier);
         } catch (IOException e) {
-            return List.of();
+            return Transcript.EMPTY;
         }
+    }
+
+    private static Map<String, Object> transcriptRow(String line) {
+        if (line == null || line.isBlank()) {
+            return null;
+        }
+        JsonNode tree;
+        try {
+            tree = JSON.readTree(line);
+        } catch (IOException e) {
+            return null;
+        }
+        if (tree == null || !"message".equals(text(tree.get("type")))) {
+            return null;
+        }
+        if ("system".equals(text(tree.get("origin")))) {
+            return null;
+        }
+        JsonNode message = tree.get("message");
+        if (message == null || !message.isObject()) {
+            return null;
+        }
+        String role = text(message.get("role"));
+        if (!"user".equals(role) && !"assistant".equals(role)) {
+            return null;
+        }
+        String content = messageText(message.get("content"));
+        if (content.isEmpty()) {
+            return null;
+        }
+        if (content.length() > 4000) {
+            content = content.substring(0, 4000);
+        }
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("role", role);
+        row.put("content", content);
+        return row;
     }
 
     private static String messageText(JsonNode content) {

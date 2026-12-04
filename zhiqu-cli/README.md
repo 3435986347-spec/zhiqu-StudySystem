@@ -93,6 +93,8 @@ CI 可以加 `zhiqu exec "…" --timeout 30s --max-cost 0.5`（也认 `200ms`、
 `apply_patch`（一次改多个文件，全成或全不成）、`delete_file`（挪进 `.zhiqu/trash/`，能恢复）、`shell`（在系统沙箱里；
 可以放到后台，用 `/ps`、`/stop` 管）。系统里有 `rg` 时，单行 ASCII 字面搜索会批量交给 ripgrep；没有、执行失败或遇到不能保持一致的编码时退回内置扫描。JavaScript 正则、非 ASCII 查询和网页草稿始终走内置扫描，结果排版不变。
 
+命令运行时显示用时和命令摘要。按 **Ctrl+O** 打开命令详情页，查看完整命令、超时和最近几行输出；↑↓ / PageUp / PageDown 翻页，Home / End 到开头或末尾，再按 Ctrl+O 或 Esc 返回原来的对话和输入。支持后台任务时，**Ctrl+B** 把正在跑的 shell 转到后台，进程继续运行，agent 用 `shell_output` 接着读结果，`/ps` 查看、`/stop` 停止。默认保留终端的拖选复制；启动时设 `ZHIQU_MOUSE=1` 可点命令行展开 / 收起。
+
 **子 agent**：说「派两个 agent 分头查」这类话时，它能派子 agent 在单独的上下文里并行做事，做完只交回一段结论 —— explorer 只读（读、搜、跑只读命令），worker 和主 agent 同一档；子 agent 不能再派子 agent。子 agent 也能起后台命令，但只管得了自己起的，它停下之前这些命令会先停掉（要一直跑的 dev server 让主 agent 起）。同时最多 3 个、一句话最多 8 个、一句话里子 agent 一共最多花 200 万 token（到了就全停）。`/agents` 看派过的、选中后看结论（`/agents <编号>` 仍可直接打开）。`~/.zhiqu/config.json` 里 `"agents": false` 关掉，或者 `"agents": { "maxConcurrent": 2 }` 这样调（项目里的 `.zhiqu/settings.json` 调不了，克隆下来的仓库不能替你多花钱）。行尾加 `\` 换行接着输入；Ctrl+C 打断正在做的事；它干活时可以接着打字：回车是**补充给这一轮**（模型跑完当前这条命令、或者这次思考说完就读到，不用等整轮结束；读到时输出里有一行「↳ 补充：…」），Tab 是排到下一轮；这一轮结束时还没读到的自动作为下一句发出，Ctrl+C 停下时连同排队的一起放回输入框。
 
 ## 让它自己看页面（预览截图）

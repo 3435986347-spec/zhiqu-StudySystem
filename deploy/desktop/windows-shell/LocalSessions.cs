@@ -16,7 +16,6 @@ namespace Zhiqu.Desktop
         private static readonly Regex IdShape = new Regex(@"^[A-Za-z0-9_-]{1,80}$", RegexOptions.Compiled);
         private const int MaxBytes = 2000000;
         private const int MaxSessions = 80;
-        private const int MaxMessages = 120;
 
         internal static Dictionary<string, object> Index(string root)
         {
@@ -70,10 +69,16 @@ namespace Zhiqu.Desktop
             };
         }
 
+        // 第二百三十九轮：原来超过 2MB 的记录读成空、超过 120 条只留最前面的 —— 最新的看不到。
+        // 现在从文件尾部读（最多最后 32MB），留最新的 400 条，前面还有就带 earlier。和后端 LocalSessionIndex、macOS 外壳同一条界。
+        private const long TailBytes = 32L * 1024 * 1024;
+        private const int TailMessages = 400;
+
         internal static Dictionary<string, object> Transcript(string root, string id)
         {
             string real = LocalPath.Real(root);
             var messages = new List<Dictionary<string, object>>();
+            bool earlier = false;
             if (id != null && IdShape.IsMatch(id))
             {
                 string file = Path.Combine(real, ".zhiqu", "sessions", id + ".jsonl");
@@ -81,31 +86,55 @@ namespace Zhiqu.Desktop
                 {
                     if (File.Exists(file) && LocalPath.Under(file, real))
                     {
-                        var info = new FileInfo(file);
-                        if (info.Length <= MaxBytes)
+                        byte[] bytes;
+                        long start;
+                        using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                         {
-                            foreach (string line in File.ReadAllLines(file, Encoding.UTF8))
+                            long size = stream.Length;
+                            start = size > TailBytes ? size - TailBytes : 0;
+                            stream.Seek(start, SeekOrigin.Begin);
+                            bytes = new byte[size - start];
+                            int read = 0;
+                            while (read < bytes.Length)
                             {
-                                if (messages.Count >= MaxMessages) break;
-                                if (string.IsNullOrWhiteSpace(line)) continue;
-                                Dictionary<string, object> tree;
-                                try { tree = Json.Object(line); } catch { continue; }
-                                if (Json.Text(tree, "type") != "message") continue;
-                                if (Json.Text(tree, "origin") == "system") continue;
-                                Dictionary<string, object> message = Json.Object(tree != null && tree.ContainsKey("message") ? tree["message"] : null);
-                                string role = Json.Text(message, "role");
-                                if (role != "user" && role != "assistant") continue;
-                                string content = MessageText(message != null && message.ContainsKey("content") ? message["content"] : null);
-                                if (content.Length == 0) continue;
-                                if (content.Length > 4000) content = content.Substring(0, 4000);
-                                messages.Add(new Dictionary<string, object> { { "role", role }, { "content", content } });
+                                int n = stream.Read(bytes, read, bytes.Length - read);
+                                if (n <= 0) break;
+                                read += n;
                             }
+                            if (read < bytes.Length) Array.Resize(ref bytes, read);
                         }
+                        int from = 0;
+                        if (start > 0)
+                        {
+                            earlier = true;
+                            // 从中间切进来的第一行是半行（可能切在一个汉字中间），丢掉
+                            int nl = Array.IndexOf(bytes, (byte)'\n');
+                            from = nl < 0 ? bytes.Length : nl + 1;
+                        }
+                        string text = Encoding.UTF8.GetString(bytes, from, bytes.Length - from);
+                        var ring = new Queue<Dictionary<string, object>>();
+                        foreach (string line in text.Split('\n'))
+                        {
+                            if (string.IsNullOrWhiteSpace(line)) continue;
+                            Dictionary<string, object> tree;
+                            try { tree = Json.Object(line); } catch { continue; }
+                            if (Json.Text(tree, "type") != "message") continue;
+                            if (Json.Text(tree, "origin") == "system") continue;
+                            Dictionary<string, object> message = Json.Object(tree != null && tree.ContainsKey("message") ? tree["message"] : null);
+                            string role = Json.Text(message, "role");
+                            if (role != "user" && role != "assistant") continue;
+                            string content = MessageText(message != null && message.ContainsKey("content") ? message["content"] : null);
+                            if (content.Length == 0) continue;
+                            if (content.Length > 4000) content = content.Substring(0, 4000);
+                            if (ring.Count >= TailMessages) { ring.Dequeue(); earlier = true; }
+                            ring.Enqueue(new Dictionary<string, object> { { "role", role }, { "content", content } });
+                        }
+                        messages.AddRange(ring);
                     }
                 }
                 catch { }
             }
-            return new Dictionary<string, object> { { "id", id ?? string.Empty }, { "messages", messages } };
+            return new Dictionary<string, object> { { "id", id ?? string.Empty }, { "messages", messages }, { "earlier", earlier } };
         }
 
         private static void AddOrphans(string real, List<Dictionary<string, object>> sessions)

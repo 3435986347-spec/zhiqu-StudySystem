@@ -25,7 +25,8 @@ import readline from 'node:readline';
 import { Markdown } from './render/markdown.js';
 import { blockRows, colorEnabled, displayWidth, dumbTerminal, painter, rowsIn, termSafe } from './render/term.js';
 import { COMPOSER_MARK, composerFrame, composerWindow } from './render/composer.js';
-import { commandBlockLines, foldCommand, hitLogIndex } from './render/command-fold.js';
+import { commandBody, hitLogIndex, wrapWidth } from './render/command-fold.js';
+import { outputTail, shellDetailLines, shellSummaryLines } from './render/shell-view.js';
 import { taskBlockLines, taskHit } from './render/tasks.js';
 import { isImmediateMode, matchCommands } from './commands.js';
 import { monotonic } from './clock.js';
@@ -121,6 +122,10 @@ export class Ui {
     this.bannerTimer = null;
     this.cursorHidden = false;
     this.blocks = [];
+    this.shells = [];          // 这一段里跑过 / 列过的命令（Ctrl+O 的详情页按它画；第二百四十轮）
+    this.runShells = [];       // 正在跑的：画在活动区里，计时、Ctrl+B
+    this.shellTimer = null;
+    this.detail = null;        // Ctrl+O 的详情页开着时：{ realWrite, buffered, scroll, timer }
     this.log = [];
     this.hold = '';
     this.mouseBuf = '';
@@ -180,7 +185,9 @@ export class Ui {
     input.on('keypress', (s, key) => {
       if (this.closed) return;
       if (this.mouseKey(key || {})) return;
-      if (key && key.ctrl && key.name === 'o' && !key.meta) { this.toggleLatestBlock(); return; }
+      if (this.detail) { this.detailKey(s, key || {}); return; }
+      if (key && key.ctrl && key.name === 'o' && !key.meta) { this.openDetail(); return; }
+      if (key && key.ctrl && key.name === 'b' && !key.meta && this.backgroundShell()) return;
       if (this.decisionKey(s, key || {})) return;
       if (this.pickKey(s, key || {})) return;
       if (this.pasteKey(s, key || {})) return;
@@ -211,6 +218,7 @@ export class Ui {
     for (const listener of originals) output.removeListener('resize', listener);
     this.resizeListener = () => {
       if (this.closed) return;
+      if (this.detail) { this.detail.resized = true; this.renderDetail(); return; }
       if (this.scheduleBannerRedraw()) return;
       const l = this.live || this.idle;
       const composerRows = this.usesComposer() ? this.composerResizeRows() : null;
@@ -1110,6 +1118,17 @@ export class Ui {
     if (this.picker) lines.push(...this.pickerLines());
     if (!this.decision && !this.picker && this.live) for (const m of this.steering) lines.push(this.paint.dim(`↳ 补充（下一步送到）：${brief(m.lines.join('\n'))}`));
     if (!this.decision && !this.picker && this.live) for (const q of this.queue) lines.push(this.paint.dim(`⋯ 排队：${q.includes('\n') ? briefInput(q) : q.length > 60 ? `${q.slice(0, 60)}…` : q}`));
+    this.shellSpans = [];
+    if (!this.decision && !this.picker && this.live) {
+      let row = lines.reduce((n, line) => n + this.rowsOf(line), 0);
+      for (const entry of this.runShells) {
+        const block = this.shellLiveLines(entry);
+        const height = block.reduce((n, line) => n + this.rowsOf(line), 0);
+        this.shellSpans.push({ entry, start: row, end: row + height });
+        lines.push(...block);
+        row += height;
+      }
+    }
     if (!this.decision && !this.picker && l.status) lines.push(l.status);
     return this.decision || this.picker ? lines : lines.concat(this.menuLines());
   }
@@ -1215,6 +1234,8 @@ export class Ui {
   renderThinking() {
     const t = this.thinking;
     const room = this.cols() - 16;
+    // 命令在跑：计时和命令都在活动区那两三行里了，状态行不再重复说一遍
+    if (this.runShells.length) { this.setStatus(''); return; }
     if (t.phase === 'run') {
       const secs = Math.floor((monotonic() - (t.runStarted || t.started)) / 1000);
       const label = t.runLabel ? ` · ${t.runLabel}` : '';
@@ -1441,6 +1462,8 @@ export class Ui {
   }
 
   close() {
+    if (this.detail) this.closeDetail();
+    if (this.shellTimer) { clearInterval(this.shellTimer); this.shellTimer = null; }
     this.stopThinking();
     this.endLive();
     this.showTerminalCursor();
@@ -1647,9 +1670,19 @@ export class Ui {
   }
 
   onClick(x, y) {
-    if (this.closed || (!this.blocks.length && !this.currentTasks.length)) return;
+    if (this.detail || this.closed || (!this.blocks.length && !this.currentTasks.length && !this.runShells.length)) return;
     this.queryCursor().then((pos) => {
-      if (!pos || this.closed) return;
+      if (!pos || this.detail || this.closed) return;
+      if (this.live) {
+        const below = this.usesComposer() ? 1 + (this.composerDirty ? this.rl.getCursorPos().rows : 0) : this.rl.getCursorPos().rows;
+        const row = y - (pos.row - below - this.live.rowsAbove);
+        const hit = (this.shellSpans || []).find((span) => row >= span.start && row < span.end);
+        if (hit) {
+          hit.entry.open = !hit.entry.open;
+          this.frame(() => { this.eraseLive(); this.drawLive(); });
+          return;
+        }
+      }
       const gap = this.usesComposer() ? 2 : 1;
       const taskId = taskHit(this.taskSpans, y - (pos.row + gap));
       if (taskId) { this.toggleTask(taskId); return; }
@@ -1677,24 +1710,6 @@ export class Ui {
     return rows;
   }
 
-  /**
-   * Ctrl+O：屏幕上还看得见的长命令一起展开 / 收起（跟着最近那一条：它折着就全展开，开着就全收起）。
-   * 原来只管最近一条，可每条折起的命令后面都只有一个「▸」，看不出该按什么、按了动哪条（用户 2026-12-02：
-   * 「点击不能展示完整的，也不知道能不能收回去」—— 鼠标上报默认关了以后点不开）。现在每条后面写着「Ctrl+O 展开 / 收起」。
-   * 已经滚出屏幕的不动：往上挪不到那里，重画会擦错地方。
-   */
-  toggleLatestBlock() {
-    if (this.closed || !this.blocks.length) return;
-    const rows = this.output.rows || 0;
-    const visible = this.blocks.filter((b) => !rows || this.rowsAboveCursorFrom(b.lineStart) < rows - 1);
-    if (!visible.length) return;
-    const open = !visible[visible.length - 1].open;
-    const first = visible.reduce((m, b) => (b.lineStart < m.lineStart ? b : m), visible[0]);
-    const up = this.rowsAboveCursorFrom(first.lineStart);
-    for (const block of [...visible].sort((x, y) => y.lineStart - x.lineStart)) if (block.open !== open) this.applyBlock(block, open);
-    this.redrawFrom(first.lineStart, up);
-  }
-
   toggleBlock(block) {
     if (!block) return;
     // 先按屏幕上现在的行数往上挪。展开之后日志变长，用新行数会把上面的输出一起擦掉。
@@ -1705,7 +1720,7 @@ export class Ui {
 
   /** 只改日志：换成展开 / 折起的那几行，后面的块跟着挪。重画由调用方做。 */
   applyBlock(block, open) {
-    const lines = this.paintCommand(block.text, open, block.dot);
+    const lines = this.shellBlockLines(block.shell, open, block.dot);
     if (this.pendingStep && this.log[block.lineStart] === this.pendingStep.line) this.pendingStep.line = lines[0];
     const old = block.lineCount;
     block.open = open;
@@ -1715,34 +1730,185 @@ export class Ui {
     for (const other of this.blocks) if (other !== block && other.lineStart > block.lineStart) other.lineStart += shift;
   }
 
-  paintCommand(text, open, dot = this.stepDot('run')) {
-    const lines = commandBlockLines(text, { open, cols: this.cols(), color: this.color });
-    return lines.map((line) => {
-      if (!line.startsWith('⏺ ')) return line;
-      const rest = line.slice(2);
-      // 行尾写明怎么展开 / 收起；放不下就只留箭头（窄终端里不折行）
-      const hint = (arrow, word) => {
-        const tip = `${arrow} Ctrl+O ${word}`;
-        return displayWidth(`⏺ ${rest.slice(0, -1)}${tip}`) <= this.cols() - 1 ? this.paint.dim(tip) : this.paint.dim(arrow);
-      };
-      if (!open && rest.endsWith('▸')) return `${dot} ${rest.slice(0, -1)}${hint('▸', '展开')}`;
-      if (open && rest.endsWith('▾')) return `${dot} ${rest.slice(0, -1)}${hint('▾', '收起')}`;
-      return `${dot} ${rest}`;
-    });
+  // ── 跑 shell（第二百四十轮，照用户给的两张图）─────────────────────────────
+  //
+  // 平时：「⏺ 正在运行 1 条命令 · 1m 53s…」「⎿ $ 命令」「（Ctrl+B 转到后台 · Ctrl+O 看全文）」，画在活动区里，每半秒刷新计时、点在闪；
+  // 跑完（或转到后台）才落进日志，换成「运行了 1 条命令 · 2m 3s」。
+  // Ctrl+O：进备用屏的详情页，每条命令灰底「⏺ Shell(全文)」「⎿ 状态」+ 输出最后几行；再按 Ctrl+O / Esc 回来，主屏原样还回来。
+  // 原来 Ctrl+O 是原地擦了重画：终端一有输出就把视图拉回最下面，滚出屏幕的又够不着（用户：「Ctrl+O 有时候会直接回到最下方对话框，上面也没有展开」）。
+  // ZHIQU_MOUSE=1 时点日志里那一条，原地换成灰底的详情、再点收回（鼠标默认留给终端选字复制）。
+
+  shellBlockLines(entry, open, dot = this.stepDot('run')) {
+    const opts = { cols: this.cols(), now: monotonic(), dot, paint: this.paint, color: this.color };
+    return open ? shellDetailLines(entry, opts) : shellSummaryLines(entry, opts);
   }
 
-  /** 短命令照旧一行。长命令先折起，记在日志里，鼠标点那一行展开。 */
+  shellLiveLines(entry) {
+    const blink = !this.color ? '⏺' : this.stepDot('run', Math.floor((monotonic() - entry.started) / 500) % 2 === 0);
+    if (entry.open) return shellDetailLines(entry, { cols: this.cols(), now: monotonic(), dot: blink, paint: this.paint, color: this.color });
+    return shellSummaryLines(entry, { cols: this.cols(), now: monotonic(), dot: blink, paint: this.paint, canBackground: Boolean(entry.onBackground) });
+  }
+
+  /**
+   * 开始跑一条命令。label：不是交互终端时照旧打的那一行（「运行 npm test」）。
+   * onBackground：给了就能按 Ctrl+B 转到后台（返回 { id } 或 { error }）。返回这条命令的记录，跑完交给 endShell。
+   */
+  startShell(command, { label, timeoutMs, onBackground } = {}) {
+    const entry = { command: String(command ?? ''), label: '运行', state: 'running', started: monotonic(), ended: null, timeoutMs, onBackground: onBackground || null, tail: [] };
+    this.shells.push(entry);
+    if (this.shells.length > 200) this.shells.shift();
+    if (!this.interactive || !this.live) {
+      this.step(label || `运行 ${entry.command}`);
+      entry.plain = true;
+      return entry;
+    }
+    this.settleStep('plain');
+    this.runShells.push(entry);
+    if (this.thinking) this.renderThinking();
+    this.frame(() => { this.eraseLive(); this.drawLive(); });
+    if (!this.shellTimer) {
+      let last = '';
+      this.shellTimer = setInterval(() => {
+        if (!this.runShells.length || this.closed) { clearInterval(this.shellTimer); this.shellTimer = null; return; }
+        if (this.detail || !this.live) return;
+        const sig = this.runShells.map((e) => this.shellLiveLines(e).join('\n')).join('\n');
+        if (sig === last) return;
+        last = sig;
+        this.frame(() => { this.eraseLive(); this.drawLive(); });
+      }, 250);
+      if (this.shellTimer.unref) this.shellTimer.unref();
+    }
+    return entry;
+  }
+
+  /** 跑完了（r：commitShell / commitRun 的结果；没有就是中途出了错）。落进日志，点等 result 来定颜色。 */
+  endShell(entry, r) {
+    if (!entry) return;
+    entry.ended = monotonic();
+    entry.onBackground = null;
+    if (r && r.detached) { entry.state = 'background'; entry.jobId = r.jobId; } else entry.state = 'done';
+    entry.summary = r ? r.summary : '没跑完';
+    entry.tail = outputTail(r && r.output);
+    if (this.detail) this.renderDetail();
+    if (entry.plain) return;
+    this.runShells = this.runShells.filter((e) => e !== entry);
+    if (this.thinking) this.renderThinking();
+    this.emitShell(entry);
+  }
+
+  emitShell(entry) {
+    const dot = this.stepDot('run');
+    const lines = this.shellBlockLines(entry, false, dot);
+    const start = this.log.length;
+    // 活动区先擦掉再写（write 自己会擦、再画），一次写完这几行
+    this.write(`${lines.join('\n')}\n`);
+    const count = this.log.length - start;
+    if (count > 0) this.blocks.push({ shell: entry, open: false, lineStart: start, lineCount: count, dot });
+    this.trackStep(lines[0]);
+  }
+
+  /** Ctrl+B：最近那条能转的转到后台。没有在跑的就不接这个键（交给输入框：光标左移） */
+  backgroundShell() {
+    const entry = [...this.runShells].reverse().find((e) => e.onBackground);
+    if (!entry) return false;
+    const r = entry.onBackground();
+    if (r && r.error) this.flashStatus(`没能转到后台：${r.error}`);
+    return true;
+  }
+
+  flashStatus(text) {
+    if (!this.live) return;
+    this.setStatus(this.paint.yellow(text));
+  }
+
+  /** 没在这里跑的命令（要先问、出错、replay、background: true）：只列出来，点 / Ctrl+O 照样看全文 */
   command(text) {
     const safe = termSafe(String(text ?? ''), { singleLine: true });
     if (!this.interactive) { this.step(safe); return; }
-    if (!foldCommand(safe, this.cols()).clipped) { this.step(safe); return; }
+    const { label, body } = commandBody(safe);
+    const entry = { command: body, label, state: 'listed', started: monotonic(), ended: monotonic(), tail: [] };
+    this.shells.push(entry);
+    if (this.shells.length > 200) this.shells.shift();
     this.settleStep('plain');
-    const lines = this.paintCommand(safe, false);
-    const start = this.log.length;
-    for (const line of lines) this.line(line);
-    const count = this.log.length - start;
-    if (count > 0) this.blocks.push({ text: safe, open: false, lineStart: start, lineCount: count, dot: this.stepDot('run') });
-    this.trackStep(lines[0]);
+    this.emitShell(entry);
+  }
+
+  // ── Ctrl+O 的详情页 ────────────────────────────────────────────────────
+
+  openDetail() {
+    if (this.detail || !this.interactive || this.closed) return;
+    const out = this.output;
+    const own = Object.prototype.hasOwnProperty.call(out, 'write');
+    const realWrite = out.write;
+    const buffered = [];
+    // 详情页开着时，别处要写的（模型的回答、计时）先攒着：写进备用屏会画乱，回到主屏再按原样写出去
+    out.write = (chunk, enc, cb) => {
+      buffered.push(chunk);
+      const done = typeof enc === 'function' ? enc : cb;
+      if (typeof done === 'function') done();
+      return true;
+    };
+    this.detail = { realWrite: (t) => realWrite.call(out, t), own, original: realWrite, buffered, scroll: 0, timer: null };
+    this.detail.realWrite('\u001b[?1049h\u001b[?25l');
+    this.renderDetail();
+    this.detail.timer = setInterval(() => { if (this.detail && this.shells.some((e) => e.state === 'running')) this.renderDetail(); }, 1000);
+    if (this.detail.timer.unref) this.detail.timer.unref();
+  }
+
+  closeDetail() {
+    const d = this.detail;
+    if (!d) return;
+    clearInterval(d.timer);
+    this.detail = null;
+    if (d.own) this.output.write = d.original; else delete this.output.write;
+    d.realWrite(this.cursorHidden ? '\u001b[?1049l' : '\u001b[?1049l\u001b[?25h');
+    for (const chunk of d.buffered) this.output.write(chunk);
+    if (d.resized && this.resizeListener) this.resizeListener();
+  }
+
+  detailLines() {
+    const cols = this.cols();
+    const lines = [];
+    if (!this.shells.length) lines.push(this.paint.dim('这一段还没有运行过命令。'));
+    this.shells.forEach((entry, i) => {
+      if (i) lines.push('');
+      lines.push(...shellDetailLines(entry, { cols, now: monotonic(), color: this.color, paint: this.paint,
+        dot: entry.state === 'running' ? this.stepDot('run') : this.stepDot(entry.state === 'done' && /退出码 0/.test(entry.summary || '') ? 'ok' : 'plain') }));
+    });
+    return lines;
+  }
+
+  renderDetail() {
+    const d = this.detail;
+    if (!d) return;
+    const rows = Math.max(3, this.output.rows || 24);
+    const body = this.detailLines();
+    const hints = ['↑↓ 翻页', 'Ctrl+O / Esc 返回'];
+    if (this.runShells.some((e) => e.onBackground)) hints.push('Ctrl+B 转到后台');
+    const head = wrapWidth(`命令详情 · ${this.shells.length} 条 · ${hints.join(' · ')}`, this.cols() - 1).slice(0, rows - 1).map((line) => this.paint.dim(line));
+    const room = rows - head.length;
+    const maxScroll = Math.max(0, body.length - room);
+    d.scroll = Math.min(Math.max(0, d.scroll), maxScroll);
+    const end = body.length - d.scroll;
+    const shown = body.slice(Math.max(0, end - room), end);
+    d.realWrite(`\u001b[H\u001b[2J${[...head, ...shown].join('\r\n')}`);
+  }
+
+  detailKey(_s, key) {
+    const d = this.detail;
+    if (!d) return;
+    if ((key.ctrl && key.name === 'o') || key.name === 'escape' || key.name === 'q') { this.closeDetail(); return; }
+    if (key.ctrl && key.name === 'c') { this.closeDetail(); if (this.onInterrupt) this.onInterrupt(); return; }
+    if (key.ctrl && key.name === 'b') { this.backgroundShell(); setTimeout(() => this.renderDetail(), 50); return; }
+    const page = Math.max(1, (this.output.rows || 24) - 3);
+    if (key.name === 'up') d.scroll += 1;
+    else if (key.name === 'down') d.scroll -= 1;
+    else if (key.name === 'pageup') d.scroll += page;
+    else if (key.name === 'pagedown') d.scroll -= page;
+    else if (key.name === 'home') d.scroll = Infinity;
+    else if (key.name === 'end') d.scroll = 0;
+    else return;
+    this.renderDetail();
   }
 
   redrawFrom(index, up = this.rowsAboveCursorFrom(index)) {

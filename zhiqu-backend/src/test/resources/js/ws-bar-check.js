@@ -67,6 +67,7 @@ function setup({ status, storage, desktop, folders, picked } = {}) {
       if (root) {
         if (sel === '[data-ws-browse]') return browse;
         if (sel === '[data-ws-artifact]') return artifact;
+        if (sel === '[data-ws-chat-only]') return null;   // 只聊天那一项（第二百三十九轮）由 ChatRowDeleteTest 看
         if (sel === '[aria-checked="true"]') return tierItems.find((i) => i.getAttribute('aria-checked') === 'true') || null;
         if (sel === '[aria-current="true"]') return projectItems.find((i) => i.current) || null;
         return itemsOf(root)[0] || null;
@@ -82,6 +83,8 @@ function setup({ status, storage, desktop, folders, picked } = {}) {
     },
     loadWorkspace: async () => { loads.push(puts.length); },
     openWorkspaceFolderPicker: (start, onPick) => pagePicker.push({ start, onPick }),
+    // 只聊天（第二百三十九轮）在这一段外面定义；这里只看文件夹和档位，所以一直不是只聊天
+    state: { chatOnly: false }, paintChatOnly: () => {}, startChatOnly: () => {},
   };
   const names = Object.keys(fakes);
   const api = new Function(...names, body + '\nreturn { paintWorkspaceBar, codeModeOn, recentProjects, rememberProject, projectName, WS_MODE_NAME, WS_MODE_DESC, WS_PICK_TIMEOUT_MS, wsStatus: () => wsStatus };')(...names.map((n) => fakes[n]));

@@ -121,7 +121,9 @@ public class WorkspaceController {
         java.nio.file.Path path = resolveSessionRoot(root);
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("id", id == null ? "" : id);
-        row.put("messages", LocalSessionIndex.readTranscript(path, id));
+        LocalSessionIndex.Transcript transcript = LocalSessionIndex.readTranscriptTail(path, id);
+        row.put("messages", transcript.messages());
+        row.put("earlier", transcript.earlier());
         return Result.success(row);
     }
 

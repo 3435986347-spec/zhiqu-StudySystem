@@ -14,6 +14,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { hunks } from './render/diff.js';
 import { formatBytes, termSafe } from './render/term.js';
+import { outputTail } from './render/shell-view.js';
 import { localSchemas, previewSchema, READ_TOOLS, shellSchemas } from './tools/local.js';
 import { rssMb } from './exitlog.js';
 import { evidencePlan } from './evidence.js';
@@ -1225,8 +1226,16 @@ async function runTool(ctx, call, offered, signal) {
   // 安静模式下被藏起来的动作至少留一行 —— 否则一整轮屏幕上只有动画和最后那句，看着像卡死
   // （用户 2026-11-12：「cli 还是没有显示」；翻了会话记录，19 次调工具 18 次没写字）
   if (hush && QUIET_TOOLS.has(name) && !ctx.judged && ctx.ui && ctx.ui.interactive) ctx.ui.note(`· ${said}`);
-  if ((name === 'shell' || name === 'run_command') && typeof ui.command === 'function') ui.command(said);
-  else ui.step(said);
+  const commandCall = name === 'shell' || name === 'run_command';
+  let commandShown = false;
+  const listCommand = () => {
+    if (commandShown) return;
+    commandShown = true;
+    if (commandCall && typeof ui.command === 'function') ui.command(said);
+    else ui.step(said);
+  };
+  // 真正执行的命令由 startShell 画；没开始跑的（准备失败、用户拒绝、直接后台）仍列出命令。
+  if (!commandCall || typeof ui.startShell !== 'function') listCommand();
   ctx.steps.push(said);
   if (name !== NOTE_TOOL && name !== TODO_TOOL) workOf(ctx).step(said);
   if (ctx.turnStats && QUIET_TOOLS.has(name)) {
@@ -1375,8 +1384,9 @@ async function runTool(ctx, call, offered, signal) {
     if (name === 'shell') {
       const spinKey = `shell:${args.command}${args.cwd ? `@${args.cwd}` : ''}`;
       const prep = local.prepareShell(args);
-      if (prep.error) { ui.result(prep.error, false); stepNote(ctx, { ok: false, summary: prep.error }); return failed(ctx, spinKey, prep.error, runReminder(String(args.command))); }
+      if (prep.error) { listCommand(); ui.result(prep.error, false); stepNote(ctx, { ok: false, summary: prep.error }); return failed(ctx, spinKey, prep.error, runReminder(String(args.command))); }
       if (ctx.mode === 'ask' && !(await confirmShell(ctx, prep))) {
+        listCommand();
         ui.result('用户没有同意，没运行', false);
         stepNote(ctx, { ok: false, summary: '用户没有同意，没运行' });
         return `用户没有同意运行 ${prep.command}。不要原样重试；问问用户，或者换个做法。`;
@@ -1386,6 +1396,7 @@ async function runTool(ctx, call, offered, signal) {
         for (const rel of mentionedFiles(local.root, prep.cwdRel, prep.command)) {
           const held = workOf(ctx).holdOn(rel);
           if (held) {
+            listCommand();
             ui.result('同一处还没写下根因', false);
             stepNote(ctx, { ok: false, summary: '同一处还没写下根因' });
             return held;
@@ -1393,6 +1404,7 @@ async function runTool(ctx, call, offered, signal) {
         }
       }
       if (args.background && offeredBackground(ctx)) {
+        listCommand();
         const job = await local.startJob(prep, { policy: shellPolicy(ctx), signal });
         if (job.error) { ui.result(job.error, false); stepNote(ctx, { ok: false, summary: job.error }); return failed(ctx, spinKey, job.error, runReminder(prep.command)); }
         succeeded(ctx, spinKey);
@@ -1405,7 +1417,11 @@ async function runTool(ctx, call, offered, signal) {
         return job.content;
       }
       let tail = '';
-      const onOutput = (s) => { tail = (tail + s).slice(-4000); };
+      let entry = null;
+      const onOutput = (s) => {
+        tail = (tail + s).slice(-4000);
+        if (entry) entry.tail = outputTail(tail);
+      };
       // 命令前后各拍一次工作区的快照（第一百六十九轮）：比出这条命令改了哪些文件
       const before = local.root ? snapshot(local.root) : null;
       const autorunBefore = before ? readTexts(local.root, [...before.keys()].filter((rel) => /(?:^|\/)package\.json$/.test(rel))) : new Map();
@@ -1413,24 +1429,41 @@ async function runTool(ctx, call, offered, signal) {
       const mentioned = before && inlineEdit(prep.command) ? mentionedFiles(local.root, prep.cwdRel, prep.command) : [];
       const beforeTexts = mentioned.length ? readTexts(local.root, mentioned) : null;
       const hashes = beforeTexts ? await hashFiles(local.root, mentioned) : null;
-      // 跑命令期间状态行说「运行中 N 秒 · 命令」（第一百二十九轮）：原来一直是「思考中」，分不清在等模型还是在等命令
-      ui.startRun(prep.command);
-      let r;
-      try {
-        r = await local.commitShell(prep, { policy: shellPolicy(ctx), signal, onOutput });
-      } finally {
-        ui.endRun();
-      }
+      // 跑命令期间活动区画两三行（第二百四十轮）：「正在运行 1 条命令 · 1m 53s…」「$ 命令」「Ctrl+B / Ctrl+O」
+      const canBackground = offeredBackground(ctx);
+      const attempt = async (unsandboxed = false) => {
+        const shellCtrl = {};
+        tail = '';
+        entry = typeof ui.startShell === 'function' ? ui.startShell(prep.command, {
+          label: `运行 ${prep.command}`,
+          timeoutMs: typeof local.shellTimeoutMs === 'function' ? local.shellTimeoutMs(prep)
+            : prep.timeoutSeconds ? prep.timeoutSeconds * 1000 : local.execTimeoutMs,
+          onBackground: canBackground ? () => shellCtrl.background && shellCtrl.background() : null,
+        }) : null;
+        if (!entry) { listCommand(); ui.startRun(prep.command); }
+        let result;
+        try {
+          result = await local.commitShell(prep, { policy: shellPolicy(ctx), unsandboxed, signal, onOutput, control: canBackground ? shellCtrl : undefined });
+          return result;
+        } finally {
+          if (entry) ui.endShell(entry, result); else ui.endRun();
+        }
+      };
+      let r = await attempt();
       // 被沙箱挡住：只有 ask 档、用户当场点了才不带沙箱再跑一次（默认不）。plan、auto 只把边界告诉模型
       if (r.blocked && ctx.mode === 'ask' && await confirmUnsandboxed(ctx, prep)) {
-        ui.startRun(prep.command);
-        try {
-          r = await local.commitShell(prep, { unsandboxed: true, signal, onOutput });
-        } finally {
-          ui.endRun();
-        }
+        // 再跑一遍：前一次已经结束了，新条目同样接超时、实时输出和 Ctrl+B。
+        r = await attempt(true);
       }
       for (const l of shownOutput(r.output.split('\n').filter((x) => x.trim()))) ui.line(`    ${ui.paint.dim(termSafe(l.length > 200 ? `${l.slice(0, 200)}…` : l, { singleLine: true }))}`);
+      if (r.detached) {
+        succeeded(ctx, spinKey);
+        if (ctx.ownJobs) ctx.ownJobs.add(r.jobId);
+        ui.result(r.summary, true);
+        stepNote(ctx, { summary: r.summary, ok: true, detail: runDetail(prep, r) });
+        if (ctx.ui && ctx.ui.pokeTasks) ctx.ui.pokeTasks();
+        return r.content;
+      }
       const diff = before ? await dropUnchanged(local.root, diffSnapshots(before, snapshot(local.root)), hashes) : null;
       const writes = shellWriteNotes(ctx, prep.command, diff, r.exitCode);
       const autorun = autorunShellChanges(local.root, diff, autorunBefore);
@@ -1481,19 +1514,24 @@ async function runTool(ctx, call, offered, signal) {
       const line = [args.command, ...(Array.isArray(args.args) ? args.args : [])].join(' ');
       const spinKey = `run:${line}${args.cwd ? `@${args.cwd}` : ''}`;
       const prep = local.prepareRun(args);
-      if (prep.error) { ui.result(prep.error, false); stepNote(ctx, { ok: false, summary: prep.error }); return failed(ctx, spinKey, prep.error, runReminder(line)); }
+      if (prep.error) { listCommand(); ui.result(prep.error, false); stepNote(ctx, { ok: false, summary: prep.error }); return failed(ctx, spinKey, prep.error, runReminder(line)); }
       if (!(await confirmRun(ctx, prep))) {
+        listCommand();
         ui.result('用户没有同意，没运行', false);
         stepNote(ctx, { ok: false, summary: '用户没有同意，没运行' });
         return `用户没有同意运行 ${[prep.command, ...prep.args].join(' ')}。不要原样重试；问问用户，或者换个做法。`;
       }
       let tail = '';
-      ui.startRun(line);
+      const runEntry = typeof ui.startShell === 'function' ? ui.startShell(line, { label: `运行 ${line}`, timeoutMs: local.execTimeoutMs }) : null;
+      if (!runEntry) { listCommand(); ui.startRun(line); }
       let r;
       try {
-        r = await local.commitRun(prep, { signal, onOutput: (s) => { tail = (tail + s).slice(-4000); } });
+        r = await local.commitRun(prep, { signal, onOutput: (s) => {
+          tail = (tail + s).slice(-4000);
+          if (runEntry) runEntry.tail = outputTail(tail);
+        } });
       } finally {
-        ui.endRun();
+        if (runEntry) ui.endShell(runEntry, r); else ui.endRun();
       }
       for (const l of shownOutput(r.output.split('\n').filter((x) => x.trim()))) ui.line(`    ${ui.paint.dim(termSafe(l.length > 200 ? `${l.slice(0, 200)}…` : l, { singleLine: true }))}`);
       ui.result(r.summary, r.exitCode === 0);

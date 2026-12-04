@@ -1,7 +1,7 @@
 // 迷你终端模拟器（测试用）：逐字节执行输出，得到屏幕上最后显示的样子。
 // 支持 readline 和 zhiqu 会发的那几种序列：可打印字符（中日韩两格）、\r、\n（按 ONLCR 当作 \r\n）、退格、
 // CSI n A/B/C/D（光标上下左右）、CSI n G（到第 n 列）、CSI [0|2] J（清屏到底 / 全清）、CSI [0|2] K（清行）、
-// CSI …m（颜色，忽略）、CSI ?…h/l（忽略）。自动换行按 xterm 的「延迟换行」：写满最后一列之后，下一个字符才换行。
+// CSI …m（颜色，忽略）、CSI ?1049h/l（备用屏）、别的 CSI ?…h/l（忽略）。自动换行按 xterm 的「延迟换行」：写满最后一列之后，下一个字符才换行。
 import { displayWidth } from '../src/render/term.js';
 
 export class Vt {
@@ -62,6 +62,19 @@ export class Vt {
   }
 
   csi(params, cmd) {
+    // 备用屏（?1049，第二百四十轮的命令详情页）：进去时存起主屏、清空；出来时原样还回去
+    if (params === '?1049' && cmd === 'h' && !this.main) {
+      this.main = { rows: this.rows, wrapped: this.wrapped, r: this.r, c: this.c, pendingWrap: this.pendingWrap };
+      this.rows = [[]]; this.wrapped = []; this.r = 0; this.c = 0; this.pendingWrap = false;
+      this.alt = true;
+      return;
+    }
+    if (params === '?1049' && cmd === 'l' && this.main) {
+      Object.assign(this, this.main);
+      this.main = null;
+      this.alt = false;
+      return;
+    }
     if (params.startsWith('?')) return;
     const n = params === '' ? 1 : Number(params.split(';')[0]) || (params === '0' ? 0 : 1);
     switch (cmd) {

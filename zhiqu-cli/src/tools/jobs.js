@@ -55,25 +55,46 @@ export class ShellJobs {
       if (cleanupDir) try { fs.rmSync(cleanupDir, { recursive: true, force: true }); } catch { /* 临时目录稍后再清 */ }
       return { error: `启动失败：${e.message}` };
     }
+    const job = this.register({ child, posix, command, cleanupDir });
+    child.stdout.on('data', job.take);
+    child.stderr.on('data', job.take);
+    child.on('error', job.fail);
+    child.on('close', job.close);
+    return { id: job.id };
+  }
+
+  /**
+   * 前台跑着的命令按 Ctrl+B 转过来（第二百四十轮）：进程不重起、不杀，原来那条管道的数据由调用方接着喂进来。
+   * initial：转之前已经收到的输出；started：前台开始的时间（「跑了多久」从那时算）。
+   * 返回 { id, take, close, fail } 或 { error }（后台满了就不转，前台照旧跑）。
+   */
+  adopt({ child, posix = process.platform !== 'win32', command, started, initial, cleanupDir }) {
+    if (this.running().length >= this.maxJobs) {
+      return { error: `后台已经有 ${this.maxJobs} 个命令在跑了，转不过去；先用 /stop 停掉不用的。` };
+    }
+    const job = this.register({ child, posix, command, cleanupDir, started });
+    if (initial && initial.length) job.take(initial);
+    return { id: job.id, take: job.take, close: job.close, fail: job.fail };
+  }
+
+  register({ child, posix, command, cleanupDir, started = monotonic() }) {
     const id = `job-${++this.seq}`;
-    const job = { id, command, child, posix, cleanup: () => { if (cleanupDir) try { fs.rmSync(cleanupDir, { recursive: true, force: true }); } catch { /* 稍后清理 */ } }, buf: Buffer.alloc(0), total: 0, cursor: 0, started: monotonic(), exit: null, stopped: false, ended: null, waiters: new Set() };
+    const job = { id, command, child, posix, cleanup: () => { if (cleanupDir) try { fs.rmSync(cleanupDir, { recursive: true, force: true }); } catch { /* 稍后清理 */ } }, buf: Buffer.alloc(0), total: 0, cursor: 0, started, exit: null, stopped: false, ended: null, waiters: new Set() };
     const wake = () => { for (const w of job.waiters) w(); };
-    const take = (data) => {
+    job.take = (data) => {
       job.total += data.length;
       job.buf = Buffer.concat([job.buf, data]);
       if (job.buf.length > this.keepBytes) job.buf = job.buf.subarray(job.buf.length - this.keepBytes);
     };
-    child.stdout.on('data', take);
-    child.stderr.on('data', take);
-    child.on('error', (e) => { job.cleanup(); take(Buffer.from(`启动失败：${e.message}\n`)); job.exit = -1; job.ended = monotonic(); wake(); });
-    child.on('close', (code) => { job.cleanup(); if (job.exit == null) { job.exit = code == null ? -1 : code; job.ended = monotonic(); } wake(); });
+    job.fail = (e) => { job.cleanup(); job.take(Buffer.from(`启动失败：${e.message}\n`)); job.exit = -1; job.ended = monotonic(); wake(); };
+    job.close = (code) => { job.cleanup(); if (job.exit == null) { job.exit = code == null ? -1 : code; job.ended = monotonic(); } wake(); };
     // 不拖着命令行不让退（zhiqu -p 答完就要退）
-    child.unref();
-    child.stdout.unref();
-    child.stderr.unref();
+    try { child.unref(); } catch { /* 替身进程没有 unref */ }
+    try { if (child.stdout) child.stdout.unref(); } catch { /* 同上 */ }
+    try { if (child.stderr) child.stderr.unref(); } catch { /* 同上 */ }
     if (this.jobs.size === 0) process.on('exit', this.onExit);
     this.jobs.set(id, job);
-    return { id };
+    return job;
   }
 
   /** 新输出。waitMs：等到结束或者到点（有新输出也接着等：盯构建时不用一行一轮） */

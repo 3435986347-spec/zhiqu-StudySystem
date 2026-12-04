@@ -119,7 +119,11 @@ function trimUtf8Start(buf) {
   return buf.subarray(i);
 }
 
-export function runProcess({ binary, args, cwd, env, timeoutMs, outputLimit = DEFAULT_OUTPUT_LIMIT, signal, onOutput, separateStderr = false, cleanupDir }) {
+/**
+ * control（第二百四十轮）：调用方拿到 control.detach(adopt) —— 用户按 Ctrl+B 时把还在跑的进程交给后台任务（jobs.adopt），
+ * 前台这边立刻回 { detached: true, jobId }，不杀、不再计时；之后的输出、退出都转给后台那一份。
+ */
+export function runProcess({ binary, args, cwd, env, timeoutMs, outputLimit = DEFAULT_OUTPUT_LIMIT, signal, onOutput, separateStderr = false, cleanupDir, control }) {
   return new Promise((resolve) => {
     const cleanup = () => { if (cleanupDir) try { fs.rmSync(cleanupDir, { recursive: true, force: true }); } catch { /* 临时目录稍后会再清 */ } };
     const started = monotonic();
@@ -143,7 +147,9 @@ export function runProcess({ binary, args, cwd, env, timeoutMs, outputLimit = DE
     let tailSize = 0;
     let dropped = 0;            // 中间扔掉的字节
     let truncated = false;
+    let handed = null;          // 转到后台之后：数据、退出都交给它
     const take = (buf) => {
+      if (handed) { handed.take(buf); return; }
       if (onOutput) onOutput(buf.toString('utf8'));   // 终端照样实时看到（只截给模型的那份）
       if (size < headLimit) {
         const room = headLimit - size;
@@ -165,6 +171,7 @@ export function runProcess({ binary, args, cwd, env, timeoutMs, outputLimit = DE
     const errors = [];
     let errorSize = 0;
     child.stderr.on('data', !separateStderr ? take : (buf) => {
+      if (handed) { handed.take(buf); return; }
       if (errorSize < STDERR_KEEP_BYTES) { errors.push(buf); errorSize += buf.length; }
     });
     let timedOut = false;
@@ -178,28 +185,52 @@ export function runProcess({ binary, args, cwd, env, timeoutMs, outputLimit = DE
     const timer = setTimeout(() => { timedOut = true; kill(); }, timeoutMs);
     const onAbort = () => { aborted = true; kill(); };
     if (signal) signal.addEventListener('abort', onAbort, { once: true });
-    child.on('error', (e) => { chunks.push(Buffer.from(`\n启动失败：${e.message}`)); });
+    let terminated = false;
+    child.on('error', (e) => { terminated = true; if (handed) { handed.fail(e); return; } chunks.push(Buffer.from(`\n启动失败：${e.message}`)); });
     // 主进程退出了、管道还开着（第二百零七轮）：它起的后台进程攥着输出管道，不收的话要等到超时才回话。
     // 沙箱里的 trap 只认外层 bash 的作业表，子 shell 起的（( cmd & )、sh -c "cmd &"、nohup）不在表里；高负载下刚 fork 的偶尔也还没登记。
     // 退出之后再排空 DRAIN_MS，然后按进程组杀掉剩下的 —— close 随后就到。后台命令（background: true）走 jobs.js，不经过这里
     let drainTimer = null;
     child.on('exit', () => {
+      terminated = true;
+      if (handed) return;   // 后台任务不排空、不杀它留下的进程（和 jobs.start 起的一样）
       drainTimer = setTimeout(() => { if (posix) { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* 进程组已经没了 */ } } }, DRAIN_MS);
     });
+    const collectedOutput = () => {
+      if (!truncated) return Buffer.concat([...chunks, ...tail]).toString('utf8');
+      // 前台正常结束与转后台走同一条截断规则，不能把不相邻的头尾悄悄拼起来。
+      const head = trimUtf8End(Buffer.concat(chunks));
+      const end = trimUtf8Start(Buffer.concat(tail));
+      return `${head.toString('utf8')}\n…（中间省略了 ${dropped} 字节；要看全文就把输出重定向到文件再分段读）…\n${end.toString('utf8')}`
+        + `\n【输出超过 ${outputLimit} 字节，只留了开头 ${head.length} 和结尾 ${end.length} 字节】`;
+    };
+    let settled = false;
+    if (control) {
+      control.detach = (adopt) => {
+        if (handed || settled || terminated || timedOut || aborted) return { error: '这条命令已经结束了' };
+        const so = collectedOutput();
+        const stderr = Buffer.concat(errors).toString('utf8');
+        const sink = adopt({ child, posix, started, initial: Buffer.from(so + stderr), cleanupDir });
+        if (!sink || sink.error) return { error: (sink && sink.error) || '转不过去' };
+        handed = sink;
+        control.detach = null;
+        clearTimeout(timer);
+        if (drainTimer) clearTimeout(drainTimer);
+        if (signal) signal.removeEventListener('abort', onAbort);
+        settled = true;
+        resolve({ detached: true, jobId: sink.id, exitCode: null, output: so, stderr, truncated, timedOut: false, aborted: false, millis: Math.round(monotonic() - started) });
+        return { id: sink.id };
+      };
+    }
     child.on('close', (code, sig) => {
+      if (handed) { handed.close(code); return; }
+      settled = true;
+      if (control) control.detach = null;
       if (drainTimer) clearTimeout(drainTimer);   // 退出码就是主进程的（close 带的是 exit 时的码，被清掉的只是它留下的后台进程）
       cleanup();
       clearTimeout(timer);
       if (signal) signal.removeEventListener('abort', onAbort);
-      let output;
-      if (!truncated) output = Buffer.concat([...chunks, ...tail]).toString('utf8');
-      else {
-        // 切口上可能是半个 UTF-8 字：头去掉末尾不完整的字节、尾去掉开头的续字节，不留乱码
-        const head = trimUtf8End(Buffer.concat(chunks));
-        const end = trimUtf8Start(Buffer.concat(tail));
-        output = `${head.toString('utf8')}\n…（中间省略了 ${dropped} 字节；要看全文就把输出重定向到文件再分段读）…\n${end.toString('utf8')}`
-          + `\n【输出超过 ${outputLimit} 字节，只留了开头 ${head.length} 和结尾 ${end.length} 字节】`;
-      }
+      let output = collectedOutput();
       if (timedOut) output += `\n【超时：超过 ${timeoutMs}ms，已强制结束】`;
       if (aborted) output += '\n【用户中断了这条命令】';
       resolve({ exitCode: code == null ? -1 : code, signal: sig, output, stderr: Buffer.concat(errors).toString('utf8'), truncated, timedOut, aborted, millis: Math.round(monotonic() - started) });

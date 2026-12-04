@@ -101,4 +101,33 @@ class LocalSessionIndexTest {
             Files.deleteIfExists(outside);
         }
     }
+
+    @Test
+    @DisplayName("长的记录读得到最后一句：超过 2MB 不再是空的，超过 120 条留最新的，并说前面还有")
+    void 长记录读到最后() throws Exception {
+        Path sessions = root.resolve(".zhiqu").resolve("sessions");
+        Files.createDirectories(sessions);
+        StringBuilder text = new StringBuilder();
+        String filler = "工".repeat(1500);   // 一条约 4.5KB：600 条约 2.7MB，过了原来的 2MB
+        for (int i = 1; i <= 600; i++) {
+            String role = i % 2 == 1 ? "user" : "assistant";
+            text.append("{\"type\":\"message\",\"message\":{\"role\":\"").append(role)
+                    .append("\",\"content\":\"第").append(i).append("句 ").append(filler).append("\"}}\n");
+            text.append("{\"type\":\"tool\",\"output\":\"").append(filler).append("\"}\n");
+        }
+        Files.writeString(sessions.resolve("long1.jsonl"), text.toString());
+        assertTrue(Files.size(sessions.resolve("long1.jsonl")) > 2_000_000);
+        LocalSessionIndex.Transcript got = LocalSessionIndex.readTranscriptTail(root, "long1");
+        List<Map<String, Object>> rows = got.messages();
+        assertEquals(400, rows.size(), "留最新的 400 条");
+        assertTrue(String.valueOf(rows.get(rows.size() - 1).get("content")).startsWith("第600句"), "最后一句没读到");
+        assertTrue(String.valueOf(rows.get(0).get("content")).startsWith("第201句"), "留的不是最新的那一段");
+        assertTrue(got.earlier(), "前面还有更早的，没说出来");
+
+        Files.writeString(sessions.resolve("short1.jsonl"),
+                "{\"type\":\"message\",\"message\":{\"role\":\"user\",\"content\":\"一句\"}}\n");
+        LocalSessionIndex.Transcript small = LocalSessionIndex.readTranscriptTail(root, "short1");
+        assertEquals(1, small.messages().size());
+        assertTrue(!small.earlier(), "短的记录不该说前面还有");
+    }
 }

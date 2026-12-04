@@ -1301,9 +1301,18 @@ function chatTurnFilesHtml(files) {
     : '';
   return '<div class="zq-chat-files">' + cards + all + '</div>';
 }
+/**
+ * 手里的文件和产物是哪一段对话的（第二百三十九轮）。用户：「这个产物为什么会出现在别的对话里」——
+ * 切到文件夹里的对话、命令行的记录时不重新取，上一段取回来的文件还在内存里，最后一条回答的兜底就把它们挂上了。
+ * 不是当前这一段的，一律不显示。
+ */
+function filesBelongHere() {
+  return !state.transcriptOnly && String(state.filesOf) === String(state.notebookId);
+}
 function allTurnFiles() {
   var list = [];
   var seen = {};
+  if (!filesBelongHere()) return list;
   function add(f, artifactId, sourceMessageId) {
     if (!f || !f.path) return;
     var key = f.id != null ? 'id:' + f.id : 'path:' + f.path + ':' + (f.skipped || '');
@@ -1578,7 +1587,7 @@ function renderArtifacts(artifacts) {
       generatedNow.push(Object.assign({ artifactId: f.artifactId != null ? f.artifactId : artifact.id }, f));
     });
   });
-  var sideFiles = generatedNow.concat(earlierGeneratedFiles(state.generatedFiles, grouped));
+  var sideFiles = generatedNow.concat(filesBelongHere() ? earlierGeneratedFiles(state.generatedFiles, grouped) : []);
   state.sideFiles = sideFiles;
   state.sideFileCount = sideFiles.length;
   attachSideFiles(sideFiles);
@@ -1644,6 +1653,7 @@ async function renderAgentPanels() {
   var generated = await safe('生成的文件', function () { return api.get('/ai/generated-files' + (nbId ? '?notebookId=' + nbId : '')); });
   if (nbId !== state.notebookId || revision !== (state.agentArtifactRevision || 0)) return;
   state.generatedFiles = Array.isArray(generated) ? generated : [];
+  state.filesOf = nbId;
   // 请求开始后若收到了新 SSE 产物，旧快照不能盖回去或弹出上一轮草稿。
   var active = currentTurn(), pending = runningTurn();
   var artifacts = (detail && (detail.artifacts || detail.artifactList)) || [];
@@ -2112,7 +2122,10 @@ function renderAiMessages(opts) {
     ? '<div class="zq-chat-more">'
       + '<button type="button" data-load-older="1"' + (state.chatLoadingMore ? ' disabled' : '') + '>'
       + (state.chatLoadingMore ? '加载中…' : icon('arrow-up') + '加载更早的消息') + '</button></div>'
-    : '';
+    // 文件夹里的长记录只读最近的一段（第二百三十九轮），照实说前面还有
+    : state.transcriptOnly && state.transcriptEarlier && state.messages.length
+      ? '<div class="zq-chat-more"><span class="zq-chat-more-note">更早的消息没有显示，这里是最近的 ' + state.messages.length + ' 条</span></div>'
+      : '';
   // 用户的话是右边一个浅灰的气泡，AI 的回答不套气泡、不要头像，直接排在页面上（第四十四轮，像 Claude）；样子都在样式表的 .zq-msg
   host.innerHTML = moreRow + state.messages.map(function (m, i) {
     var me = m.role === 'user';
@@ -2209,6 +2222,11 @@ function recallNotebook() {
 async function loadAiNotebooks() {
   var list = await api.get('/ai/notebooks');
   state.notebooks = list || [];
+  var firstLoad = !state.notebooksLoaded;
+  state.notebooksLoaded = true;
+  // 文件夹往往先列出来，那时对话列表还没回来，文件夹里应用自己的对话（有 folderPath 的）就漏掉了，
+  // 要再点一下文件夹才出现（第二百三十九轮真浏览器里看到的）。列表第一次回来后重排一次
+  if (firstLoad && (state.folderBlocks || []).length) loadLocalChats();
   // 新对话页还没发出第一句：不要被列表里的上一段拽回去。
   if (state.freshChat && state.notebookId == null) {
     renderNotebooks();
@@ -2233,6 +2251,10 @@ async function loadAiNotebooks() {
   if (!selectedStillExists) setAiNotebookId(state.notebooks[0].id);
   state.freshChat = false;
   rememberNotebook(state.notebookId);
+  // 刷新后回到的是一段只聊天：输入框上方照样不挂文件夹
+  if (firstLoad && inDesktop()) {
+    setChatOnly(chatOnlyNotebooks().some(function (nb) { return Number(nb.id) === Number(state.notebookId); }));
+  }
   renderNotebooks();
   renderChatSidebar();
   await loadAiSources();
@@ -2254,17 +2276,21 @@ function renderCurrentNotebookLabel() {
   var node = label.querySelector('.zq-chat-title-text');
   if (node) node.textContent = text;
   else label.textContent = text;
-  label.title = state.notebookId != null && !state.transcriptOnly ? '点击修改标题' : text;
+  label.title = (state.notebookId != null && !state.transcriptOnly) || (state.transcriptOnly && state.localChatId) ? '点击修改标题' : text;
 }
 function bindTitleEdit() {
   var label = $('#zq-current-notebook');
   if (label) label.onclick = function () { beginTitleEdit(); };
 }
 function beginTitleEdit() {
-  if (state.transcriptOnly || state.notebookId == null) {
-    toast(state.transcriptOnly ? '这段标题记在文件夹里' : '发出第一句之后就能改标题');
+  // 命令行留下的记录（第二百三十九轮）：原来一点就说「这段标题记在文件夹里」、改不了。
+  // 那份标题在文件夹的 .zhiqu 里，页面写不到；改的名字记在这台电脑上，左侧和页头都用它
+  var localOnly = state.transcriptOnly && !!state.localChatId;
+  if (!localOnly && (state.transcriptOnly || state.notebookId == null)) {
+    toast('发出第一句之后就能改标题');
     return;
   }
+  renderCurrentNotebookLabel();   // 从左侧三个点进来时页头可能还是上一段的名字
   var wrap = document.querySelector('.zq-chat-title-wrap');
   var label = $('#zq-current-notebook');
   if (!wrap || !label || label.getAttribute('data-editing') === '1') return;
@@ -2291,6 +2317,13 @@ function beginTitleEdit() {
     label.removeAttribute('data-editing');
     if (!save || !next || next === current) {
       renderCurrentNotebookLabel();
+      return;
+    }
+    if (localOnly) {
+      rememberLocalTitle(state.localChatFolder, state.localChatId, next);
+      state.localChatTitle = next;
+      renderCurrentNotebookLabel();
+      renderChatSidebar();
       return;
     }
     var id = state.notebookId;
@@ -3436,7 +3469,7 @@ async function sendAiMessage(queuedText) {
     watchTitle = true;
     // 输入区已经是某个文件夹时，这句话就开在那个文件夹里。只点了文件夹、还没点加号，
     // 原来这里仍建一条没有 folderPath 的笔记本，标题出来之后挂在「只聊天」。
-    var openFolder = inDesktop() && ((wsStatus && wsStatus.selectedRoot) || state.localChatFolder);
+    var openFolder = !state.chatOnly && inDesktop() && ((wsStatus && wsStatus.selectedRoot) || state.localChatFolder);
     try {
       if (folderChatFlight) {
         var pendingOpen = await folderChatFlight;
@@ -3458,7 +3491,7 @@ async function sendAiMessage(queuedText) {
     watchTitle = !said && !!nbNow && isProvisionalTitle(nbNow.title);
     // 笔记本是早先的空白「新对话」，文件夹是后来才选的：第一句还没人说过，就归到当前文件夹。
     // 已经有人说过话的只聊天留在原地，不因为现在选着一个文件夹就被挪走。
-    var bindFolder = !said && nbNow && !nbNow.folderPath && !isCliArchive(nbNow)
+    var bindFolder = !state.chatOnly && !said && nbNow && !nbNow.folderPath && !isCliArchive(nbNow)
       && inDesktop() && ((wsStatus && wsStatus.selectedRoot) || state.localChatFolder);
     if (bindFolder) {
       try {
@@ -3518,6 +3551,8 @@ async function sendAiMessage(queuedText) {
   state.chatFollow = true;
   renderAiMessages();
   state.agentArtifacts = [];
+  // 这一轮推过来的产物属于正在说话的这一段；手里的文件是别的对话的就清掉，是这一段的留着（前面几轮的卡片不闪掉）
+  if (String(state.filesOf) !== String(state.notebookId)) { state.generatedFiles = []; state.filesOf = state.notebookId; }
   clearPlanModalQueue();
   state.agentArtifactRevision = (state.agentArtifactRevision || 0) + 1;
   renderArtifacts([]);
@@ -3687,6 +3722,7 @@ var wsStatus = null, wsBarBusy = false, wsBarNext = null;
 // 选了项目、选了档位就是要它在里面干活；原来还要再按一个按钮，不按就靠关键词猜，猜漏了就是「我无法操作你的电脑」。想普通聊天切到 close。
 // 能不能写、能不能跑照旧由档位卡在后端（门在 CodeWorkspaceAgent）；编辑工具的改动先成草稿，auto 档 shell 写的直接落盘（用户定的）
 function codeModeOn() {
+  if (state.chatOnly && inDesktop()) return false;   // 只聊天：不走文件夹里的代码模式
   if (!wsStatus || !wsStatus.enabled) return false;
   // 桌面应用没有选中的文件夹就不走本机代码（网页上档位开着、没选文件夹是生成到产物）
   if (inDesktop()) return !!wsStatus.selectedRoot;
@@ -4087,6 +4123,8 @@ function forgetFolderDraft(id) {
 /** 没人说过话、标题也还是占位的，不进文件夹下面。刚点加号建的那条（draft）留下。 */
 function listedFolderSession(session) {
   if (!session || !session.id) return false;
+  // 应用自己的那段（app-编号）在左侧删掉之后，本机的记录文件还在：列表读回来时它不该又冒出来（第二百三十九轮）
+  if (state.notebooksLoaded && /^app-\d+$/.test(String(session.id)) && !sessionNotebook(session)) return false;
   if (session.draft) return true;
   var count = Number(session.messages);
   if (!Number.isFinite(count)) count = 0;
@@ -4102,10 +4140,40 @@ function sessionNotebook(session) {
 function sessionLabel(session) {
   var nb = sessionNotebook(session);
   if (nb && nb.title) return nb.title;
-  return session.title || '未命名聊天';
+  return localTitles()[localTitleKey(session.folder, session.id)] || session.title || '未命名聊天';
+}
+/** 命令行记录的改名只记在这台电脑上（文件夹 + 记录编号），不改文件夹里的那份。 */
+function localTitleKey(folder, id) { return folderKey(folder) + '\n' + String(id || ''); }
+function localTitles() {
+  try {
+    var map = JSON.parse(localStorage.getItem('zq.local.titles') || '{}');
+    return map && typeof map === 'object' && !Array.isArray(map) ? map : {};
+  } catch (e) { return {}; }
+}
+function rememberLocalTitle(folder, id, title) {
+  var map = localTitles();
+  map[localTitleKey(folder, id)] = String(title).slice(0, 40);
+  try { localStorage.setItem('zq.local.titles', JSON.stringify(map)); } catch (e) {}
+}
+/**
+ * 只聊天（第二百三十九轮）：这段对话不挂文件夹。输入框上方的文件夹和档位收起来，发出去不走代码模式，
+ * 第一句也不补记到文件夹。外壳那边选着的文件夹不动，点回一个文件夹就回来。
+ */
+function setChatOnly(on) {
+  state.chatOnly = !!on;
+  paintChatOnly();
+}
+function paintChatOnly() {
+  var hide = !!state.chatOnly && inDesktop();
+  ['#zq-ws-bar', '#zq-tier-pick'].forEach(function (sel) {
+    var el = $(sel);
+    if (el) el.setAttribute('data-chat-only', hide ? 'true' : 'false');
+  });
+  if (hide) closeWorkspaceMenu();
 }
 function selectFolder(path) {
   if (!path) return;
+  setChatOnly(false);
   if (!wsStatus) {
     wsStatus = { selectedMode: 'READ', selectedRoot: path, folders: [path], enabled: false, desktop: inDesktop() };
     paintWorkspaceChoice();
@@ -4161,6 +4229,7 @@ function showFolderNotebook(nb, folder) {
 }
 async function startFolderChat(folder) {
   if (!folder) return null;
+  setChatOnly(false);
   if (folderChatFlight) return folderChatFlight;
   var vacant = vacantFolderChat(folder);
   if (vacant) return showFolderNotebook(vacant, folder);
@@ -4214,9 +4283,19 @@ async function openNewFolderChat(folder) {
   return nb.id;
 }
 function startFreshChat() {
+  setChatOnly(false);
   var folder = inDesktop() && wsStatus && wsStatus.selectedRoot;
   if (folder) { startFolderChat(folder); return; }
+  openBlankChat();
+}
+/** 只聊天的入口（第二百三十九轮）：左侧「只聊天」的加号、输入框上方文件夹菜单里的「只聊天」。 */
+function startChatOnly() {
+  setChatOnly(true);
+  openBlankChat();
+}
+function openBlankChat() {
   if (state.freshChat && state.notebookId == null && !(state.messages || []).length && !state.transcriptOnly) {
+    renderChatSidebar();
     var stay = $('#zq-draft');
     if (stay) stay.focus();
     return;
@@ -4318,7 +4397,8 @@ function renderChatSidebar() {
   var host = $('#zq-local-chats');
   if (!host) return;
   var chats = chatOnlyNotebooks();
-  var html = '<div class="zq-side-label">只聊天</div>';
+  var html = '<div class="zq-side-head"><div class="zq-side-label">只聊天</div>'
+    + '<button type="button" class="zq-local-folder-add" data-chat-only-new="1" aria-label="新开一段只聊天" title="新开一段只聊天">' + icon('plus') + '</button></div>';
   html += chats.length ? chats.map(chatRowHtml).join('')
     : '<div class="zq-chat-empty">还没有只聊天。点「新对话」，发出第一句之后会出现标题。</div>';
   if (inDesktop()) html += folderSectionHtml();
@@ -4333,11 +4413,18 @@ function folderSectionHtml() {
   } else {
     html += blocks.map(function (f) {
       var shown = (f.sessions || []).filter(listedFolderSession);
+      // 和只聊天同一种行（第二百三十九轮）：悬停出三个点。原来是一个光秃秃的按钮，删不了、也改不了名。
+      // 命令行留下的记录不是应用的数据：三个点里只有重命名（名字记在这台电脑上），删不了文件夹里的文件
       var chats = f.open ? (shown.length ? shown.map(function (s) {
         var on = state.localChatId === s.id;
-        return '<button type="button" class="zq-local-chat" data-local-chat="' + esc(s.id) + '"' + (on ? ' aria-current="true"' : '') + '>' + esc(sessionLabel(s)) + '</button>';
+        var owner = sessionNotebook(s);
+        return '<div class="zq-chat-row zq-chat-row-nested" data-local-row="' + esc(s.id) + '"' + (on ? ' aria-current="true"' : '') + '>'
+          + '<button type="button" class="zq-chat-row-name" data-local-chat="' + esc(s.id) + '">' + esc(sessionLabel(s)) + '</button>'
+          + (owner ? '<button type="button" class="zq-chat-row-more" data-chat-more="' + owner.id + '" aria-label="对话操作" title="对话操作">' + icon('more-horizontal') + '</button>'
+            : '<button type="button" class="zq-chat-row-more" data-local-more="' + esc(s.id) + '" aria-label="对话操作" title="对话操作">' + icon('more-horizontal') + '</button>')
+          + '</div>';
       }).join('') : '<div class="zq-local-empty">这个文件夹里还没有对话</div>') : '';
-      var current = wsStatus && sameFolder(wsStatus.selectedRoot, f.path);
+      var current = !state.chatOnly && wsStatus && sameFolder(wsStatus.selectedRoot, f.path);
       return '<div class="zq-local-folder' + (f.open ? ' is-open' : '') + '">'
         + '<div class="zq-local-folder-row">'
         + '<button type="button" class="zq-local-folder-btn" data-folder="' + esc(f.path) + '" aria-expanded="' + (f.open ? 'true' : 'false') + '"' + (current ? ' aria-current="true"' : '') + ' title="' + esc(f.path) + '">'
@@ -4355,21 +4442,42 @@ function wireChatSidebar(host) {
     var id = Number(row.getAttribute('data-chat-nb'));
     var name = row.querySelector('.zq-chat-row-name');
     if (name) name.onclick = function () { openChatNotebook(id); };
-    var more = row.querySelector('[data-chat-more]');
-    if (more) more.onclick = function (e) {
+  });
+  // 只聊天和文件夹里的对话同一套三个点：重命名、删除
+  $all('[data-chat-more]', host).forEach(function (more) {
+    var id = Number(more.getAttribute('data-chat-more'));
+    var localRow = more.closest ? more.closest('[data-local-row]') : null;
+    var localId = localRow ? localRow.getAttribute('data-local-row') : '';
+    more.onclick = function (e) {
       e.stopPropagation();
       var nb = (state.notebooks || []).find(function (x) { return Number(x.id) === id; });
       if (!nb) return;
       var rect = more.getBoundingClientRect();
       popMenu(rect.left, rect.bottom + 4, [
-        { label: '重命名', onClick: function () { openChatNotebook(id); beginTitleEdit(); } },
+        { label: '重命名', onClick: function () {
+          if (localId) openLocalChat(localId); else openChatNotebook(id);
+          beginTitleEdit();
+        } },
         { label: '删除', danger: true, onClick: function () { deleteChatNotebook(nb); } }
       ]);
     };
   });
+  $all('[data-local-more]', host).forEach(function (more) {
+    var localId = more.getAttribute('data-local-more');
+    more.onclick = function (e) {
+      e.stopPropagation();
+      var rect = more.getBoundingClientRect();
+      popMenu(rect.left, rect.bottom + 4, [
+        { label: '重命名', onClick: function () { openLocalChat(localId); beginTitleEdit(); } }
+      ]);
+    };
+  });
+  var chatOnlyNew = $('[data-chat-only-new]', host);
+  if (chatOnlyNew) chatOnlyNew.onclick = function () { startChatOnly(); };
   wireLocalChats(host);
 }
 function openChatNotebook(id) {
+  setChatOnly(true);
   if (Number(state.notebookId) === Number(id) && !state.freshChat && !state.transcriptOnly && !state.localChatId) return;
   state.freshChat = false;
   state.transcriptOnly = false;
@@ -4399,23 +4507,31 @@ async function deleteChatNotebook(nb) {
   if (!nb) return;
   if (!await askConfirm({
     title: '删除对话',
-    message: '删除「' + (nb.title || '新对话') + '」？其中的聊天记录和资料会一并删除，且不可恢复。',
+    message: '删除「' + (nb.title || '新对话') + '」？聊天记录和资料会一并删除。删除后不可恢复。',
     okText: '删除',
     danger: true
   })) return;
   safe('删除对话', async function () {
+    var wasLocal = state.localChatId === 'app-' + nb.id;
+    var wasCurrent = wasLocal || Number(state.notebookId) === Number(nb.id);
     await api.del('/ai/notebooks/' + nb.id);
     forgetFolderDraft(nb.id);
-    if (Number(state.notebookId) === Number(nb.id)) {
+    state.notebooks = (state.notebooks || []).filter(function (x) { return Number(x.id) !== Number(nb.id); });
+    if (wasCurrent) {
+      // 删的是正看着的这段：回到同一处的空白新对话（文件夹里的回文件夹，只聊天的回只聊天），不跳到别的对话（照 Claude）
       setAiNotebookId(null);
+      state.notebookId = null;
+      state.localChatId = '';
+      state.localChatTitle = '';
       state.messages = [];
       clearPendingSources();
-      renderAiMessages();
-      renderArtifacts([]);
+      // 不预先建一段（左侧会多出一条空的「未命名聊天」）：发出第一句时才建，文件夹里的照样建在这个文件夹里
+      setChatOnly(!(nb.folderPath || wasLocal));
+      openBlankChat();
     }
     toast('已删除');
     await loadAiNotebooks();
-    await loadAiMessages();
+    loadLocalChats();
     await renderAgentPanels();
   });
 }
@@ -4514,7 +4630,8 @@ function wireLocalChats(host) {
   $all('[data-folder]', host).forEach(function (b) {
     b.onclick = function () {
       var path = b.getAttribute('data-folder');
-      var already = wsStatus && sameFolder(wsStatus.selectedRoot, path);
+      // 只聊天时外壳那边仍选着这个文件夹，但页面上它不是当前的：点它是回到文件夹、展开，不是收起
+      var already = !state.chatOnly && wsStatus && sameFolder(wsStatus.selectedRoot, path);
       if (!state.folderOpen) state.folderOpen = {};
       state.folderOpen[path] = already ? !state.folderOpen[path] : true;
       selectFolder(path);
@@ -4542,6 +4659,7 @@ function localChatLabel(current) {
   return state.localChatTitle;
 }
 function openLocalChat(id) {
+  setChatOnly(false);
   var sessions = state.localSessions || [];
   state.freshChat = false;
   state.localChatId = id;
@@ -4562,6 +4680,7 @@ function openLocalChat(id) {
     renderAiMessages();
     renderArtifacts([]);
     loadAiMessages();
+    renderAgentPanels();
     loadLocalChats();
     var ownedDraft = $('#zq-draft');
     if (ownedDraft && !ownedDraft.value) ownedDraft.placeholder = draftPlaceholder();
@@ -4569,6 +4688,7 @@ function openLocalChat(id) {
   }
   state.transcriptOnly = true;
   state.transcriptMissing = false;
+  state.transcriptEarlier = false;
   state.messages = [];
   messageLoadRevision++;
   state.historyOf = { notebookId: state.notebookId };
@@ -4587,6 +4707,7 @@ function openLocalChat(id) {
     if (state.localChatId !== id) return;
     var msgs = (data && data.messages) || [];
     state.transcriptMissing = !msgs.length;
+    state.transcriptEarlier = !!(data && data.earlier);
     state.messages = msgs.map(function (m) { return { role: m.role === 'user' ? 'user' : 'assistant', content: m.content || '' }; });
     state.historyOf = { notebookId: state.notebookId };
     renderAiMessages();
@@ -4615,6 +4736,7 @@ function paintWorkspaceBar(status) {
   $('#zq-tier').onclick = function () { toggleTierMenu(); };
   var mode = status.selectedMode || 'OFF';
   $('#zq-ws-bar-note').textContent = mode !== 'OFF' && !status.enabled && status.reason ? '没有生效：' + status.reason : status.artifactMode ? '文件会生成到产物里，能预览、下载' : '';
+  paintChatOnly();
 }
 
 // 两个弹出的面板（项目、档位）同一套开关：同时只开一个；点别处、按 Esc 收起（Esc 之后焦点回到按钮）；上下键在几项之间走
@@ -4687,6 +4809,7 @@ function toggleProjectMenu() {
     }).join('')
     + '<div class="zq-ws-menu-sep"></div>'
     + '<button type="button" role="menuitem" class="zq-ws-menu-item" data-ws-browse="1">' + icon('plus') + '<span class="zq-ws-menu-name">选择文件夹…</span></button>'
+    + (desktop ? '<button type="button" role="menuitem" class="zq-ws-menu-item" data-ws-chat-only="1">' + icon('message-square') + '<span class="zq-ws-menu-name">只聊天</span><span class="zq-ws-menu-path">不用文件夹</span></button>' : '')
     + (desktop ? '' : '<button type="button" role="menuitem" class="zq-ws-menu-item" data-ws-artifact="1"' + (root ? '' : ' aria-current="true"') + '>' + icon('file') + '<span class="zq-ws-menu-name">不选文件夹，生成到产物</span></button>');
   $all('[data-ws-root]', menu).forEach(function (b) {
     b.onclick = function () {
@@ -4699,6 +4822,8 @@ function toggleProjectMenu() {
     closeWorkspaceMenu();
     pickProjectFolder(root, toProject);
   };
+  var chatOnlyBtn = $('[data-ws-chat-only]', menu);
+  if (chatOnlyBtn) chatOnlyBtn.onclick = function () { closeWorkspaceMenu(); startChatOnly(); };
   var artifactBtn = $('[data-ws-artifact]', menu);
   if (artifactBtn) artifactBtn.onclick = function () {
     closeWorkspaceMenu();
@@ -5027,4 +5152,4 @@ function pumpSendQueue() {
 
 // 给测试直接 import 的纯函数（第三十七轮）：step-note-check.js（执行轨迹里一条叙述的转义）、diff-check.js（改动草稿的逐行对比）。
 // 它们只用到 esc —— 测试 bind 一个只有 esc 的 sh 就能跑。
-export { traceStepsHtml, traceActivitySummary, mergeTraceStep, diffLines, diffHtml, generatedFilesHtml, chatTurnFilesHtml, attachmentTileHtml, sentFileTileHtml, sideFileGridHtml, panelArtifactCards, genPreviewKind, genPreviewNode, humanSize, earlierGeneratedFiles, earlierFilesCard, listedFolderSession, isProvisionalTitle, sameFolder, listedFolder, parseSlash, slashMatches, slashBlocked, bindSlash, paintSlash, sendAiMessage, paintWorkspaceBar, createDecisionView, decisionComplete, decisionPayload };
+export { filesForTurn, traceStepsHtml, traceActivitySummary, mergeTraceStep, diffLines, diffHtml, generatedFilesHtml, chatTurnFilesHtml, attachmentTileHtml, sentFileTileHtml, sideFileGridHtml, panelArtifactCards, genPreviewKind, genPreviewNode, humanSize, earlierGeneratedFiles, earlierFilesCard, listedFolderSession, isProvisionalTitle, sameFolder, listedFolder, parseSlash, slashMatches, slashBlocked, bindSlash, paintSlash, sendAiMessage, paintWorkspaceBar, createDecisionView, decisionComplete, decisionPayload };

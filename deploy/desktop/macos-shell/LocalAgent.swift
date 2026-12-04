@@ -682,26 +682,42 @@ enum LocalSessions {
         return ["path": real, "folder": name, "sessions": sessions]
     }
 
+    /// 第二百三十九轮：原来超过 2MB 的记录读成空、超过 120 条只留最前面的 —— 最新的看不到。
+    /// 现在从文件尾部读（最多最后 32MB），留最新的 400 条，前面还有就带 earlier。和后端 LocalSessionIndex 同一条界。
+    static let tailBytes: UInt64 = 32 * 1024 * 1024
+    static let tailMessages = 400
+
     static func transcript(_ root: String, id: String) -> [String: Any] {
         let real = LocalFolders.real(root)
         var messages: [[String: Any]] = []
+        var earlier = false
         if id.range(of: "^[A-Za-z0-9_-]{1,80}$", options: .regularExpression) != nil {
             let file = ((real as NSString).appendingPathComponent(".zhiqu/sessions") as NSString).appendingPathComponent(id + ".jsonl")
-            if under(file, real), let data = try? Data(contentsOf: URL(fileURLWithPath: file)), data.count <= maxBytes,
-               let text = String(data: data, encoding: .utf8) {
-                for line in text.components(separatedBy: .newlines) {
-                    if messages.count >= 120 { break }
+            if under(file, real), let handle = FileHandle(forReadingAtPath: file) {
+                defer { try? handle.close() }
+                let size = handle.seekToEndOfFile()
+                let start = size > tailBytes ? size - tailBytes : 0
+                handle.seek(toFileOffset: start)
+                var data = handle.readDataToEndOfFile()
+                if start > 0 {
+                    earlier = true
+                    // 从中间切进来的第一行是半行（可能切在一个汉字中间），丢掉
+                    if let nl = data.firstIndex(of: 0x0A) { data = data.subdata(in: data.index(after: nl)..<data.endIndex) } else { data = Data() }
+                }
+                let text = String(decoding: data, as: UTF8.self)
+                for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
                     guard let row = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
                           row["type"] as? String == "message", row["origin"] as? String != "system",
                           let message = row["message"] as? [String: Any],
                           let role = message["role"] as? String, role == "user" || role == "assistant" else { continue }
                     let content = messageText(message["content"])
                     if content.isEmpty { continue }
+                    if messages.count >= tailMessages { messages.removeFirst(); earlier = true }
                     messages.append(["role": role, "content": String(content.prefix(4000))])
                 }
             }
         }
-        return ["id": id, "messages": messages]
+        return ["id": id, "messages": messages, "earlier": earlier]
     }
 
     private static func addOrphans(_ real: String, _ sessions: inout [[String: Any]]) {

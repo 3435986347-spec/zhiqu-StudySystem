@@ -1244,15 +1244,40 @@ export class LocalTools {
   }
 
   /** unsandboxed：只有 ask 档用户当场点了才有（agent.js 的 shell 分支） */
-  async commitShell(prep, { policy = WORKSPACE_WRITE, unsandboxed = false, plainOptions = {}, signal, onOutput } = {}) {
+  /** 这条命令的超时（没给 timeout_seconds 就是默认的） */
+  shellTimeoutMs(prep) {
+    return prep && prep.timeoutSeconds ? prep.timeoutSeconds * 1000 : this.execTimeoutMs;
+  }
+
+  /**
+   * control：传进来的对象会多一个 background()（第二百四十轮，Ctrl+B）—— 把正在跑的这条交给后台任务，
+   * 这里立刻回「已转到后台」，进程接着跑、进 /ps，模型用 shell_output 接着看。
+   */
+  async commitShell(prep, { policy = WORKSPACE_WRITE, unsandboxed = false, plainOptions = {}, signal, onOutput, control } = {}) {
     if (!unsandboxed) {
       const why = browserInSandbox(prep.command);
       if (why) return { content: `$ ${prep.command}\n${why}`, summary: '没有运行', exitCode: 126, output: why, blocked: false, refused: true };
     }
     const launch = unsandboxed ? plainLaunch({ command: prep.command, ...plainOptions })
       : sandboxedLaunch(this.sandbox, { command: prep.command, root: this.root, cwd: prep.cwd, policy, network: this.sandboxNetwork, home: this.home, sockets: this.sandboxSockets });
-    const timeoutMs = prep.timeoutSeconds ? prep.timeoutSeconds * 1000 : this.execTimeoutMs;
-    const r = await runProcess({ binary: launch.binary, args: launch.args, cwd: prep.cwd, env: launch.env, timeoutMs, signal, onOutput, cleanupDir: launch.cleanupDir });
+    const timeoutMs = this.shellTimeoutMs(prep);
+    const inner = {};
+    if (control) control.background = () => (inner.detach ? inner.detach((o) => this.jobs.adopt({ ...o, command: prep.command })) : { error: '这条命令已经结束了' });
+    const r = await runProcess({ binary: launch.binary, args: launch.args, cwd: prep.cwd, env: launch.env, timeoutMs, signal, onOutput, cleanupDir: launch.cleanupDir, control: inner });
+    if (control) control.background = null;
+    if (r.detached) {
+      const secs = (r.millis / 1000).toFixed(1);
+      return {
+        detached: true,
+        jobId: r.jobId,
+        exitCode: null,
+        output: r.output || '',
+        summary: `转到后台：${r.jobId}`,
+        content: `$ ${prep.command}${prep.cwdRel === '.' ? '' : `（在 ${prep.cwdRel}）`}\n用户按 Ctrl+B 把这条命令转到了后台（前台跑了 ${secs}s），编号 ${r.jobId}，它还在跑，没有被停掉。`
+          + `\n用 shell_output 看它后面的输出、等它结束（wait_seconds），用 shell_stop 停掉。不要再跑一遍同一条命令。`
+          + `\n转之前的输出：\n${r.output || '（还没有输出）'}`,
+      };
+    }
     return shellOutcome(prep, r, { boundary: describeBoundary({ policy, network: this.sandboxNetwork }), sandboxed: !unsandboxed });
   }
 
