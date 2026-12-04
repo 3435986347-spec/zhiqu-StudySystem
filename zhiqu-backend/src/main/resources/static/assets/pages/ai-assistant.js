@@ -552,7 +552,7 @@ function traceStepHtml(s, key) {
   var detail = !open ? '' : s.detail ? traceDetailHtml(s) : '<div class="zq-trace-more">正在取…</div>';
   return '<details class="zq-trace-step" data-state="' + state0 + '" data-kind="' + kind + '" data-reason-key="' + esc(openKey) + '" data-trace-step="' + esc(s.id) + '"'
     + (open ? ' open' : '') + '><summary class="zq-trace-line">' + line + '</summary>'
-    + '<div class="zq-trace-detail">' + detail + '</div></details>';
+    + '<div class="zq-trace-reveal"><div class="zq-trace-detail">' + detail + '</div></div></details>';
 }
 /**
  * 一条回答的步骤列表。key 是这条消息的键（展开状态记在 state.reasoningExpanded[key + ':' + 步骤 id]，
@@ -1869,6 +1869,7 @@ function bindChatScroll(host) {
   if (host.dataset.zqScrollBound !== '1') {
     host.dataset.zqScrollBound = '1';
     host.addEventListener('scroll', function () {
+      if (host.querySelector('[data-trace-animating]')) return;
       var atBottom = chatAtBottom(host);
       if (atBottom === state.chatFollow) return;
       state.chatFollow = atBottom;
@@ -1955,7 +1956,7 @@ function messageBodyHtml(m, i) {
     var open = opened == null ? (live || hasTodos) : opened;
     steps = '<details class="zq-trace-fold" data-reason-key="' + esc(foldKey) + '"' + (open ? ' open' : '') + '>'
       + '<summary class="zq-trace-fold-sum">' + esc(summary || '做了 ' + m.steps.steps.length + ' 步') + '</summary>'
-      + inner + '</details>';
+      + '<div class="zq-trace-reveal">' + inner + '</div></details>';
   }
   if (legacy) body += '<div class="zq-msg-note">（命令行那一轮做了 ' + esc(legacy.count) + ' 步，旧的存档没有分步记下）</div>';
   return steps + reason + body;
@@ -2007,6 +2008,7 @@ function patchStreamingMessage(index) {
   var m = state.messages[index];
   if (!node || !m) return false;
   var prevScroll = host.scrollTop;
+  finishTraceReveals(node);
   $all('details[data-reason-key]', node).forEach(function (details) {
     state.reasoningExpanded[details.dataset.reasonKey] = details.open;
   });
@@ -2016,24 +2018,85 @@ function patchStreamingMessage(index) {
   applyChatScroll(host, prevScroll, false);
   return true;
 }
+/** 手动展开只动摘要下面的详情；先停跟底，避免 ResizeObserver 把点下去的那一行拉走。 */
+function bindTraceReveal(details, onOpen) {
+  var summary = details.querySelector('summary');
+  var panel = details.querySelector('.zq-trace-reveal');
+  if (!summary || !panel) return;
+  summary.onclick = function (event) {
+    if (event.defaultPrevented || (event.button != null && event.button !== 0)) return;
+    event.preventDefault();
+    state.chatFollow = false;
+    var chat = $('#zq-chat');
+    var top = summary.getBoundingClientRect().top;
+    var prior = details._traceReveal;
+    var open = prior ? !prior.open : !details.open;
+    var fromHeight = details.open ? panel.getBoundingClientRect().height : 0;
+    var fromStyle = details.open ? getComputedStyle(panel) : null;
+    var fromOpacity = fromStyle ? fromStyle.opacity : 0;
+    var fromTransform = fromStyle ? fromStyle.transform : 'translateY(-4px)';
+    if (prior && prior.animation) { prior.animation.onfinish = null; prior.animation.cancel(); }
+    state.reasoningExpanded[details.dataset.reasonKey] = open;
+    details.dataset.traceOpen = String(open);
+    details.dataset.traceAnimating = '1';
+    summary.setAttribute('aria-expanded', String(open));
+    panel.inert = !open;
+    if (chat) chat.classList.add('is-trace-revealing');
+    details.open = true;
+    if (open && onOpen) onOpen();
+    var run = { open: open, animation: null, finish: finish };
+    details._traceReveal = run;
+    function finish() {
+      if (details._traceReveal !== run) return;
+      details.open = open;
+      if (run.animation) { run.animation.onfinish = null; run.animation.cancel(); }
+      details._traceReveal = null;
+      delete details.dataset.traceAnimating;
+      if (chat) {
+        chat.scrollTop += summary.getBoundingClientRect().top - top;
+        if (!chat.querySelector('[data-trace-animating]')) chat.classList.remove('is-trace-revealing');
+      }
+    }
+    var reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced || typeof panel.animate !== 'function') { finish(); return; }
+    run.animation = panel.animate([
+      { height: fromHeight + 'px', opacity: fromOpacity, transform: fromTransform },
+      { height: open ? panel.scrollHeight + 'px' : '0px', opacity: open ? 1 : 0, transform: open ? 'translateY(0)' : 'translateY(-4px)' }
+    ], { duration: open ? 180 : 160, easing: 'cubic-bezier(.22,.61,.36,1)', fill: 'both' });
+    run.animation.onfinish = finish;
+  };
+}
+/** SSE 或换页重建 DOM 前先收口，目标状态不会被关闭动画期间暂留的原生 open 覆盖。 */
+function finishTraceReveals(scope) {
+  $all('[data-trace-animating]', scope).forEach(function (details) {
+    if (details._traceReveal) details._traceReveal.finish();
+  });
+}
+function fillTraceDetail(details) {
+  var body = details.closest('[data-msg-body]');
+  var m = body && state.messages[Number(body.dataset.msgBody)];
+  var step = m && m.steps && (m.steps.steps || []).filter(function (x) { return String(x.id) === details.dataset.traceStep; })[0];
+  if (!step) return;
+  if (step.detail) { var host = details.querySelector('.zq-trace-detail'); if (host) host.innerHTML = traceDetailHtml(step); return; }
+  loadTraceDetail(m, Number(body.dataset.msgBody));
+}
 /** 这一块里的步骤：点开 / 合上记下来，点开时画细节（没有就去拿）；「还有 N 步」点了列全部 */
 function bindTraceToggles(scope) {
   $all('details.zq-trace-fold[data-reason-key]', scope).forEach(function (details) {
+    bindTraceReveal(details);
     details.ontoggle = function () {
+      if (details._traceReveal) return;
       state.reasoningExpanded[details.dataset.reasonKey] = details.open;
     };
   });
   $all('details.zq-trace-step[data-reason-key]', scope).forEach(function (details) {
+    bindTraceReveal(details, function () { fillTraceDetail(details); });
     details.ontoggle = function () {
+      if (details._traceReveal) return;
       var was = Boolean(state.reasoningExpanded[details.dataset.reasonKey]);
       state.reasoningExpanded[details.dataset.reasonKey] = details.open;
       if (!details.open || was) return;
-      var body = details.closest('[data-msg-body]');
-      var m = body && state.messages[Number(body.dataset.msgBody)];
-      var step = m && m.steps && (m.steps.steps || []).filter(function (x) { return String(x.id) === details.dataset.traceStep; })[0];
-      if (!step) return;
-      if (step.detail) { var host = details.querySelector('.zq-trace-detail'); if (host) host.innerHTML = traceDetailHtml(step); return; }
-      loadTraceDetail(m, Number(body.dataset.msgBody));
+      fillTraceDetail(details);
     };
   });
   $all('[data-trace-all]', scope).forEach(function (b) {
@@ -2115,6 +2178,7 @@ function renderAiMessages(opts) {
   var host = $('#zq-chat'); if (!host) return;
   bindChatScroll(host);
   var keepScroll = opts && opts.keepScroll, prevScroll = host.scrollTop;
+  finishTraceReveals(host);
   $all('details[data-reason-key]', host).forEach(function (details) {
     state.reasoningExpanded[details.dataset.reasonKey] = details.open;
   });

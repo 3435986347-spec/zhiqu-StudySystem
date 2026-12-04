@@ -32,6 +32,12 @@ class TraceStepsRenderingTest {
     }
 
     @Test
+    @DisplayName("步骤折叠动效：摘要留在原位，详情展开收起和快速反向，减少动效退路与懒加载")
+    void 折叠动效() throws Exception {
+        NodeRunner.run(Path.of("src/test/resources/js/trace-fold-motion-check.js"), STATIC.resolve("assets"));
+    }
+
+    @Test
     @DisplayName("接线：trace.step 合进这条回答、只重画这一条；done 带的那份盖上去；展开在流式补丁和全量重画之后都还在")
     void 接线() throws Exception {
         String js = page();
