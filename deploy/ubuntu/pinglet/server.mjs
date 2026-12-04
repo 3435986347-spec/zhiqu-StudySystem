@@ -1,9 +1,9 @@
 // 上游没有监听地址参数，startPingletServer 还会自报使用事件；这里仅复用它的存储和管理接口。
 import { createPingletServer } from '@black-knight.dev/pinglet/server';
 import { PassThrough } from 'node:stream';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const upstream = JSON.parse(readFileSync(new URL('./node_modules/@black-knight.dev/pinglet/package.json', import.meta.url), 'utf8'));
 if (upstream.version !== '0.2.2') throw new Error('Pinglet dependency must be exactly 0.2.2');
@@ -74,7 +74,7 @@ export function createWebAnalyticsServer({ dataDir = process.env.PINGLET_DATA_DI
   return server;
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const server = createWebAnalyticsServer();
   server.listen(3456, '127.0.0.1', () => console.log('Zhiqu Pinglet 0.2.2 listening on 127.0.0.1:3456'));
   const stop = () => {
