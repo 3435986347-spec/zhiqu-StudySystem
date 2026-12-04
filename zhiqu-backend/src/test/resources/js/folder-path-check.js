@@ -13,5 +13,13 @@ globalThis.URL.createObjectURL = () => 'blob:x';
   assert.equal(mod.sameFolder('/home/A', '/home/a'), false, 'Linux 上只差大小写的两个目录不能并成一个');
   assert.equal(mod.listedFolder(['C:\\月考资料', 'D:\\作业'], 'c:/月考资料'), 'C:\\月考资料');
   assert.equal(mod.listedFolder(['C:\\月考资料'], 'D:\\没有'), '');
+  assert.deepEqual(mod.folderSidebarOrder(
+    { selectedRoot: '/proj/zhiqu', folders: ['/proj/test', '/proj/zhiqu', '/proj/专用'] }, []),
+    ['/proj/test', '/proj/zhiqu', '/proj/专用'],
+    '点选中的文件夹不该被提到文件夹列表最上面');
+  assert.deepEqual(mod.folderSidebarOrder(
+    { selectedRoot: 'c:/proj/zhiqu', folders: ['C:\\proj\\test', 'C:\\proj\\zhiqu'] }, ['c:/proj/zhiqu']),
+    ['C:\\proj\\test', 'C:\\proj\\zhiqu'],
+    '同一种写法已经在列表里时，再点一次不该另起一条，也不该挪到最前');
   console.log('ALL-GREEN');
 })().catch((e) => { console.error(e); process.exit(1); });

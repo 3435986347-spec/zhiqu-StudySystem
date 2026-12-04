@@ -4579,6 +4579,9 @@ function chatRowHtml(nb) {
 function renderChatSidebar() {
   var host = $('#zq-local-chats');
   if (!host) return;
+  // 重画会换掉整段 DOM。滚动记在侧栏上，画完放回去，点文件夹不会把列表弹回最上面。
+  var side = host.closest && host.closest('.zq-ai-side');
+  var keptScroll = side ? side.scrollTop : 0;
   var chats = chatOnlyNotebooks();
   var html = '<div class="zq-side-head"><div class="zq-side-label">只聊天</div>'
     + '<button type="button" class="zq-local-folder-add" data-chat-only-new="1" aria-label="新开一段只聊天" title="新开一段只聊天">' + icon('plus') + '</button></div>';
@@ -4587,6 +4590,7 @@ function renderChatSidebar() {
   if (inDesktop()) html += folderSectionHtml();
   host.innerHTML = html;
   wireChatSidebar(host);
+  if (side) side.scrollTop = keptScroll;
 }
 function folderSectionHtml() {
   var blocks = state.folderBlocks || [];
@@ -4857,15 +4861,19 @@ function fetchLocalTranscript(folder, id) {
   if (inDesktop()) return localCall({ action: 'transcript', folder: folder, id: id });
   return api.get('/workspace/local-session?root=' + encodeURIComponent(folder) + '&id=' + encodeURIComponent(id));
 }
-function knownFolders() {
-  var status = wsStatus || {};
-  var root = status.root || status.selectedRoot || '';
-  var more = [].concat(status.folders || [], recentProjects());
-  return [root].concat(more).filter(function (x, i, all) {
+/** 左侧文件夹的顺序。点一下只是选中、在原地展开，不把这一条挪到最上面（Claude 的项目列表也停在原地）。 */
+function folderSidebarOrder(status, recents) {
+  var root = status && (status.root || status.selectedRoot) || '';
+  var list = [].concat((status && status.folders) || [], recents || []);
+  if (root) list.push(root);
+  return list.filter(function (x, i, all) {
     if (!x) return false;
     for (var j = 0; j < i; j++) if (sameFolder(all[j], x)) return false;
     return true;
   }).slice(0, 20);
+}
+function knownFolders() {
+  return folderSidebarOrder(wsStatus, recentProjects());
 }
 function wireLocalChats(host) {
   $all('[data-local-chat]', host).forEach(function (b) {
@@ -5431,4 +5439,4 @@ function pumpSendQueue() {
 
 // 给测试直接 import 的纯函数（第三十七轮）：step-note-check.js（执行轨迹里一条叙述的转义）、diff-check.js（改动草稿的逐行对比）。
 // 它们只用到 esc —— 测试 bind 一个只有 esc 的 sh 就能跑。
-export { filesForTurn, traceStepsHtml, traceActivitySummary, mergeTraceStep, liveActivityText, makeStreamApplier, diffLines, diffHtml, generatedFilesHtml, chatTurnFilesHtml, attachmentTileHtml, sentFileTileHtml, sideFileGridHtml, panelArtifactCards, genPreviewKind, genPreviewNode, humanSize, earlierGeneratedFiles, earlierFilesCard, listedFolderSession, isProvisionalTitle, sameFolder, listedFolder, parseSlash, slashMatches, slashBlocked, bindSlash, paintSlash, sendAiMessage, paintWorkspaceBar, createDecisionView, decisionComplete, decisionPayload };
+export { filesForTurn, traceStepsHtml, traceActivitySummary, mergeTraceStep, liveActivityText, makeStreamApplier, diffLines, diffHtml, generatedFilesHtml, chatTurnFilesHtml, attachmentTileHtml, sentFileTileHtml, sideFileGridHtml, panelArtifactCards, genPreviewKind, genPreviewNode, humanSize, earlierGeneratedFiles, earlierFilesCard, listedFolderSession, isProvisionalTitle, sameFolder, listedFolder, folderSidebarOrder, parseSlash, slashMatches, slashBlocked, bindSlash, paintSlash, sendAiMessage, paintWorkspaceBar, createDecisionView, decisionComplete, decisionPayload };
