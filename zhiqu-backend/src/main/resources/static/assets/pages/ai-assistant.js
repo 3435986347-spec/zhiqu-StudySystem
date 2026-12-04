@@ -3434,8 +3434,19 @@ async function sendAiMessage(queuedText) {
   var watchTitle = false;
   if (!codeCommand && state.freshChat) {
     watchTitle = true;
+    // 输入区已经是某个文件夹时，这句话就开在那个文件夹里。只点了文件夹、还没点加号，
+    // 原来这里仍建一条没有 folderPath 的笔记本，标题出来之后挂在「只聊天」。
+    var openFolder = inDesktop() && ((wsStatus && wsStatus.selectedRoot) || state.localChatFolder);
     try {
-      await ensureFreshNotebook();
+      if (folderChatFlight) {
+        var pendingOpen = await folderChatFlight;
+        if (!pendingOpen) { state.sendEntering = false; return; }
+      } else if (openFolder) {
+        var openedFolder = await startFolderChat(openFolder);
+        if (!openedFolder) { state.sendEntering = false; return; }
+      } else {
+        await ensureFreshNotebook();
+      }
     } catch (e) {
       state.sendEntering = false;
       toast('没能开始新对话：' + ((e && e.message) || '请稍后再试'), 'error');
@@ -3445,6 +3456,23 @@ async function sendAiMessage(queuedText) {
     var said = (state.messages || []).some(function (m) { return m && m.role === 'user'; });
     var nbNow = (state.notebooks || []).find(function (x) { return Number(x.id) === Number(state.notebookId); });
     watchTitle = !said && !!nbNow && isProvisionalTitle(nbNow.title);
+    // 笔记本是早先的空白「新对话」，文件夹是后来才选的：第一句还没人说过，就归到当前文件夹。
+    // 已经有人说过话的只聊天留在原地，不因为现在选着一个文件夹就被挪走。
+    var bindFolder = !said && nbNow && !nbNow.folderPath && !isCliArchive(nbNow)
+      && inDesktop() && ((wsStatus && wsStatus.selectedRoot) || state.localChatFolder);
+    if (bindFolder) {
+      try {
+        await api.put('/ai/notebooks/' + nbNow.id, { folderPath: bindFolder });
+        nbNow.folderPath = bindFolder;
+        rememberFolderDraft(nbNow.id, bindFolder);
+        state.localChatId = 'app-' + nbNow.id;
+        state.localChatFolder = bindFolder;
+        state.localChatTitle = nbNow.title || '未命名聊天';
+        if (!state.folderOpen) state.folderOpen = {};
+        state.folderOpen[bindFolder] = true;
+        await loadLocalChats();
+      } catch (e) { /* 文件夹没写上：这句话仍发出去，刷新后还在只聊天 */ }
+    }
   }
   var desktopTurn = inDesktop() && (codeCommand || codeModeOn());
   if (watchTitle && state.notebookId != null && !desktopTurn) watchAutoTitle(state.notebookId);

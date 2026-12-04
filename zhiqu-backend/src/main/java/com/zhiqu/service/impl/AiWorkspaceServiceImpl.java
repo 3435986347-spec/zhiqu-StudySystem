@@ -215,6 +215,22 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
         if (body.containsKey("description")) {
             notebook.setDescription(limit(text(body.get("description"), ""), 500));
         }
+        // 只补空着的文件夹。已经归到一个文件夹的不再被这次请求挪走；空字符串也不把已有的清掉。
+        if (body.containsKey("folderPath")) {
+            String incoming = text(body.get("folderPath"), "").trim();
+            boolean blank = notebook.getFolderPath() == null || notebook.getFolderPath().isBlank();
+            if (blank && !incoming.isEmpty() && incoming.indexOf('\n') < 0 && incoming.indexOf('\0') < 0) {
+                String folder = limit(incoming, 1024);
+                int wrote = notebookMapper.update(null, new LambdaUpdateWrapper<AiNotebook>()
+                        .eq(AiNotebook::getUserId, userId)
+                        .eq(AiNotebook::getId, id)
+                        .and(w -> w.isNull(AiNotebook::getFolderPath).or().eq(AiNotebook::getFolderPath, ""))
+                        .set(AiNotebook::getFolderPath, folder));
+                if (wrote == 1) {
+                    notebook.setFolderPath(folder);
+                }
+            }
+        }
         notebookMapper.updateById(notebook);
         return notebookRow(notebookMapper.selectById(id));
     }

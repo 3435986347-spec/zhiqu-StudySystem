@@ -76,5 +76,19 @@ class ChatOnlyRoundTest {
         assertTrue(NodeRunner.run(Path.of("src/test/resources/js/folder-path-check.js"),
                 Path.of("src/main/resources/static/assets/pages/ai-assistant.js")),
                 "Windows 上同一文件夹的两种写法没有当成一个");
+        int freshAt = js.indexOf("if (!codeCommand && state.freshChat)");
+        int freshEnd = freshAt < 0 ? -1 : js.indexOf("else if (!codeCommand && state.notebookId", freshAt);
+        assertTrue(freshAt >= 0 && freshEnd > freshAt, "找不到空白对话发出去的那段");
+        String freshBranch = js.substring(freshAt, freshEnd);
+        assertTrue(freshBranch.contains("startFolderChat("),
+                "选中文件夹时，空白对话发出去仍建成只聊天");
+        String workspace = SourceText.stripComments(Files.readString(
+                Path.of("src/main/java/com/zhiqu/service/impl/AiWorkspaceServiceImpl.java")));
+        int upd = workspace.indexOf("public Map<String, Object> updateNotebook");
+        int updEnd = upd < 0 ? -1 : workspace.indexOf("public boolean renameNotebookIfUnchanged", upd);
+        assertTrue(upd >= 0 && updEnd > upd, "找不到修改笔记本");
+        assertTrue(workspace.substring(upd, updEnd).contains("setFolderPath"),
+                "第一句补记文件夹时写不进笔记本");
+        assertTrue(js.contains("folderPath: bindFolder"), "第一句没有把当前文件夹交给服务器");
     }
 }
