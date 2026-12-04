@@ -266,6 +266,21 @@ async function ensureAiNotebook(files) {
 async function uploadAiFiles(files, attachToNextMessage) {
   var list = Array.prototype.slice.call(files || []).filter(Boolean);
   if (!list.length) return;
+  // 新对话先留在输入框里；首次发送才有Notebook，不能为了选附件先在侧栏建一条空记录。
+  if (state.freshChat && state.notebookId == null) {
+    state.pendingSources = state.pendingSources || [];
+    list.forEach(function (file) {
+      state.localAttachmentSeq = (state.localAttachmentSeq || 0) - 1;
+      var image = String(file.type || '').indexOf('image/') === 0;
+      var source = { id: state.localAttachmentSeq, title: file.name || '文件', status: 'LOCAL',
+        sourceType: image ? 'IMAGE' : 'FILE', _file: file, _attachToNextMessage: !!attachToNextMessage };
+      if (image) { try { source.previewUrl = URL.createObjectURL(file); } catch (e) {} }
+      state.pendingSources.push(source);
+    });
+    renderAiAttachments();
+    setAiDropState('已添加 ' + list.length + ' 个文件，发送时上传', 'done');
+    return;
+  }
   var notebookId;
   try {
     notebookId = await ensureAiNotebook(list);
@@ -319,6 +334,36 @@ async function uploadAiFiles(files, attachToNextMessage) {
   setAiDropState(summary, errorCount && !readyCount ? 'error' : 'done');
   toast('上传完成：' + summary + (firstError ? '（' + firstError + '）' : ''),
     errorCount && !(readyCount || imageCount) ? 'error' : undefined);
+}
+/** 首次发送创建Notebook后再上传；失败的File和已成功的结果都保留，重试只补没上传的。 */
+async function uploadStagedSources() {
+  var staged = (state.pendingSources || []).filter(function (source) { return !!source._file; });
+  for (var i = 0; i < staged.length; i++) {
+    var local = staged[i];
+    setAiDropState('正在上传 ' + (i + 1) + ' / ' + staged.length + '：' + local.title, 'uploading');
+    var source;
+    try {
+      source = await api.upload('/ai/notebooks/' + state.notebookId + '/sources/upload', local._file);
+      if (!source || !source.id || (local._attachToNextMessage && !sourceCanAttach(source))) {
+        throw new Error((source && source.parseError) || '这份文件暂时无法用于问答，请移除或重试');
+      }
+    } catch (e) {
+      setAiDropState('上传没有完成，文件仍保留在输入框里', 'error');
+      throw e;
+    }
+    var at = state.pendingSources.indexOf(local);
+    if (at >= 0) {
+      if (local._attachToNextMessage) {
+        if (local.previewUrl) source.previewUrl = local.previewUrl;
+        state.pendingSources[at] = source;
+      } else {
+        state.pendingSources.splice(at, 1);
+        revokeAttachmentPreview(local);
+      }
+    }
+    renderAiAttachments();
+  }
+  if (staged.length) setAiDropState('文件已上传', 'done');
 }
 // ───────────────────────── 输入框下面的选择（模型、思考档位）：刷新、重开都还在
 // 用户 2026-11-06：「每次刷新后ai助手下面的模型就会回到默认模型，深度思考等状态也没有保留，很影响体验」。
@@ -2428,6 +2473,7 @@ function renderNotebooks() {
     var id = Number(d.dataset.notebook);
     var nb = (state.notebooks || []).find(function (x) { return x.id === id; });
     d.onclick = function (e) {
+      if (state.sendEntering) return;
       // 已选中的 notebook 再点名字 → 改名；否则点击切换
       if (id === state.notebookId && e.target.closest('[data-nb-name]')) { renameNotebook(nb); return; }
       setAiNotebookId(id);
@@ -3533,7 +3579,7 @@ async function sendAiMessage(queuedText) {
     watchTitle = true;
     // 输入区已经是某个文件夹时，这句话就开在那个文件夹里。只点了文件夹、还没点加号，
     // 原来这里仍建一条没有 folderPath 的笔记本，标题出来之后挂在「只聊天」。
-    var openFolder = !state.chatOnly && inDesktop() && ((wsStatus && wsStatus.selectedRoot) || state.localChatFolder);
+    var openFolder = !state.chatOnly && ((wsStatus && wsStatus.selectedRoot) || state.localChatFolder);
     try {
       if (folderChatFlight) {
         var pendingOpen = await folderChatFlight;
@@ -3569,6 +3615,15 @@ async function sendAiMessage(queuedText) {
         state.folderOpen[bindFolder] = true;
         await loadLocalChats();
       } catch (e) { /* 文件夹没写上：这句话仍发出去，刷新后还在只聊天 */ }
+    }
+  }
+  if ((state.pendingSources || []).some(function (source) { return !!source._file; })) {
+    try {
+      await uploadStagedSources();
+    } catch (e) {
+      state.sendEntering = false;
+      toast('文件还没上传完成：' + ((e && e.message) || '请稍后重试'), 'error');
+      return;
     }
   }
   var desktopTurn = inDesktop() && (codeCommand || codeModeOn());
@@ -4089,7 +4144,8 @@ async function applyWorkspace(mode, root) {
   }
 }
 // 名字先变、面板先收，请求在后面走：点下去不等网络
-function switchWorkspace(mode, root) {
+function switchWorkspace(mode, root, allowDuringSend) {
+  if (state.sendEntering && !allowDuringSend) return;
   // 桌面应用的档位和文件夹记在这台电脑上，不改服务器的工作区（服务器碰不到用户的磁盘）
   if (inDesktop()) {
     var folders = (wsStatus && wsStatus.folders) || [];
@@ -4235,7 +4291,8 @@ function paintChatOnly() {
   });
   if (hide) closeWorkspaceMenu();
 }
-function selectFolder(path) {
+function selectFolder(path, allowDuringSend) {
+  if (state.sendEntering && !allowDuringSend) return;
   if (!path) return;
   setChatOnly(false);
   if (!wsStatus) {
@@ -4247,7 +4304,7 @@ function selectFolder(path) {
     paintWorkspaceChoice();
     return;
   }
-  switchWorkspace(modeForProject(wsStatus.selectedMode), path);
+  switchWorkspace(modeForProject(wsStatus.selectedMode), path, allowDuringSend);
 }
 function draftPlaceholder() {
   return inDesktop()
@@ -4255,54 +4312,16 @@ function draftPlaceholder() {
     : '今天想先处理什么？';
 }
 var folderChatFlight = null;
-function vacantFolderChat(folder) {
-  var found = null;
-  (state.notebooks || []).forEach(function (nb) {
-    if (!nb || nb.id == null || !nb.folderPath || !sameFolder(nb.folderPath, folder)) return;
-    if (!isProvisionalTitle(nb.title)) return;
-    found = nb;
-  });
-  return found;
-}
-function showFolderNotebook(nb, folder) {
-  selectFolder(folder);
-  if (!state.folderOpen) state.folderOpen = {};
-  state.folderOpen[folder] = true;
-  state.freshChat = false;
-  state.transcriptOnly = false;
-  state.transcriptMissing = false;
-  state.localChatId = 'app-' + nb.id;
-  state.localChatTitle = nb.title || '未命名聊天';
-  state.localChatFolder = folder;
-  setAiNotebookId(nb.id);
-  rememberNotebook(nb.id);
-  state.messages = [];
-  messageLoadRevision++;
-  state.historyOf = { notebookId: nb.id };
-  clearPendingSources();
-  renderCurrentNotebookLabel();
-  renderAiMessages();
-  renderArtifacts([]);
-  loadLocalChats();
-  var draft = $('#zq-draft');
-  if (draft) {
-    draft.placeholder = draftPlaceholder();
-    draft.focus();
-  }
-  return nb.id;
-}
 async function startFolderChat(folder) {
   if (!folder) return null;
   setChatOnly(false);
   if (folderChatFlight) return folderChatFlight;
-  var vacant = vacantFolderChat(folder);
-  if (vacant) return showFolderNotebook(vacant, folder);
   folderChatFlight = openNewFolderChat(folder);
   try { return await folderChatFlight; }
   finally { folderChatFlight = null; }
 }
 async function openNewFolderChat(folder) {
-  selectFolder(folder);
+  selectFolder(folder, true);
   if (!state.folderOpen) state.folderOpen = {};
   state.folderOpen[folder] = true;
   var nb;
@@ -4330,11 +4349,11 @@ async function openNewFolderChat(folder) {
   state.localChatTitle = '未命名聊天';
   state.localChatFolder = folder;
   setAiNotebookId(nb.id);
+  rebindNewChatDraft();
   rememberNotebook(nb.id);
   state.messages = [];
   messageLoadRevision++;
   state.historyOf = { notebookId: nb.id };
-  clearPendingSources();
   renderCurrentNotebookLabel();
   renderAiMessages();
   renderArtifacts([]);
@@ -4347,17 +4366,27 @@ async function openNewFolderChat(folder) {
   return nb.id;
 }
 function startFreshChat() {
+  if (state.sendEntering) return;
   setChatOnly(false);
   var folder = inDesktop() && wsStatus && wsStatus.selectedRoot;
-  if (folder) { startFolderChat(folder); return; }
+  if (folder) { prepareFolderChat(folder); return; }
   openBlankChat();
+}
+/** New和文件夹加号只准备空白编辑态；名字、编号与文件夹归档留到第一句发送。 */
+function prepareFolderChat(folder) {
+  if (state.sendEntering) return;
+  selectFolder(folder);
+  openBlankChat();
+  state.localChatFolder = folder || '';
 }
 /** 只聊天的入口（第二百三十九轮）：左侧「只聊天」的加号、输入框上方文件夹菜单里的「只聊天」。 */
 function startChatOnly() {
+  if (state.sendEntering) return;
   setChatOnly(true);
   openBlankChat();
 }
 function openBlankChat() {
+  if (state.sendEntering) return;
   if (state.freshChat && state.notebookId == null && !(state.messages || []).length && !state.transcriptOnly) {
     renderChatSidebar();
     var stay = $('#zq-draft');
@@ -4396,6 +4425,7 @@ async function ensureFreshNotebook() {
   state.transcriptOnly = false;
   state.localChatId = '';
   setAiNotebookId(nb.id);
+  rebindNewChatDraft();
   rememberNotebook(nb.id);
   var list = state.notebooks || [];
   if (!list.some(function (item) { return Number(item.id) === Number(nb.id); })) {
@@ -4405,6 +4435,18 @@ async function ensureFreshNotebook() {
   renderChatSidebar();
   renderCurrentNotebookLabel();
   return nb.id;
+}
+/** 空白草稿变为新Notebook时迁移输入框，旧会话的草稿不动，附件仍留在当前发送里。 */
+function rebindNewChatDraft() {
+  var draft = $('#zq-draft'), binding = state.chatDraft;
+  if (!draft || !binding || binding.key() === chatDraftKey()) return;
+  var text = draft.value, oldKey = binding.key();
+  binding.flush();
+  binding.reload();
+  draft.value = text;
+  draft.dispatchEvent(new Event('input', { bubbles: true }));
+  binding.flush();
+  if (oldKey && drafts) drafts.clearIf(oldKey, text);
 }
 function watchAutoTitle(notebookId) {
   if (state.titleWatchFor === notebookId) return;
@@ -4541,6 +4583,7 @@ function wireChatSidebar(host) {
   wireLocalChats(host);
 }
 function openChatNotebook(id) {
+  if (state.sendEntering) return;
   setChatOnly(true);
   if (Number(state.notebookId) === Number(id) && !state.freshChat && !state.transcriptOnly && !state.localChatId) return;
   state.freshChat = false;
@@ -4705,7 +4748,7 @@ function wireLocalChats(host) {
   $all('[data-folder-new]', host).forEach(function (b) {
     b.onclick = function (e) {
       if (e.stopPropagation) e.stopPropagation();
-      startFolderChat(b.getAttribute('data-folder-new'));
+      prepareFolderChat(b.getAttribute('data-folder-new'));
     };
   });
   var add = $('[data-add-folder]', host);
@@ -4722,7 +4765,42 @@ function localChatLabel(current) {
   if (current && state.localChatId === 'app-' + current.id) return '';
   return state.localChatTitle;
 }
+/** 本机旧记录没有独立trace时，只复用真正存下的思考、工具调用与匹配结果；不猜耗时和退出码。 */
+function localTranscriptMessages(messages, sessionId) {
+  var actions = {
+    shell: ['run', '运行'], run_command: ['run', '运行'], read_file: ['read', '读取'], list_files: ['list', '列出'],
+    search: ['search', '搜索'], glob: ['list', '找文件'], write_file: ['create', '写入'], edit_file: ['edit', '修改'],
+    apply_patch: ['patch', '打补丁'], delete_file: ['delete', '删除']
+  };
+  return (messages || []).filter(function (m) { return m && (m.role === 'user' || m.role === 'assistant'); }).map(function (m, index) {
+    var result = { role: m.role, content: m.content || '', requestId: 'local:' + sessionId + ':' + index };
+    if (m.role === 'user') return result;
+    var saved = Array.isArray(m.steps) ? m.steps : m.steps && m.steps.steps;
+    var steps = Array.isArray(saved) ? saved.filter(function (s) { return s && typeof s === 'object'; }).slice(0, 200) : [];
+    if (steps.length) {
+      result.steps = { steps: steps, dropped: (m.steps && m.steps.dropped || 0) + Math.max(0, saved.length - steps.length) };
+      return result;
+    }
+    if (m.reasoning) steps.push({ id: 'reasoning', kind: 'thinking', title: '思考', status: 'recorded', summary: '历史思考', detail: { text: String(m.reasoning) } });
+    (m.toolCalls || []).slice(0, 200).forEach(function (call, callIndex) {
+      var args = {};
+      try { args = JSON.parse(call.arguments || '{}'); } catch (e) { /* 坏参数保留原文，不执行 */ }
+      if (!args || typeof args !== 'object' || Array.isArray(args)) args = {};
+      var action = actions[call.name] || ['other', call.name || '工具调用'];
+      var found = (m.toolResults || []).filter(function (row) { return row.id === call.id; });
+      var output = found.map(function (row) { return row.content || ''; }).join('\n');
+      var step = { id: 'tool-' + callIndex, kind: action[0], title: action[1], status: 'recorded',
+        target: String(args.command || args.path || args.query || args.pattern || ''), summary: found.length ? '历史工具结果' : '仅有调用记录，没有工具结果' };
+      if (step.kind === 'run') step.detail = { command: String(args.command || call.name || '') + (Array.isArray(args.args) && args.args.length ? ' ' + args.args.join(' ') : ''), output: output || (found.length ? '（记录的输出为空）' : '这段记录没有保存工具结果。') };
+      else step.detail = { items: ['调用参数：' + (call.arguments || '{}')].concat(found.length ? output.split('\n') : ['这段记录没有保存工具结果。']) };
+      steps.push(step);
+    });
+    if (steps.length) result.steps = { steps: steps };
+    return result;
+  });
+}
 function openLocalChat(id) {
+  if (state.sendEntering) return;
   setChatOnly(false);
   var sessions = state.localSessions || [];
   state.freshChat = false;
@@ -4772,7 +4850,7 @@ function openLocalChat(id) {
     var msgs = (data && data.messages) || [];
     state.transcriptMissing = !msgs.length;
     state.transcriptEarlier = !!(data && data.earlier);
-    state.messages = msgs.map(function (m) { return { role: m.role === 'user' ? 'user' : 'assistant', content: m.content || '' }; });
+    state.messages = localTranscriptMessages(msgs, id);
     state.historyOf = { notebookId: state.notebookId };
     renderAiMessages();
   }).catch(function () {

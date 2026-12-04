@@ -705,19 +705,61 @@ enum LocalSessions {
                     if let nl = data.firstIndex(of: 0x0A) { data = data.subdata(in: data.index(after: nl)..<data.endIndex) } else { data = Data() }
                 }
                 let text = String(decoding: data, as: UTF8.self)
+                var turnMessages = 0
                 for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
                     guard let row = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
                           row["type"] as? String == "message", row["origin"] as? String != "system",
                           let message = row["message"] as? [String: Any],
-                          let role = message["role"] as? String, role == "user" || role == "assistant" else { continue }
+                          let role = message["role"] as? String, role == "user" || role == "assistant" || role == "tool" else { continue }
+                    // 图片或空文字同样结束上一轮；它自己不占可显示消息的名额。
+                    if role == "user" { turnMessages = 0 }
+                    if role == "tool" { attachToolResult(message, to: &messages, matching: turnMessages); continue }
                     let content = messageText(message["content"])
-                    if content.isEmpty { continue }
+                    var shown: [String: Any] = ["role": role, "content": clipped(content, 4000)]
+                    if role == "assistant" {
+                        let first = messageText(message["reasoning_content"])
+                        let reasoning = first.isEmpty ? messageText(message["reasoning"]) : first
+                        if !reasoning.isEmpty { shown["reasoning"] = clipped(reasoning, 16000) }
+                        var calls: [[String: Any]] = []
+                        for item in message["tool_calls"] as? [Any] ?? [] {
+                            if calls.count >= 200 { break }
+                            guard let call = item as? [String: Any] else { continue }
+                            let id = (call["id"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !id.isEmpty, id.utf16.count <= 120, let fn = call["function"] as? [String: Any] else { continue }
+                            let name = (fn["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                            if name.isEmpty { continue }
+                            calls.append(["id": id, "name": clipped(name, 120), "arguments": clipped(fn["arguments"] as? String ?? "", 16000)])
+                        }
+                        if !calls.isEmpty { shown["toolCalls"] = calls }
+                        if let steps = message["steps"] as? [String: Any] { shown["steps"] = steps }
+                        else if let steps = message["steps"] as? [Any] { shown["steps"] = steps }
+                    }
+                    if content.isEmpty && shown.count == 2 { continue }
                     if messages.count >= tailMessages { messages.removeFirst(); earlier = true }
-                    messages.append(["role": role, "content": String(content.prefix(4000))])
+                    messages.append(shown)
+                    if role == "assistant" { turnMessages = min(tailMessages, turnMessages + 1) }
                 }
             }
         }
         return ["id": id, "messages": messages, "earlier": earlier]
+    }
+
+    private static func attachToolResult(_ message: [String: Any], to rows: inout [[String: Any]], matching: Int) {
+        let id = (message["tool_call_id"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty, id.utf16.count <= 120 else { return }
+        for i in rows.indices.reversed().prefix(matching) {
+            if rows[i]["role"] as? String == "user" { return }
+            let calls = rows[i]["toolCalls"] as? [[String: Any]] ?? []
+            if !calls.contains(where: { $0["id"] as? String == id }) { continue }
+            var results = rows[i]["toolResults"] as? [[String: Any]] ?? []
+            if results.count < 200 { results.append(["id": id, "content": clipped(messageText(message["content"]), 8000)]) }
+            rows[i]["toolResults"] = results
+            return
+        }
+    }
+
+    private static func clipped(_ text: String, _ max: Int) -> String {
+        text.count <= max ? text : String(text.prefix(max)) + "…（记录过长，已截断）"
     }
 
     private static func addOrphans(_ real: String, _ sessions: inout [[String: Any]]) {

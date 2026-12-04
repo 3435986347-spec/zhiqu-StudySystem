@@ -202,3 +202,18 @@ npm 版 `zhiqu` 的循环和本地工具跑在用户电脑上；服务器只管�
 - **工作区可以新建上级目录了，但不静默**：`newDirectoriesFor` 先报出要建哪些，草稿带着 `newDirectories`，确认框里写出来。
   原先「不替用户建目录」让「放在 test 文件夹里」这种请求直接写失败。
 - **用户的长期记忆开工时带上**（第一百四十三轮，`test/user-memory.test.js`）：`GET /api/harness/memory/brief` 给的一段（服务器按预算挑过：置顶的 + 最近改过 / 用到的，约 1200 字），`userMemoryBlock` 写进系统提示、这段会话里不再变（`frozenEnv` 里和项目笔记一起）。开关在网页「设置 → AI 模型」（`sys_user.ai_cli_memory`，空 = 开）；关着、老服务器 404、直连都没有这一段，开工不受影响。`read_memory` 带 `query`、一条一行带 #编号；`propose_memory` 能 `updates`（「#编号 改成的那一句」）/ `invalidate`，只成草稿。
+
+### 在应用里打开文件夹中的命令行记录
+
+本机后端 `GET /api/workspace/local-session?root=…&id=…` 和桌面桥 `action: 'transcript'` 共用显示契约：`{ messages, earlier }`。保持原有 `role` / `content`，助手行可附带这些可选字段；旧客户端可继续只读文字：
+
+| 字段 | 来源和含义 |
+|---|---|
+| `reasoning` | 原记录的 `reasoning_content` 或 `reasoning` 文字 |
+| `toolCalls` | `[{id, name, arguments}]`，从原始 `tool_calls` 中提取，`arguments` 保持 JSON 字符串 |
+| `toolResults` | `[{id, content}]`，按 `tool_call_id` 精确匹配同一轮助手的调用，工具输出不另算一条聊天 |
+| `steps` | 原记录已有的步骤，页面优先复用 |
+
+页面 `localTranscriptMessages` 将这些数据交给现有步骤组件，空正文但有调用的助手消息也能显示。没有结果时明确提示记录缺失；思考、退出码和耗时只显示原记录实际保存的信息。查看记录不会重跑命令。
+
+读取仍只在选定文件夹内，从文件尾部最多读 32MB，保留最新 400 条可显示消息并返回 `earlier`。系统注入和压缩标记不显示，工具结果不能跨用户轮次附着；纯图片用户消息也构成轮次边界。调用 / 结果各限 200 个；空或超过 120 字的调用编号拒绝，名称限 120、参数和思考限 16000、结果限 8000、正文限 4000 字，超长文字附截断说明。Java、macOS、Windows 三处读取器保持同一契约；桌面读取器的变动要重打外壳安装包才会到用户手里。

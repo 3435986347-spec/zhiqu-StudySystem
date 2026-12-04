@@ -130,4 +130,58 @@ class LocalSessionIndexTest {
         assertEquals(1, small.messages().size());
         assertTrue(!small.earlier(), "短的记录不该说前面还有");
     }
+
+    @Test
+    @DisplayName("本机步骤契约：保留真实思考、调用、匹配结果和已有steps，工具结果不成为聊天正文")
+    @SuppressWarnings("unchecked")
+    void 读步骤() throws Exception {
+        Path sessions = root.resolve(".zhiqu/sessions");
+        Files.createDirectories(sessions);
+        Files.writeString(sessions.resolve("trace1.jsonl"), """
+                {"type":"message","message":{"role":"user","content":"检查构建"}}
+                {"type":"message","message":{"role":"assistant","content":"","reasoning_content":"先检查已有测试","tool_calls":[{"id":"call-1","type":"function","function":{"name":"shell","arguments":"{\\"command\\":\\"npm test\\"}"}}]}}
+                {"type":"message","message":{"role":"tool","tool_call_id":"wrong","content":"不能误配的结果"}}
+                {"type":"message","message":{"role":"tool","tool_call_id":"call-1","content":"真实测试输出"}}
+                {"type":"message","message":{"role":"assistant","content":"检查完毕","steps":{"steps":[{"id":"saved-1","kind":"read","title":"读取","status":"ok","detail":{"path":"README.md","from":1,"to":3}}]}}}
+                {"type":"message","origin":"system","message":{"role":"assistant","content":"不能进入页面","reasoning_content":"系统注入"}}
+                {"type":"message","message":{"role":"user","content":"下一件事"}}
+                {"type":"message","message":{"role":"tool","tool_call_id":"call-1","content":"不能串到上一轮"}}
+                """);
+        var transcript = LocalSessionIndex.readTranscriptTail(root, "trace1");
+        var rows = transcript.messages();
+        assertEquals(4, rows.size(), "空正文的工具调用丢了，或者工具结果成了独立消息");
+        var action = rows.get(1);
+        assertEquals("先检查已有测试", action.get("reasoning"));
+        var calls = (List<Map<String, Object>>) action.get("toolCalls");
+        assertEquals(1, calls.size());
+        assertEquals("shell", calls.get(0).get("name"));
+        assertEquals("{\"command\":\"npm test\"}", calls.get(0).get("arguments"));
+        var results = (List<Map<String, Object>>) action.get("toolResults");
+        assertEquals(List.of(Map.of("id", "call-1", "content", "真实测试输出")), results);
+        assertTrue(rows.get(2).get("steps") instanceof Map, "已有steps没有复用");
+        assertTrue(!transcript.earlier());
+    }
+
+    @Test
+    @DisplayName("纯图片或空文字的用户消息仍隔开轮次，不把同编号工具结果挂回上一轮")
+    @SuppressWarnings("unchecked")
+    void 无文字用户仍隔开工具轮次() throws Exception {
+        Path sessions = root.resolve(".zhiqu/sessions");
+        Files.createDirectories(sessions);
+        for (String userContent : List.of("[{\"type\":\"image_ref\",\"blob\":null}]", "\"\"")) {
+            String assistant = "{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"same\",\"function\":{\"name\":\"shell\",\"arguments\":\"{}\"}}]}}\n";
+            Files.writeString(sessions.resolve("boundary.jsonl"), assistant
+                    + "{\"type\":\"message\",\"message\":{\"role\":\"user\",\"content\":" + userContent + "}}\n"
+                    + "{\"type\":\"message\",\"message\":{\"role\":\"tool\",\"tool_call_id\":\"same\",\"content\":\"不能串轮\"}}\n"
+                    + assistant
+                    + "{\"type\":\"message\",\"message\":{\"role\":\"tool\",\"tool_call_id\":\"same\",\"content\":\"本轮结果\"}}\n");
+            var transcript = LocalSessionIndex.readTranscriptTail(root, "boundary");
+            var rows = transcript.messages();
+            assertEquals(2, rows.size(), "无文字user不应被硬塞进显示消息列表");
+            assertTrue(!rows.get(0).containsKey("toolResults"), "工具结果越过了无文字用户消息，串到了上一轮");
+            var results = (List<Map<String, Object>>) rows.get(1).get("toolResults");
+            assertEquals(List.of(Map.of("id", "same", "content", "本轮结果")), results);
+            assertTrue(!transcript.earlier());
+        }
+    }
 }

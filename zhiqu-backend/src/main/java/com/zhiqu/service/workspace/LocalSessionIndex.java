@@ -149,8 +149,8 @@ public final class LocalSessionIndex {
     }
 
     /**
-     * 读这一段会话里给人看的原文（第二百三十二轮）。只要 user / assistant 的文字，
-     * 工具输出、系统塞进来的话、压缩标记都不进页面。链接指到文件夹外面的也不读。
+     * 读这一段会话里给人看的原文；助手的已有步骤、思考和调用元数据一并保留。
+     * 工具结果只按调用编号附着助手，系统塞进来的话、压缩标记不进页面；不跟文件夹外的链接。
      */
     public static List<Map<String, Object>> readTranscript(Path root, String id) {
         return readTranscriptTail(root, id).messages();
@@ -205,9 +205,19 @@ public final class LocalSessionIndex {
                 text = nl < 0 ? "" : text.substring(nl + 1);
             }
             java.util.ArrayDeque<Map<String, Object>> ring = new java.util.ArrayDeque<>();
+            int turnMessages = 0;
             for (String line : text.split("\n")) {
                 Map<String, Object> row = transcriptRow(line);
                 if (row == null) {
+                    continue;
+                }
+                if ("user".equals(row.get("role"))) {
+                    // 纯图片/空文字也是新的一轮，只是不占可显示消息的名额。
+                    turnMessages = 0;
+                    if ("".equals(row.get("content"))) continue;
+                }
+                if ("tool".equals(row.get("role"))) {
+                    attachToolResult(ring, row, turnMessages);
                     continue;
                 }
                 if (ring.size() >= TAIL_MESSAGES) {
@@ -215,6 +225,7 @@ public final class LocalSessionIndex {
                     earlier = true;
                 }
                 ring.addLast(row);
+                if ("assistant".equals(row.get("role"))) turnMessages = Math.min(TAIL_MESSAGES, turnMessages + 1);
             }
             return new Transcript(new ArrayList<>(ring), earlier);
         } catch (IOException e) {
@@ -243,20 +254,56 @@ public final class LocalSessionIndex {
             return null;
         }
         String role = text(message.get("role"));
-        if (!"user".equals(role) && !"assistant".equals(role)) {
+        if (!"user".equals(role) && !"assistant".equals(role) && !"tool".equals(role)) {
             return null;
         }
         String content = messageText(message.get("content"));
-        if (content.isEmpty()) {
-            return null;
-        }
-        if (content.length() > 4000) {
-            content = content.substring(0, 4000);
+        if ("tool".equals(role)) {
+            String callId = text(message.get("tool_call_id"));
+            return callId.isEmpty() || callId.length() > 120 ? null : Map.of("role", "tool", "id", callId, "content", limit(content, 8000));
         }
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("role", role);
-        row.put("content", content);
-        return row;
+        row.put("content", limit(content, 4000));
+        if ("assistant".equals(role)) {
+            String reasoning = messageText(message.get("reasoning_content"));
+            if (reasoning.isEmpty()) reasoning = messageText(message.get("reasoning"));
+            if (!reasoning.isEmpty()) row.put("reasoning", limit(reasoning, 16000));
+            List<Map<String, Object>> calls = new ArrayList<>();
+            JsonNode toolCalls = message.path("tool_calls");
+            if (toolCalls.isArray()) for (JsonNode call : toolCalls) {
+                if (calls.size() >= 200) break;
+                String callId = text(call.get("id"));
+                JsonNode fn = call.path("function");
+                String name = text(fn.get("name"));
+                if (callId.isEmpty() || callId.length() > 120 || name.isEmpty()) continue;
+                JsonNode arguments = fn.get("arguments");
+                calls.add(Map.of("id", callId, "name", limit(name, 120),
+                        "arguments", limit(arguments != null && arguments.isTextual() ? arguments.asText() : "", 16000)));
+            }
+            if (!calls.isEmpty()) row.put("toolCalls", calls);
+            JsonNode trace = message.get("steps");
+            if (trace != null && (trace.isObject() || trace.isArray())) row.put("steps", JSON.convertValue(trace, Object.class));
+        }
+        return content.isEmpty() && row.size() == 2 && !"user".equals(role) ? null : row;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void attachToolResult(java.util.ArrayDeque<Map<String, Object>> rows, Map<String, Object> result, int matchingMessages) {
+        var iterator = rows.descendingIterator();
+        while (iterator.hasNext() && matchingMessages-- > 0) {
+            var row = iterator.next();
+            if ("user".equals(row.get("role"))) return;
+            var calls = (List<Map<String, Object>>) row.get("toolCalls");
+            if (calls == null || calls.stream().noneMatch(call -> call.get("id").equals(result.get("id")))) continue;
+            var results = (List<Map<String, Object>>) row.computeIfAbsent("toolResults", unused -> new ArrayList<>());
+            if (results.size() < 200) results.add(Map.of("id", result.get("id"), "content", result.get("content")));
+            return;
+        }
+    }
+
+    private static String limit(String value, int max) {
+        return value.length() <= max ? value : value.substring(0, max) + "…（记录过长，已截断）";
     }
 
     private static String messageText(JsonNode content) {

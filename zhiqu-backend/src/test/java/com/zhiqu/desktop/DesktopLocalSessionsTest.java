@@ -56,6 +56,16 @@ class DesktopLocalSessionsTest {
         assertEquals("true", r.get("long.earlier"), "前面还有更早的，没说出来");
         assertEquals("1", r.get("short.count"));
         assertEquals("false", r.get("short.earlier"), "短的记录不该说前面还有");
+        assertEquals("4", r.get("trace.count"), "工具调用的空正文assistant被丢了，或工具输出成了单独消息");
+        assertEquals("先检查已有测试", r.get("trace.reasoning"));
+        assertEquals("1", r.get("trace.calls"));
+        assertEquals("shell", r.get("trace.tool"));
+        assertEquals("1", r.get("trace.results"), "工具结果没有按调用编号匹配，或串到了下一轮");
+        assertEquals("真实测试输出", r.get("trace.output"));
+        assertEquals("saved-1", r.get("trace.saved"), "已有steps没有保留");
+        assertEquals("2", r.get("boundary.count"), "无文字user不应被硬塞进显示消息列表");
+        assertEquals("0", r.get("boundary.oldResults"), "工具结果越过纯图片用户消息串到了上一轮");
+        assertEquals("本轮结果", r.get("boundary.newResult"));
     }
 
     @Test

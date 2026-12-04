@@ -1150,7 +1150,9 @@ html[data-zq-mode="dark"] .zq-file-card:hover{background:#3A3A3C;}
 /* 对话这一栏：拖文件进来时整栏盖一层（.zq-drop-overlay 按它铺满），所以是定位容器 */
 .zq-ai-chat-col{flex:1;display:flex;flex-direction:column;min-width:0;position:relative;}
 .zq-ai-chat-wrap{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;}
-#zq-chat{flex:1;overflow-y:auto;padding:24px 22px;display:flex;flex-direction:column;gap:22px;}
+/* 详情从不溢出变成溢出时，滚动条不能挤动消息；支持时在两侧预留同宽槽。
+ * 旧 WebKit 不认 gutter 时，常驻滚动槽保底。输入区不设 overflow，菜单仍能向外展开。 */
+#zq-chat{flex:1;overflow-y:scroll;scrollbar-gutter:stable both-edges;padding:24px 22px;display:flex;flex-direction:column;gap:22px;}
 /* 还没有消息时，空状态落在对话区中间、靠近输入框，而不是贴在标题下面留一大片空白（第二百二十六轮） */
 #zq-chat.is-empty{justify-content:center;}
 #zq-chat.is-empty .zq-ai-empty{margin:0 auto;}

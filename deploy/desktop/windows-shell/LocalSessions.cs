@@ -9,7 +9,7 @@ namespace Zhiqu.Desktop
 {
     /// <summary>
     /// 读选过的文件夹里命令行和应用写下的会话。只认 .zhiqu 里面，链接指到文件夹外面的不读。
-    /// 和后端 LocalSessionIndex 同一条界：索引不读正文，正文只要 user / assistant 的文字。
+    /// 和后端 LocalSessionIndex 同一条界：索引不读正文；正文保留 user / assistant，工具结果附在原调用下。
     /// </summary>
     internal static class LocalSessions
     {
@@ -113,6 +113,7 @@ namespace Zhiqu.Desktop
                         }
                         string text = Encoding.UTF8.GetString(bytes, from, bytes.Length - from);
                         var ring = new Queue<Dictionary<string, object>>();
+                        int turnMessages = 0;
                         foreach (string line in text.Split('\n'))
                         {
                             if (string.IsNullOrWhiteSpace(line)) continue;
@@ -121,13 +122,18 @@ namespace Zhiqu.Desktop
                             if (Json.Text(tree, "type") != "message") continue;
                             if (Json.Text(tree, "origin") == "system") continue;
                             Dictionary<string, object> message = Json.Object(tree != null && tree.ContainsKey("message") ? tree["message"] : null);
-                            string role = Json.Text(message, "role");
-                            if (role != "user" && role != "assistant") continue;
-                            string content = MessageText(message != null && message.ContainsKey("content") ? message["content"] : null);
-                            if (content.Length == 0) continue;
-                            if (content.Length > 4000) content = content.Substring(0, 4000);
+                            // 纯图片消息没有文字，仍然是新一轮；不能因不显示这条而越过它匹配旧调用。
+                            if (Json.Text(message, "role") == "user") turnMessages = 0;
+                            var row = TranscriptRow(message);
+                            if (row == null) continue;
+                            if (Json.Text(row, "role") == "tool")
+                            {
+                                AttachToolResult(ring, row, turnMessages);
+                                continue;
+                            }
                             if (ring.Count >= TailMessages) { ring.Dequeue(); earlier = true; }
-                            ring.Enqueue(new Dictionary<string, object> { { "role", role }, { "content", content } });
+                            ring.Enqueue(row);
+                            if (Json.Text(row, "role") == "assistant") turnMessages = Math.Min(TailMessages, turnMessages + 1);
                         }
                         messages.AddRange(ring);
                     }
@@ -135,6 +141,86 @@ namespace Zhiqu.Desktop
                 catch { }
             }
             return new Dictionary<string, object> { { "id", id ?? string.Empty }, { "messages", messages }, { "earlier", earlier } };
+        }
+
+        // CLI 把思考、工具调用和结果写在 message 行里；工具结果不独立占用一条聊天记录。
+        private static Dictionary<string, object> TranscriptRow(Dictionary<string, object> message)
+        {
+            string role = Json.Text(message, "role");
+            if (role != "user" && role != "assistant" && role != "tool") return null;
+            string content = MessageText(Value(message, "content"));
+            if (role == "tool")
+            {
+                string callId = (Json.Text(message, "tool_call_id") ?? string.Empty).Trim();
+                if (callId.Length == 0 || callId.Length > 120) return null;
+                return new Dictionary<string, object> { { "role", "tool" }, { "id", callId }, { "content", LimitTranscript(content, 8000) } };
+            }
+            var row = new Dictionary<string, object> { { "role", role }, { "content", LimitTranscript(content, 4000) } };
+            if (role == "assistant")
+            {
+                string reasoning = MessageText(Value(message, "reasoning_content"));
+                if (reasoning.Length == 0) reasoning = MessageText(Value(message, "reasoning"));
+                if (reasoning.Length > 0) row["reasoning"] = LimitTranscript(reasoning, 16000);
+                var calls = new List<Dictionary<string, object>>();
+                object rawCalls = Value(message, "tool_calls");
+                var toolCalls = rawCalls as IEnumerable;
+                if (toolCalls != null && !(rawCalls is string))
+                {
+                    foreach (object item in toolCalls)
+                    {
+                        if (calls.Count >= 200) break;
+                        var call = Json.Object(item);
+                        string callId = (Json.Text(call, "id") ?? string.Empty).Trim();
+                        if (callId.Length == 0 || callId.Length > 120) continue;
+                        var function = Json.Object(Value(call, "function"));
+                        string name = (Json.Text(function, "name") ?? string.Empty).Trim();
+                        if (name.Length == 0) continue;
+                        calls.Add(new Dictionary<string, object>
+                        {
+                            { "id", callId }, { "name", LimitTranscript(name, 120) },
+                            { "arguments", LimitTranscript(Json.Text(function, "arguments") ?? string.Empty, 16000) }
+                        });
+                    }
+                }
+                if (calls.Count > 0) row["toolCalls"] = calls;
+                object steps = Value(message, "steps");
+                if (Json.Object(steps) != null || (steps is IEnumerable && !(steps is string))) row["steps"] = steps;
+            }
+            return content.Length == 0 && row.Count == 2 ? null : row;
+        }
+
+        private static void AttachToolResult(Queue<Dictionary<string, object>> ring, Dictionary<string, object> result, int matchingMessages)
+        {
+            var rows = ring.ToArray();
+            for (int i = rows.Length - 1; i >= 0; i--)
+            {
+                if (rows.Length - 1 - i >= matchingMessages) return;
+                var row = rows[i];
+                if (Json.Text(row, "role") == "user") return;
+                var calls = Value(row, "toolCalls") as List<Dictionary<string, object>>;
+                if (calls == null) continue;
+                bool found = false;
+                foreach (var call in calls) if (Json.Text(call, "id") == Json.Text(result, "id")) { found = true; break; }
+                if (!found) continue;
+                var results = Value(row, "toolResults") as List<Dictionary<string, object>>;
+                if (results == null) { results = new List<Dictionary<string, object>>(); row["toolResults"] = results; }
+                if (results.Count < 200) results.Add(new Dictionary<string, object>
+                {
+                    { "id", Json.Text(result, "id") }, { "content", Json.Text(result, "content") ?? string.Empty }
+                });
+                return;
+            }
+        }
+
+        private static object Value(Dictionary<string, object> tree, string key)
+        {
+            object value;
+            return tree != null && tree.TryGetValue(key, out value) ? value : null;
+        }
+
+        private static string LimitTranscript(string value, int max)
+        {
+            return value.Length <= max ? value : value.Substring(0, max) + "…（记录过长，已截断）";
         }
 
         private static void AddOrphans(string real, List<Dictionary<string, object>> sessions)

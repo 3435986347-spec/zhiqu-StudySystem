@@ -38,6 +38,12 @@ class TraceStepsRenderingTest {
     }
 
     @Test
+    @DisplayName("本机CLI记录的思考、工具调用和已有步骤接入同一渲染")
+    void 本机步骤() throws Exception {
+        NodeRunner.run(Path.of("src/test/resources/js/local-transcript-trace-check.js"), STATIC.resolve("assets"));
+    }
+
+    @Test
     @DisplayName("接线：trace.step 合进这条回答、只重画这一条；done 带的那份盖上去；展开在流式补丁和全量重画之后都还在")
     void 接线() throws Exception {
         String js = page();
