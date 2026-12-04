@@ -1149,6 +1149,7 @@ html[data-zq-mode="dark"] .zq-file-card:hover{background:#3A3A3C;}
 .zq-chat-row-more:hover{background:var(--zq-card-soft);}
 .zq-chat-row-more .zq-icon{width:14px;height:14px;}
 .zq-chat-row-nested{margin:0 0 2px 18px;}
+.zq-local-folder-chats>.zq-chat-row-nested:first-child{margin-top:4px;}
 .zq-side-head{display:flex;align-items:center;justify-content:space-between;gap:4px;}
 /* 「只聊天」标题会滚到吸顶收起按钮下面，给加号留出独立的点击位置。 */
 .zq-ai-side[data-zq-collapse="left"]:not(.zq-collapsed) #zq-local-chats>.zq-side-head{padding-right:32px;}
