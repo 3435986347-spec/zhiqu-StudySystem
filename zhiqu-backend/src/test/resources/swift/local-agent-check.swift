@@ -252,17 +252,6 @@ step("run.report", {
     }).sorted().joined(separator: ","))
 }, until: { true })
 
-// 本机记录里有的文件夹（命令行 / 本机后端跑过）不用再选一次：读、跑命令都认（第二百五十七轮）
-let rememberedReal = LocalFolders.real(remembered.path)
-step("historyRead", { js("call('historyRead', \(json(["action": "read", "folder": rememberedReal, "path": "history-new.txt"])))") }, until: { has("historyRead:") })
-step("historyRead.report", { out("bridge.historyRead", message("historyRead:")) }, until: { true })
-step("historyRun", timeout: 30, { js("call('historyRun', \(json(["action": "run", "folder": rememberedReal, "message": "HISTORY-RUN", "level": "READ", "model": 7, "token": token])))") }, until: {
-    has("historyRun:") && web.localAgent?.running == false
-})
-step("historyRun.report", { out("bridge.historyRun", message("historyRun:")) }, until: { true })
-step("historyStatus", { js("call('historyStatus', {action: 'status'})") }, until: { has("historyStatus:") })
-step("historyStatus.report", { out("bridge.historyStatus", message("historyStatus:")) }, until: { true })
-
 // —— 六、真实导航销毁文档后恢复：假宿主只在测试临时目录运行，不调用模型或用户命令 ——
 let snapshotHost = tmp.appendingPathComponent("snapshot.mjs")
 let snapshotStarts = tmp.appendingPathComponent("snapshot-starts.txt")
@@ -611,6 +600,33 @@ for action in ["resume", "ack"] {
     }, until: { miniInbox.messages.contains { $0.hasPrefix(action + ":") } })
     step("mini." + action + ".report", { out("snapshot.mini." + action, miniInbox.messages.first { $0.hasPrefix(action + ":") } ?? "none") }, until: { true })
 }
+
+// —— 最后：本机记录里的文件夹 + auto 档直接写盘（第二百五十七 / 二百五十八轮）——
+// 放在快照那一段之后跑：快照判据里 legacy 编号按 local-<官方序号> 数着，别让这两轮插进去改了号。
+// 上一段把主窗口导航到了决策测试页（那页没有 call），先回普通页再经 zqLocal 桥问。
+step("tail.load", {
+    web.localAgent = LocalAgent(config: config)
+    navigate("tail-run")
+}, until: { has("doc:tail-run") })
+// 本机记录里有的文件夹（命令行 / 本机后端跑过）不用再选一次：读、跑命令都认（第二百五十七轮）
+let rememberedReal = LocalFolders.real(remembered.path)
+step("historyRead", { js("call('historyRead', \(json(["action": "read", "folder": rememberedReal, "path": "history-new.txt"])))") }, until: { has("historyRead:") })
+step("historyRead.report", { out("bridge.historyRead", message("historyRead:")) }, until: { true })
+step("historyRun", timeout: 30, { js("call('historyRun', \(json(["action": "run", "folder": rememberedReal, "message": "HISTORY-RUN", "level": "READ", "model": 7, "token": token])))") }, until: {
+    has("historyRun:") && web.localAgent?.running == false
+})
+step("historyRun.report", { out("bridge.historyRun", message("historyRun:")) }, until: { true })
+step("historyStatus", { js("call('historyStatus', {action: 'status'})") }, until: { has("historyStatus:") })
+step("historyStatus.report", { out("bridge.historyStatus", message("historyStatus:")) }, until: { true })
+// auto 档直接写盘、不生成要确认的草稿（第二百五十八轮）：外壳把 level 交给宿主，宿主按 EXEC 认出 auto
+step("autoRun", timeout: 30, { js("call('autoRun', \(json(["action": "run", "folder": projPath, "message": "AUTORUN", "level": "EXEC", "model": 7, "token": token])))") }, until: { has("autoRun:") })
+step("autoRun.done", {}, until: { has("autoRun:") && web.localAgent?.running == false })
+step("autoRun.report", {
+    out("bridge.autoRun", message("autoRun:"))
+    out("bridge.autoRunDisk", ((try? String(contentsOf: proj.appendingPathComponent("auto.txt"), encoding: .utf8)) ?? "none").replacingOccurrences(of: "\n", with: "\\n"))
+    out("bridge.autoRunDrafts", inbox.messages.contains { $0.hasPrefix("ev:") && $0.contains("\"type\":\"result\"") && $0.contains("\"drafts\":[{") } ? "some" : "none")
+}, until: { true })
+
 
 var index = 0
 var started = Date()

@@ -263,7 +263,7 @@ namespace Zhiqu.Desktop
             {
                 { "type", "run" }, { "root", root }, { "home", _config.Home }, { "message", req.Message }, { "history", req.History },
                 { "command", req.Command }, { "sessionId", req.SessionId }, { "canWrite", write }, { "canExec", false }, { "canShell", true },
-                { "shellWrite", write && req.Level == "EXEC" }, { "shellMode", write && req.Level == "EXEC" && _config.Network == "on" ? "direct" : null },
+                { "shellWrite", write && req.Level == "EXEC" }, { "level", req.Level }, { "shellMode", write && req.Level == "EXEC" && _config.Network == "on" ? "direct" : null },
                 { "userDecision", req.UserDecision }, { "sandboxNetwork", _config.Network }, { "maxRounds", _config.MaxRounds },
                 { "timeoutMs", _config.TimeoutMs }, { "model", new Dictionary<string, object> { { "id", req.ModelId } } }, { "effort", req.Effort },
                 { "local", new Dictionary<string, object> { { "server", _config.Server.AbsoluteUri }, { "token", req.Token } } },

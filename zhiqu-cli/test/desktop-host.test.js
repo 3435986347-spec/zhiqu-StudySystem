@@ -191,6 +191,36 @@ test('本机模式：写文件只成草稿，磁盘上的不变；没给写就�
   assert.ok(names.includes('search_wiki') && names.includes('read_file'));
 });
 
+test('本机模式 auto 档：写文件直接落盘、不生成草稿（用户 2026-12-05：命令行 auto 不用确认，应用版也改成不用）', async (t) => {
+  const g = await gateway(t, [{ calls: [{ name: 'write_file', args: { path: 'new.txt', content: '新内容\n' } }] }, { text: '已新建 new.txt' }]);
+  const root = tmpdir();
+  const { result } = await runDesktop(desktopRun(g.url, { root, canWrite: true, level: 'EXEC', shellWrite: true, message: '新建 new.txt' }));
+  assert.deepEqual(result.drafts, [], 'auto 档不该再生成要确认的草稿');
+  assert.equal(fs.readFileSync(path.join(root, 'new.txt'), 'utf8'), '新内容\n', 'auto 档没有把文件直接写进磁盘');
+  assert.match(String(g.streams[1].messages.at(-1).content), /已新建 new.txt/, '工具结果没说已写入');
+  assert.ok(!String(g.streams[1].messages.at(-1).content).includes('草稿'), 'auto 档的工具结果还在说草稿');
+
+  // 对照：同样能写、但档位是 manual（WRITE）时照旧只成草稿，磁盘不变
+  const g2 = await gateway(t, [{ calls: [{ name: 'write_file', args: { path: 'new.txt', content: '新内容\n' } }] }, { text: '改动已生成草稿' }]);
+  const root2 = tmpdir();
+  const manual = await runDesktop(desktopRun(g2.url, { root: root2, canWrite: true, level: 'WRITE', message: '新建 new.txt' }));
+  assert.equal(fs.existsSync(path.join(root2, 'new.txt')), false, 'manual 档直接写了磁盘');
+  assert.deepEqual(manual.result.drafts.map((d) => d.path), ['new.txt'], 'manual 档没有把改动交给页面确认');
+});
+
+test('本机模式 auto 档（真沙箱）：同一轮里先写文件、再跑命令，命令看得到刚写的文件', { skip: noBox }, async (t) => {
+  const g = await gateway(t, [
+    { calls: [{ name: 'write_file', args: { path: 'made.txt', content: 'made-by-auto\n' } }] },
+    { calls: [{ name: 'shell', args: { command: 'cat made.txt' } }] },
+    { text: '写好了，也读到了' },
+  ]);
+  const root = tmpdir();
+  const { result } = await runDesktop(desktopRun(g.url, { root, canWrite: true, level: 'EXEC', shellWrite: true, canShell: true, message: '写一个文件再读它' }));
+  assert.equal(result.error, null, result.error);
+  const out = String(g.streams[2].messages.at(-1).content);
+  assert.match(out, /made-by-auto/, `命令没看到刚写的文件：${out.slice(0, 300)}`);
+});
+
 test('本机模式（真沙箱）：读不到家目录；家目录按 run.home 算 —— 工作区就是家目录时 .ssh 照样挡，家目录下的工具链读得到', { skip: noBox }, async (t) => {
   const home = tmpdir('zhiqu-fake-home-');
   write(home, '.ssh/id_rsa', 'SECRET-KEY-DO-NOT-READ\n');

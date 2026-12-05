@@ -121,7 +121,7 @@ dmg 一百多 MB，超过 GitHub 单个文件的上限，也不能进 `static/`�
 
 ## 本机代码助手（第一百二十九轮，方案第 2 步）
 - 外壳 `LocalAgent.swift` 按需起包里的 node 跑 `Resources/zhiqu-cli/src/host/code-host.js`（打包脚本拷 `zhiqu-cli/package.json` + `src/`）。协议和后端起它的那一份同一个；
-  run 里带 `local: { server, token }` 就是本机模式：模型、模型列表、远程工具直接走网站的网关（命令行的 `Api`），命令在本机系统沙箱里跑（`DesktopTools`），写只成草稿。
+  run 里带 `local: { server, token }` 就是本机模式：模型、模型列表、远程工具直接走网站的网关（命令行的 `Api`），命令在本机系统沙箱里跑（`DesktopTools`）。写按档位：plan / manual 只成草稿，用户在页面上确认后才落盘；auto 档直接写盘、不弹确认框（第二百五十八轮，和命令行 auto 一样）。
 - 令牌：页面用网页的登录态 `POST /api/access-tokens/desktop-code` 签一张（`DESKTOP_CODE`，12 小时，只认 `GET /api/harness/models`、`POST /api/harness/model/stream`、
   `GET /api/harness/tools`、`POST /api/harness/tools/call`），经 `zqLocal` 桥交给外壳、外壳经 stdin 交给宿主；宿主和外壳发给页面的每一行里出现令牌都换成 `zqp_…`。
 - 页面不可信，run 里要紧的字段外壳自己定：根目录只认这台电脑上选过 / 用过的文件夹（`LocalFolders` 存偏好设置，加上 `~/.zhiqu` 里命令行 / 本机后端记录过、还在、带 `.zhiqu` 的 —— 用户 2026-12-05「命令行里创建的为什么不能算？」定的，第二百五十七轮；都不收 `/`、家目录和装着家目录的；路径用 `realpath` ——
@@ -134,7 +134,7 @@ dmg 一百多 MB，超过 GitHub 单个文件的上限，也不能进 `static/`�
 - 结构化决策（第一百六十二轮）：新版页面在本机 run 里带 `userDecision: true`，外壳才给宿主回答能力。宿主 `question` 转给页面并记入快照；
   `answer` 只认当前运行中已登记的批次，外壳复核全部答案、方案编号、其他输入和长度，然后写 `question_result`。规范化后的相同答案幂等，冲突不覆盖；停止、终态和退出后拒收。
   `question_resolved` 也进 `resume` 快照；页面仍用输入框上方的 `decisionRuns` 面板，不调用服务器答案接口。新旧页面 / 外壳任一方没声明能力就不下发工具，退回文字提问。
-- 页面（第一百三十一轮）：只有看得到 `zqLocal` 才有斜杠命令和选择文件夹。网页上这两处都不露，代码模式仍走服务器（生成到产物）。桌面里档位和文件夹记在这台电脑（`zq.desktop.mode` / `zq.desktop.folder`），一轮经桥跑，回答和草稿 `POST /api/ai/desktop-turn` 存回网站；确认先 `apply` 再带 `desktopApplied` 标已确认，服务器不写磁盘。
+- 页面（第一百三十一轮）：只有看得到 `zqLocal` 才有斜杠命令和选择文件夹。网页上这两处都不露，代码模式仍走服务器（生成到产物）。桌面里档位和文件夹记在这台电脑（`zq.desktop.mode` / `zq.desktop.folder`），一轮经桥跑，回答和（manual 档的）草稿 `POST /api/ai/desktop-turn` 存回网站；manual 档确认先 `apply` 再带 `desktopApplied` 标已确认，服务器不写磁盘；auto 档宿主直接写盘、没有草稿可确认（第二百五十八轮）。
 - 判据：`DesktopLocalAgentTest`（真编译外壳、真起 node、真沙箱、Java 起的假网关，含确认写盘）、`zhiqu-cli/test/desktop-host.test.js`、`slash-check.js`（网页上面板不打开）。
 
 

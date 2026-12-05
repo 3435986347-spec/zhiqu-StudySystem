@@ -275,8 +275,10 @@ export async function runHosted(bridge, run, { detectBox = detectSandbox } = {})
   if (desktop) {
     // 系统沙箱优先。没有沙箱（Windows，或这台机器的沙箱起不来）且联网开着：本机直接命令，能出外网。网页自己开不了这条，外壳不给 canShell 就没有。
     const box = run.canShell ? detectBox({ network }) : null;
+    // auto 档（EXEC）直接写盘、不用确认（第二百五十八轮）：命令行 auto 一直是这样，桌面应用跟上。
+    // plan / manual 档照旧只成草稿，交给页面确认。
     local = new DesktopTools({ root: run.root, canWrite: Boolean(run.canWrite), sandbox: box, shellWrite: Boolean(run.shellWrite),
-      sandboxNetwork: network, home: run.home,
+      sandboxNetwork: network, home: run.home, directWrite: run.level === 'EXEC',
       allowDirectShell: !box && network === 'on' && Boolean(run.canShell) });
   } else {
     const Tools = run.artifact ? ArtifactTools : DraftTools;   // 生成到产物：写进临时空间，不走草稿
@@ -327,11 +329,13 @@ export async function runHosted(bridge, run, { detectBox = detectSandbox } = {})
   // 审查的结论是 JSON，引用的代码里什么话都可能有：不拿它核对（命令行的 /review 也没有这一道）
   if (run.command !== 'review') ctx.claimCheck = (text) => {
     const s = String(text || '');
-    if (CLAIMS_DRAFT.test(s) && !local.drafts.size && !(local.wrote && local.wrote.size)) {
-      return '这一次你还没有成功调用 write_file / edit_file / apply_patch，并没有生成任何草稿 —— 不要说生成了。要改文件就现在调工具；不用改就照实说你做了什么。';
+    const wroteAny = local.drafts.size || (local.wrote && local.wrote.size);   // 选了文件夹记在草稿里，auto 直接写 / 生成到产物记在 wrote 里
+    if (CLAIMS_DRAFT.test(s) && !wroteAny) {
+      return (local.directWrite
+        ? '这一次你还没有成功调用 write_file / edit_file / apply_patch，并没有写任何文件 —— 不要说写入了、生成了。要改就现在调工具；不用改就照实说你做了什么。'
+        : '这一次你还没有成功调用 write_file / edit_file / apply_patch，并没有生成任何草稿 —— 不要说生成了。要改文件就现在调工具；不用改就照实说你做了什么。');
     }
     // 跑过命令的不判：auto 档的 shell 可能直接写了文件，这里看不出来 —— 宁可不推，不能错推
-    const wroteAny = local.drafts.size || (local.wrote && local.wrote.size);   // 选了文件夹记在草稿里，生成到产物记在 wrote 里
     if (CLAIMS_FILE.test(s) && !wroteAny && !local.ranCommand) {
       return '这一次你一个文件都没有写（没有调用 write_file / edit_file / apply_patch，也没跑命令）—— 不要说写入了、新建了、生成了文件，也不要把文件内容编出来。'
         + '要写就现在调工具写；缺信息（写什么、叫什么名字）就照实问用户。';
@@ -460,11 +464,12 @@ export function unfinishedReport({ local, steps, timedOut, stopped = false, erro
       : exhausted ? `这一轮用完了 ${maxRounds} 轮，停在了半路`
         : stalled ? '这一轮停下了：模型连着发同一个调用，结果一直没变'
           : '这一轮停在了半路';
-  // 生成到产物（ArtifactTools）写的是真的、记在 wrote；选了文件夹的是草稿、记在 drafts
-  const files = local.artifact ? [...(local.wrote || [])] : [...((local.drafts && local.drafts.keys()) || [])];
+  // 生成到产物（ArtifactTools）/ auto 直接写盘：写的是真的、记在 wrote；选了文件夹的 manual 档是草稿、记在 drafts
+  const direct = Boolean(local && local.directWrite);
+  const files = local.artifact ? [...(local.wrote || [])] : direct ? [...(local.wrote || [])] : [...((local.drafts && local.drafts.keys()) || [])];
   const lines = [`${why}，还没写结论。`];
   if (files.length) {
-    lines.push('', `已经${local.artifact ? '生成' : '改好（草稿，确认后才写进磁盘）'}的文件：${files.map((f) => `\`${f}\``).join('、')}`);
+    lines.push('', `已经${local.artifact ? '生成' : direct ? '写进磁盘' : '改好（草稿，确认后才写进磁盘）'}的文件：${files.map((f) => `\`${f}\``).join('、')}`);
   } else if (local.ranCommand) {
     // auto 档的 shell 可能已经直接写了文件，这里看不出来 —— 不能断言「还没有改任何文件」
     lines.push('', '跑过命令，改没改文件看不出来（见上面的步骤）。');

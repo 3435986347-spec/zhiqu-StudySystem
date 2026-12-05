@@ -149,6 +149,10 @@ class DesktopLocalAgentTest {
                 "本机记录里的文件夹不能跑命令：" + r.get("bridge.historyRun"));
         assertTrue(r.get("bridge.historyStatus").contains("\"running\":false"),
                 "本机记录里的文件夹跑完一轮后状态不对：" + r.get("bridge.historyStatus"));
+        // 第二百五十八轮：auto 档直接写进磁盘，不再生成要用户确认的草稿（命令行 auto 一直是这样）
+        assertTrue(r.get("bridge.autoRun").startsWith("autoRun:ok"), "auto 档没能起一轮：" + r.get("bridge.autoRun"));
+        assertEquals("auto-direct\\n", r.get("bridge.autoRunDisk"), "auto 档没有把文件直接写进磁盘");
+        assertEquals("none", r.get("bridge.autoRunDrafts"), "auto 档还生成了要确认的草稿");
         assertTrue(r.get("bridge.off").startsWith("off:err") && r.get("bridge.off").contains("档位"), r.get("bridge.off"));
         assertTrue(r.get("bridge.badToken").startsWith("badToken:err") && r.get("bridge.badToken").contains("令牌"), r.get("bridge.badToken"));
         assertTrue(r.get("bridge.run").startsWith("run:ok") && r.get("bridge.run").contains("local-1"), r.get("bridge.run"));
@@ -500,6 +504,10 @@ class DesktopLocalAgentTest {
         } else if (said.contains("STEER-RUN") && body.contains("STEER-ADD")) {
             // 中途补充（第一百五十三轮）：补的那句进了这次请求
             reply = text("读到补充：STEER-ADD");
+        } else if (said.contains("AUTORUN") && round == 0) {
+            reply = call("write_file", Map.of("path", "auto.txt", "content", "auto-direct\n"));
+        } else if (said.contains("AUTORUN")) {
+            reply = text("自动写好了");
         } else if (said.contains("STEER-RUN")) {
             // 第一次调用停 2.5 秒：外壳在这时候把补充交给宿主
             try {

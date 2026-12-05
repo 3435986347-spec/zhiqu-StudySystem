@@ -43,7 +43,7 @@ export class DraftTools extends LocalTools {
    * canShell / shellWrite（第一百零九轮，用户：网页也要系统沙箱，和命令行一致）：这台机器有系统沙箱就给 shell、不给 run_command；
    * 命令由后端在同一份沙箱（sandbox.js）里跑，能不能写工作区后端按档位定，这里只用来告诉模型边界。
    */
-  constructor({ root, exec, canWrite = false, canExec = false, commands = [], canShell = false, shellWrite = false, sandboxNetwork = 'off' }) {
+  constructor({ root, exec, canWrite = false, canExec = false, commands = [], canShell = false, shellWrite = false, sandboxNetwork = 'off', directWrite = false }) {
     super({ root, commands: canExec ? commands : [], sandbox: canShell ? { kind: 'backend' } : null, sandboxNetwork });
     this.shellPolicy = shellWrite ? WORKSPACE_WRITE : READ_ONLY;
     this.allowedTools = new Set([...READ_TOOLS, ...(canWrite ? ['write_file', 'edit_file', 'apply_patch', 'discard_draft'] : []), ...(canExec ? ['run_command'] : [])]);
@@ -51,9 +51,24 @@ export class DraftTools extends LocalTools {
     /** rel → { path, content, baseline, creating, newDirectories }：交给后端的草稿，baseline 是第一次改它时磁盘上的指纹 */
     this.drafts = new Map();
     this.exec = exec;
+    /**
+     * 直接写盘（第二百五十八轮，用户 2026-12-05「cli 的 auto 模式不用确认，应用版还需要，改成 auto 版不需要确认」）：
+     * 桌面应用 auto 档和命令行 auto 一样，write_file / edit_file / apply_patch 立刻落盘、不生成草稿；
+     * 后面跑的测试看得到新文件。其他档（plan / manual）照旧只成草稿，用户在页面上确认后才写。
+     */
+    this.directWrite = Boolean(directWrite);
+    /** auto 直接写过的文件（rel）：没做完时交给用户的报告、说的和做的对账用 */
+    this.wrote = this.directWrite ? new Set() : null;
+    if (this.directWrite) this.allowedTools.delete('discard_draft');
   }
 
   commitWrite(prep) {
+    // auto 档直接写进磁盘（和命令行的 LocalTools 同一份实现），不走草稿层
+    if (this.directWrite) {
+      const r = LocalTools.prototype.commitWrite.call(this, prep);
+      if (!r.error && r.written !== false) this.wrote.add(prep.rel);
+      return r;
+    }
     const current = this.overlay.has(prep.abs) ? this.overlay.get(prep.abs) : fs.existsSync(prep.abs) ? fs.readFileSync(prep.abs) : null;
     if ((current ? sha(current) : null) !== prep.baseline) {
       return { error: `${prep.rel} 在你读过之后被改过了（可能是用户在编辑器里改的），没有生成草稿。请重新 read_file 再改。` };
@@ -79,6 +94,12 @@ export class DraftTools extends LocalTools {
 
   /** 补丁也进草稿：先对一遍，都对才记。带 Delete / Move 的走 prepareDelete，在 preparePatch 里就整个拒绝了 */
   commitPatch(prep) {
+    // auto 档：和命令行一样原子地打进去（要么全成、要么全不成）
+    if (this.directWrite) {
+      const r = LocalTools.prototype.commitPatch.call(this, prep);
+      if (!r.error) for (const w of prep.writes) this.wrote.add(w.rel);
+      return r;
+    }
     for (const w of prep.writes) {
       const current = this.overlay.has(w.abs) ? this.overlay.get(w.abs) : fs.existsSync(w.abs) ? fs.readFileSync(w.abs) : null;
       if ((current ? sha(current) : null) !== w.baseline) return { error: `${w.rel} 在你读过之后被改过了（可能是用户在编辑器里改的），一个草稿都没生成。请重新 read_file 再改。` };
@@ -93,7 +114,8 @@ export class DraftTools extends LocalTools {
   }
 
   prepareDelete() {
-    return { error: '这里不能删除文件（网页 / 桌面应用的代码模式只生成草稿）。要删的话告诉用户删哪个、为什么，让用户自己删。'
+    return { error: (this.directWrite ? '桌面应用的本机代码助手不删除文件。' : '这里不能删除文件（网页 / 桌面应用的代码模式只生成草稿）。')
+      + '要删的话告诉用户删哪个、为什么，让用户自己删。'
       + '这一轮你自己生成的草稿不想要了，用 discard_draft 撤回（新建的就当没建过）。' };
   }
 
@@ -103,6 +125,7 @@ export class DraftTools extends LocalTools {
    * 新建的：草稿和草稿层里的那份都去掉，就当没建过；改过的：回到磁盘上的样子（之后要改先重新读）。前几轮的草稿已经交给页面了，碰不到
    */
   discardDraft(args = {}) {
+    if (this.directWrite) return { error: 'auto 档已经直接写进磁盘了，没有草稿可撤回；要退回改动就照实告诉用户。' };
     if (typeof args.path !== 'string' || !args.path.trim()) return { error: '没有给出要撤回哪个文件的草稿（path）' };
     args = this.inWorkspace(args, 'path');
     const w = this.guard.resolveWritable(args.path);
@@ -246,10 +269,10 @@ export class ArtifactTools extends DraftTools {
  * 没有系统沙箱时，联网开着就走本机直接命令（和命令行不带沙箱时能出网是同一条路）。auto 档能写工作区；只读档只查、能联外网。
  */
 export class DesktopTools extends DraftTools {
-  constructor({ root, canWrite = false, sandbox = null, shellWrite = false, sandboxNetwork = 'off', home, allowDirectShell = false }) {
+  constructor({ root, canWrite = false, sandbox = null, shellWrite = false, sandboxNetwork = 'off', home, allowDirectShell = false, directWrite = false }) {
     const direct = !sandbox && allowDirectShell && (shellWrite || sandboxNetwork === 'on');
     super({ root, canWrite, canExec: false, canShell: Boolean(sandbox) || direct, shellWrite: (Boolean(sandbox) || direct) && shellWrite, sandboxNetwork,
-      exec: async () => ({ error: '本机代码助手不经外壳跑命令。' }) });
+      directWrite, exec: async () => ({ error: '本机代码助手不经外壳跑命令。' }) });
     this.sandbox = sandbox || (direct ? { kind: 'direct-windows' } : null);
     this.home = home;
     this.directWindows = direct;

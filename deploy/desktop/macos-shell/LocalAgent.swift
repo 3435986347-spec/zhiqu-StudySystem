@@ -292,7 +292,7 @@ final class LocalAgent {
             "type": "run", "root": root, "home": config.home, "message": req.message, "history": req.history,
             "command": req.command ?? NSNull(), "sessionId": req.sessionId ?? NSNull(),
             // 没有系统沙箱宿主自己不给命令（canShell 只是「可以给」）；从来不给白名单命令和删除
-            "canWrite": write, "canExec": false, "canShell": true, "shellWrite": write && req.level == "EXEC",
+            "canWrite": write, "canExec": false, "canShell": true, "shellWrite": write && req.level == "EXEC", "level": req.level,
             "userDecision": req.userDecision,
             "sandboxNetwork": config.network, "maxRounds": config.maxRounds, "timeoutMs": config.timeoutMs,
             "model": ["id": req.modelId.map { $0 as Any } ?? NSNull()], "effort": req.effort ?? "instant",
