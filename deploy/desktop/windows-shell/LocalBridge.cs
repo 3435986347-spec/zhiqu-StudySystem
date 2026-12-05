@@ -174,10 +174,11 @@ namespace Zhiqu.Desktop
             return found.ToArray();
         }
 
-        /// 读聊天记录也认这台电脑上以前开过的文件夹。写和跑命令仍然只认这次在外壳里选过的。
-        private string ReadableFolder(Dictionary<string, object> body)
+        /// 这台电脑上能读、能写、能跑命令的文件夹：「选文件夹」选过的，加上本机记录过、还在的
+        ///（~/.zhiqu 里命令行 / 本机后端用过的；只认带 .zhiqu、不是家目录、目录还在的）。
+        /// 用户 2026-12-05「命令行里创建的为什么不能算？」—— 命令行用过的文件夹就是这台电脑上的文件夹（第二百五十七轮）。
+        private string Authorized(string folder)
         {
-            string folder = Json.Text(body, "folder");
             if (string.IsNullOrEmpty(folder)) throw new InvalidOperationException("这个文件夹还没在「选文件夹」里选过");
             string real;
             try { real = LocalPath.Real(folder); } catch { throw new InvalidOperationException("这个文件夹不在了"); }
@@ -187,9 +188,13 @@ namespace Zhiqu.Desktop
 
         private string AuthorizedFolder(Dictionary<string, object> body)
         {
-            string folder = Json.Text(body, "folder");
-            if (string.IsNullOrEmpty(folder) || !_folders.Contains(folder)) throw new InvalidOperationException("这个文件夹还没在「选文件夹」里选过");
-            return LocalPath.Real(folder);
+            return Authorized(Json.Text(body, "folder"));
+        }
+
+        /// 读聊天记录、读写和跑命令现在同一条授权判据（第二百五十七轮）。
+        private string ReadableFolder(Dictionary<string, object> body)
+        {
+            return AuthorizedFolder(body);
         }
 
         private async Task<object> Run(Dictionary<string, object> body)
@@ -200,7 +205,7 @@ namespace Zhiqu.Desktop
                 string error;
                 LocalRunRequest req = LocalRunRequest.Parse(body, out error);
                 if (req == null) throw new InvalidOperationException(error);
-                if (!_folders.Contains(req.Folder)) throw new InvalidOperationException("这个文件夹还没在「选文件夹」里选过");
+                string runRoot = Authorized(req.Folder);
                 string runId;
                 if (body.ContainsKey("clientRunId") && body["clientRunId"] != null)
                 {
@@ -216,7 +221,7 @@ namespace Zhiqu.Desktop
                 _snapshots[runId] = snapshot;
                 string failed;
                 _starting = true; _cancelStart = false;
-                try { failed = await _agent.Start(req, LocalPath.Real(req.Folder), message => Emit(runId, snapshot, message)); }
+                try { failed = await _agent.Start(req, runRoot, message => Emit(runId, snapshot, message)); }
                 catch { Remove(runId); throw; }
                 finally { _starting = false; }
                 if (failed != null)

@@ -232,14 +232,18 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
 
     // MARK: 本机代码助手（第一百二十九轮）
 
-    /// 外壳选过的，加上这台电脑上以前开过、里面还有记录的。写和跑命令仍然只用选过的。
+    /// 外壳选过的，加上这台电脑上以前开过、里面还有记录的。现在这些都能读写、跑命令（第二百五十七轮）。
     private func visibleFolders() -> [String] {
         var found = localFolders.all
         for folder in LocalHistory.roots() where !found.contains(folder) { found.append(folder) }
         return found
     }
 
-    private func readableFolder(_ raw: String?) -> String? {
+    /// 这台电脑上能读、能写、能跑命令的文件夹：外壳「选文件夹」选过的，加上本机记录过、还在的
+    ///（`~/.zhiqu` 里命令行 / 本机后端用过的；只认带 .zhiqu、不是家目录、目录还在的）。
+    /// 用户 2026-12-05：「命令行里创建的为什么不能算？」—— 命令行用过的文件夹就是这台电脑上的文件夹，
+    /// 不再要求到系统框里再选一次（第二百五十七轮）。
+    private func authorizedFolder(_ raw: String?) -> String? {
         guard let raw, !raw.isEmpty else { return nil }
         let real = LocalFolders.real(raw)
         if localFolders.contains(real) || LocalHistory.allows(real) { return real }
@@ -255,12 +259,12 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
     ///   {action: "stop"} → {stopping: true}
     ///   {action: "say", runId, text} → {accepted}（第一百五十三轮：干活中途补的一句；不是正在跑的那一轮、宿主在收尾 / 不回音 → false，页面排到下一轮）
     ///   {action: "answer", runId, decisionId, answers} → {accepted, duplicate?}（第一百六十二轮：本机结构化决策，外壳复核后才写给宿主）
-    ///   {action: "read", folder, path} → {content, absent}（确认框里看 diff；只读选过的文件夹里的相对路径）
-    ///   {action: "apply", folder, files:[{path, content, baseline}]} → {written}（基线不符一个都不写；路径出不了选过的文件夹）
-    ///   {action: "sessions", folder} → {path, folder, sessions}（只读选过的文件夹里的 .zhiqu/setup.json）
+    ///   {action: "read", folder, path} → {content, absent}（确认框里看 diff；只读这台电脑授权过的文件夹里的相对路径）
+    ///   {action: "apply", folder, files:[{path, content, baseline}]} → {written}（基线不符一个都不写；路径出不了这个文件夹）
+    ///   {action: "sessions", folder} → {path, folder, sessions}（只读这台电脑授权过的文件夹里的 .zhiqu/setup.json）
     ///   {action: "transcript", folder, id} → {id, messages}（只读这段记录里给人看的原文）
     ///   {action: "deleteSession", folder, id} → {deleted: id}（只删指定对话，运行中拒绝）
-    /// 和别的桥一样只认自己网站的主框架；根目录只认选过的文件夹，服务器地址用外壳自己的（见 LocalAgent.swift 开头）
+    /// 和别的桥一样只认自己网站的主框架；根目录只认这台电脑选过 / 记录过的文件夹，服务器地址用外壳自己的（见 LocalAgent.swift 开头）
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
         let origin = message.frameInfo.securityOrigin
@@ -289,12 +293,12 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
         case "run":
             let (parsed, problem) = LocalRunRequest.parse(body)
             guard let req = parsed else { replyHandler(nil, problem ?? "认不出的请求"); return }
-            guard localFolders.contains(req.folder) else { replyHandler(nil, "这个文件夹还没在「选文件夹」里选过"); return }
+            guard let runFolder = authorizedFolder(req.folder) else { replyHandler(nil, "这个文件夹还没在「选文件夹」里选过"); return }
             let runId: String
             if let supplied = body["clientRunId"] {
                 guard let id = localRunId(supplied) else { replyHandler(nil, "本机任务编号只能用字母、数字、连字符，最多 100 字符"); return }
                 runId = id
-                // 重试也要先通过来源、令牌、档位和选过的文件夹校验；只回原预算，不再起进程。
+                // 重试也要先通过来源、令牌、档位和文件夹授权校验；只回原预算，不再起进程。
                 if let snapshot = localSnapshots[runId] { replyHandler(snapshot.budget(runId), nil); return }
             } else {
                 repeat { localRunSeq += 1 } while localSnapshots["local-\(localRunSeq)"] != nil
@@ -309,7 +313,7 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
             let snapshot = LocalSnapshot(agent.config)
             // start 的回调可能先于回复；预留快照再启动，失败即清掉，不驱逐此前成功的一轮。
             localSnapshots[runId] = snapshot
-            if let failed = agent.start(req, root: LocalFolders.real(req.folder), onMessage: { [weak self, weak snapshot] m in
+            if let failed = agent.start(req, root: runFolder, onMessage: { [weak self, weak snapshot] m in
                 guard let snapshot else { return }
                 self?.emitLocal(runId, m, snapshot)
             }) {
@@ -361,31 +365,31 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
                 replyHandler(reply, nil)
             }
         case "read":
-            guard let folder = body["folder"] as? String, localFolders.contains(folder) else {
+            guard let folder = authorizedFolder(body["folder"] as? String) else {
                 replyHandler(nil, "这个文件夹还没在「选文件夹」里选过"); return
             }
             guard let path = body["path"] as? String else { replyHandler(nil, "没说读哪个文件"); return }
             let read = LocalDrafts.read(folder: folder, path: path)
             if let error = read.error { replyHandler(nil, error) } else { replyHandler(read.body ?? [:], nil) }
         case "apply":
-            guard let folder = body["folder"] as? String, localFolders.contains(folder) else {
+            guard let folder = authorizedFolder(body["folder"] as? String) else {
                 replyHandler(nil, "这个文件夹还没在「选文件夹」里选过"); return
             }
             guard let files = body["files"] as? [[String: Any]] else { replyHandler(nil, "没有要写入的文件"); return }
             if let error = LocalDrafts.apply(folder: folder, files: files) { replyHandler(nil, error) }
             else { replyHandler(["written": files.count], nil) }
         case "sessions":
-            guard let folder = readableFolder(body["folder"] as? String) else {
+            guard let folder = authorizedFolder(body["folder"] as? String) else {
                 replyHandler(nil, "这个文件夹还没在「选文件夹」里选过"); return
             }
             replyHandler(LocalSessions.index(folder), nil)
         case "transcript":
-            guard let folder = readableFolder(body["folder"] as? String) else {
+            guard let folder = authorizedFolder(body["folder"] as? String) else {
                 replyHandler(nil, "这个文件夹还没在「选文件夹」里选过"); return
             }
             replyHandler(LocalSessions.transcript(folder, id: (body["id"] as? String) ?? ""), nil)
         case "deleteSession":
-            guard let folder = readableFolder(body["folder"] as? String) else {
+            guard let folder = authorizedFolder(body["folder"] as? String) else {
                 replyHandler(nil, "这个文件夹还没在「选文件夹」里选过"); return
             }
             agent.deleteSession(root: folder, id: (body["id"] as? String) ?? "") { result, error in

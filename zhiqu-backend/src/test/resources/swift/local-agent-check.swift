@@ -252,6 +252,17 @@ step("run.report", {
     }).sorted().joined(separator: ","))
 }, until: { true })
 
+// 本机记录里有的文件夹（命令行 / 本机后端跑过）不用再选一次：读、跑命令都认（第二百五十七轮）
+let rememberedReal = LocalFolders.real(remembered.path)
+step("historyRead", { js("call('historyRead', \(json(["action": "read", "folder": rememberedReal, "path": "history-new.txt"])))") }, until: { has("historyRead:") })
+step("historyRead.report", { out("bridge.historyRead", message("historyRead:")) }, until: { true })
+step("historyRun", timeout: 30, { js("call('historyRun', \(json(["action": "run", "folder": rememberedReal, "message": "HISTORY-RUN", "level": "READ", "model": 7, "token": token])))") }, until: {
+    has("historyRun:") && web.localAgent?.running == false
+})
+step("historyRun.report", { out("bridge.historyRun", message("historyRun:")) }, until: { true })
+step("historyStatus", { js("call('historyStatus', {action: 'status'})") }, until: { has("historyStatus:") })
+step("historyStatus.report", { out("bridge.historyStatus", message("historyStatus:")) }, until: { true })
+
 // —— 六、真实导航销毁文档后恢复：假宿主只在测试临时目录运行，不调用模型或用户命令 ——
 let snapshotHost = tmp.appendingPathComponent("snapshot.mjs")
 let snapshotStarts = tmp.appendingPathComponent("snapshot-starts.txt")

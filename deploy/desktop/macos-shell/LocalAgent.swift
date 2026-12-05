@@ -6,9 +6,9 @@
 // 结构化决策（第一百六十二轮）：只有新版页面在 run 里声明 userDecision 才开启；外壳把 question 交给页面，复核 answer 后回 question_result。
 //
 // 页面从服务器来，里面有 AI 写的和导入的内容，不全信：run 里要紧的字段外壳自己定 ——
-//   - 根目录只认用户在系统选框里选过的文件夹（LocalFolders），页面说不出别的路径；
+//   - 根目录只认用户在这台电脑上选过 / 用过的文件夹（LocalFolders 与 ~/.zhiqu 里记录过的，不含家目录），页面说不出别的路径；
 //   - 服务器地址是外壳自己的 Server.url（令牌只发给自己的网站）；家目录、联网档、时间和轮数也是外壳的。
-// 页面能给的是：用哪个选过的文件夹、这句话、前面的对话、模型、思考档位、档位（READ / WRITE / EXEC）、/init /review、令牌。
+// 页面能给的是：用哪个授权过的文件夹、这句话、前面的对话、模型、思考档位、档位（READ / WRITE / EXEC）、/init /review、令牌。
 //
 // 单独一个文件、没有顶层代码：DesktopLocalAgentTest 把它和检查程序一起编译、真起 node 跑。
 
@@ -16,7 +16,8 @@ import AppKit
 import CryptoKit
 import Foundation
 
-/// 用户在系统选框里选过的项目文件夹（存在偏好设置里，最多 20 个，最近选的在前）。本机代码只在这些里面跑
+/// 用户在系统选框里选过的项目文件夹（存在偏好设置里，最多 20 个，最近选的在前）。本机代码在这里跑；
+/// 另外 `~/.zhiqu` 里记录过、还在的（命令行 / 本机后端用过的）也算授权，见 PageView.authorizedFolder（第二百五十七轮）。
 final class LocalFolders {
     static let key = "localFolders"
     static let limit = 20
@@ -560,7 +561,7 @@ final class LocalAgent {
     }
 }
 
-/// 确认草稿时写进选过的项目文件夹。页面不可信：路径必须留在这个文件夹里，基线不符一个字节都不写。
+/// 确认草稿时写进这台电脑授权过的项目文件夹。页面不可信：路径必须留在这个文件夹里，基线不符一个字节都不写。
 /// 基线是第一次改它时磁盘上的 SHA-256（小写十六进制），文件本来没有是 `ABSENT`（和命令行草稿同一份）。
 enum LocalDrafts {
     static let absent = "ABSENT"

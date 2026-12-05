@@ -142,6 +142,13 @@ class DesktopLocalAgentTest {
                         && rememberedStatus.replace("\\/", "/").contains(rememberedReal),
                 "桥没有读取临时家目录中的历史文件夹：" + rememberedStatus);
         assertEquals("true", r.get("pick.panel"), "选文件夹的框能选文件");
+        // 第二百五十七轮：命令行 / 本机后端用过的文件夹不用再去系统框里选一次
+        assertTrue(r.get("bridge.historyRead").startsWith("historyRead:ok"),
+                "本机记录里的文件夹读不了：" + r.get("bridge.historyRead"));
+        assertTrue(r.get("bridge.historyRun").startsWith("historyRun:ok"),
+                "本机记录里的文件夹不能跑命令：" + r.get("bridge.historyRun"));
+        assertTrue(r.get("bridge.historyStatus").contains("\"running\":false"),
+                "本机记录里的文件夹跑完一轮后状态不对：" + r.get("bridge.historyStatus"));
         assertTrue(r.get("bridge.off").startsWith("off:err") && r.get("bridge.off").contains("档位"), r.get("bridge.off"));
         assertTrue(r.get("bridge.badToken").startsWith("badToken:err") && r.get("bridge.badToken").contains("令牌"), r.get("bridge.badToken"));
         assertTrue(r.get("bridge.run").startsWith("run:ok") && r.get("bridge.run").contains("local-1"), r.get("bridge.run"));

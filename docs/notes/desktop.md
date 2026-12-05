@@ -124,13 +124,13 @@ dmg 一百多 MB，超过 GitHub 单个文件的上限，也不能进 `static/`�
   run 里带 `local: { server, token }` 就是本机模式：模型、模型列表、远程工具直接走网站的网关（命令行的 `Api`），命令在本机系统沙箱里跑（`DesktopTools`），写只成草稿。
 - 令牌：页面用网页的登录态 `POST /api/access-tokens/desktop-code` 签一张（`DESKTOP_CODE`，12 小时，只认 `GET /api/harness/models`、`POST /api/harness/model/stream`、
   `GET /api/harness/tools`、`POST /api/harness/tools/call`），经 `zqLocal` 桥交给外壳、外壳经 stdin 交给宿主；宿主和外壳发给页面的每一行里出现令牌都换成 `zqp_…`。
-- 页面不可信，run 里要紧的字段外壳自己定：根目录只认用户在系统选框里选过的（`LocalFolders`，存偏好设置，不收 `/`、家目录和装着家目录的；路径用 `realpath` ——
+- 页面不可信，run 里要紧的字段外壳自己定：根目录只认这台电脑上选过 / 用过的文件夹（`LocalFolders` 存偏好设置，加上 `~/.zhiqu` 里命令行 / 本机后端记录过、还在、带 `.zhiqu` 的 —— 用户 2026-12-05「命令行里创建的为什么不能算？」定的，第二百五十七轮；都不收 `/`、家目录和装着家目录的；路径用 `realpath` ——
   `URL.resolvingSymlinksInPath` 会把 `/private/var` 写回 `/var`）、服务器是 `Server.url`、家目录、联网档（`defaults write com.zhiqu.quadrant sandboxNetwork off|local|on`，默认 on）。
 - 宿主的环境只有 `PATH`、`HOME`、`TMPDIR`、`LANG`（HOME / TMPDIR 是这一轮自己的空目录）；沙箱挡的家目录经 `run.home` 另给 —— 照宿主自己的 HOME 算会挡错地方。
 - 执行预算（第一百三十四轮）：默认 80 轮 / 600 秒，与服务器显式代码任务一致；`defaults write com.zhiqu.quadrant maxRounds N` 可调 1–120，共用 JS 宿主也接受到 120。`run` 回包带 `timeoutMs` / `maxRounds`，页面按外壳预算 +30 秒等待，不再固定 250 秒；外壳在预算 +15 秒叫停。
 - 叫停：stdin 一行 `{"type":"stop"}` → 5 秒 SIGTERM → 3 秒 SIGKILL；宿主收到 stop / SIGTERM / stdin 关掉都中断、收掉后台命令、照实交 result。应用退出时 SIGTERM。
 - 桥 `zqLocal`（带回复）：`status` / `pick` / `run` / `resume` / `ack` / `stop` / `say` / `answer` / `read` / `apply`；事件是 `window` 上的 `zq-local`（detail 是宿主的一行 + `runId`，最后一定有 `{type: 'exit'}`）。只认自己网站的主框架，只有主窗口接。
-  `apply` 把确认过的草稿写进选过的文件夹：相对路径、基线（SHA-256，没有文件是 `ABSENT`）不符就一个都不写；软链指到外面的不写。已经是要写的内容再确认一次算成功。
+  `apply` 把确认过的草稿写进这台电脑授权过的文件夹：相对路径、基线（SHA-256，没有文件是 `ABSENT`）不符就一个都不写；软链指到外面的不写。已经是要写的内容再确认一次算成功。
 - 结构化决策（第一百六十二轮）：新版页面在本机 run 里带 `userDecision: true`，外壳才给宿主回答能力。宿主 `question` 转给页面并记入快照；
   `answer` 只认当前运行中已登记的批次，外壳复核全部答案、方案编号、其他输入和长度，然后写 `question_result`。规范化后的相同答案幂等，冲突不覆盖；停止、终态和退出后拒收。
   `question_resolved` 也进 `resume` 快照；页面仍用输入框上方的 `decisionRuns` 面板，不调用服务器答案接口。新旧页面 / 外壳任一方没声明能力就不下发工具，退回文字提问。
@@ -141,7 +141,7 @@ dmg 一百多 MB，超过 GitHub 单个文件的上限，也不能进 `static/`�
 ## Windows 原生外壳的完整能力（第一百五十八轮）
 
 - `deploy/desktop/windows-shell/`：WebView2 主文档注入 `zqNotify` / `zqMini` / `zqLocal`，消息只认 `ServerConfig` 的 scheme + host + port；iframe 不注入。迷你窗没有 `zqLocal`。
-- `LocalAgent` 从 exe 的 `Zhiqu.Desktop.zhiqu-local.zip` 释放固定官方 Node 与 CLI，跑同一份 `code-host.js`。系统选目录由 `LocalFolders` 持久保存；`LocalDrafts` 校验相对路径、最终路径、SHA-256 基线，确认后才写盘。
+- `LocalAgent` 从 exe 的 `Zhiqu.Desktop.zhiqu-local.zip` 释放固定官方 Node 与 CLI，跑同一份 `code-host.js`。系统选目录由 `LocalFolders` 持久保存，再加上 `~/.zhiqu` 记录过、还在的（第二百五十七轮 macOS / Windows 同一条判据）；`LocalDrafts` 校验相对路径、最终路径、SHA-256 基线，确认后才写盘。
 - Windows auto / EXEC 档按用户要求走 `plainLaunch` 的 UTF-8 临时 `.cmd` + `cmd.exe`，**本机直接命令不是系统沙箱**，命令可访问当前用户的文件与网络。plan / manual 不直接执行任意 shell；干净环境、停止与 Job Object 进程树回收照常。模型和页面都标明这个区别。
 - `DesktopNotifications` 用 `NotifyIcon` 发系统气泡，点击回主窗。迷你窗与主窗共享 WebView2 Environment，加载发布版 `mini.html` / CSS / JS；DWM 提供透明背景，不能用 `TransparencyKey`（实测会鼠标穿透到桌面）。300×68 DIP、TopMost、不抢焦点、原生拖动、记位置。
 - `Updater` 读 `/api/desktop/downloads` 的 `windows` 项，数字版本段比较，同 origin 下载，强制大小 + SHA-256；用户点下载、再点重启。一次性 PowerShell 等进程退出，同卷 `.new` / `.old` 替换，失败恢复，成功重启并清理。
