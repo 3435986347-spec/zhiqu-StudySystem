@@ -42,7 +42,7 @@ class ChatRowDeleteTest {
         assertTrue(between(js, "function wireChatSidebar", "function openChatNotebook").contains("deleteChatNotebook("),
                 "三个点的菜单里没有删除");
         assertTrue(css.contains(".zq-chat-row-nested{"), "文件夹里的对话没有缩进成同一种行");
-        assertTrue(css.contains(".zq-local-folder-chats>.zq-chat-row-nested:first-child{margin-top:4px;}"),
+        assertTrue(css.contains(".zq-local-folder-chats-inner>.zq-chat-row-nested:first-child{margin-top:4px;}"),
                 "文件夹下面第一条对话的悬停底贴着文件夹那一行");
         assertTrue(between(js, "function listedFolderSession", "function sessionNotebook").contains("notebooksLoaded"),
                 "删掉的对话会因为本机还留着记录又出现在文件夹下面");
@@ -69,8 +69,11 @@ class ChatRowDeleteTest {
                 "只聊天时输入框上方的文件夹没有收起来");
         assertTrue(!between(js, "function paintChatOnly", "\n}").contains("zq-effort"),
                 "只聊天把思考档位也藏了（用户：只聊天也可以开思考档位）");
-        assertTrue(between(js, "function wireLocalChats", "function localChatLabel").contains("var already = !state.chatOnly"),
-                "只聊天时点文件夹会把它收起来，而不是回到文件夹");
+        // 第二百五十九轮改过理由：原来钉的是「只聊天时点文件夹是回到文件夹、不是收起」（var already = !state.chatOnly）。
+        // 用户要的是纯粹的折叠开关 —— 点一下展开、再点一下收起，和是不是只聊天、是不是当前工作区都无关。
+        String folderClick = between(js, "function wireLocalChats", "function localChatLabel");
+        assertTrue(folderClick.contains("toggleFolderOpen("), "点文件夹那一行没有走折叠开关");
+        assertTrue(!folderClick.contains("selectFolder("), "点文件夹那一行还在切换工作区");
     }
 
     @Test

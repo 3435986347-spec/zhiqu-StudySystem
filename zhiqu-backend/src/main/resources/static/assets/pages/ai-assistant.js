@@ -4704,7 +4704,8 @@ function folderSectionHtml() {
       var shown = (f.sessions || []).filter(listedFolderSession);
       // 和只聊天同一种行（第二百三十九轮）：悬停出三个点。原来是一个光秃秃的按钮，删不了、也改不了名。
       // 本机记录只删这一条会话，不删除工作区文件；由本机宿主再次检查路径和运行锁。
-      var chats = f.open ? (shown.length ? shown.map(function (s) {
+      // 收起时也把对话行画进 DOM（第二百五十九轮）：就地展开要有内容可展开，折叠动画也才有高度可过渡。
+      var chats = shown.length ? shown.map(function (s) {
         var on = state.localChatId === s.id && sameFolder(state.localChatFolder, f.path);
         var owner = sessionNotebook(s);
         return '<div class="zq-chat-row zq-chat-row-nested" data-local-row="' + esc(s.id) + '" data-local-folder="' + esc(f.path) + '"' + (on ? ' aria-current="true"' : '') + '>'
@@ -4713,15 +4714,16 @@ function folderSectionHtml() {
           + (owner ? '<button type="button" class="zq-chat-row-more" data-chat-more="' + owner.id + '" aria-label="对话操作" title="对话操作">' + icon('more-horizontal') + '</button>'
             : '<button type="button" class="zq-chat-row-more" data-local-more="' + esc(s.id) + '" data-local-folder="' + esc(f.path) + '" aria-label="对话操作" title="对话操作">' + icon('more-horizontal') + '</button>')
           + '</div>';
-      }).join('') : '<div class="zq-local-empty">这个文件夹里还没有对话</div>') : '';
+      }).join('') : '<div class="zq-local-empty">这个文件夹里还没有对话</div>';
       var current = !state.chatOnly && wsStatus && sameFolder(wsStatus.selectedRoot, f.path);
       return '<div class="zq-local-folder' + (f.open ? ' is-open' : '') + '">'
         + '<div class="zq-local-folder-row">'
         + '<button type="button" class="zq-local-folder-btn" data-folder="' + esc(f.path) + '" aria-expanded="' + (f.open ? 'true' : 'false') + '"' + (current ? ' aria-current="true"' : '') + ' title="' + esc(f.path) + '">'
+        + '<span class="zq-local-folder-caret" aria-hidden="true">' + icon('chevron-right') + '</span>'
         + icon('folder') + '<span>' + esc(f.name) + '</span></button>'
         + '<button type="button" class="zq-local-folder-add" data-folder-new="' + esc(f.path) + '" aria-label="在这个文件夹里新开一段聊天" title="在这个文件夹里新开一段聊天">' + icon('plus') + '</button>'
         + '</div>'
-        + '<div class="zq-local-folder-chats">' + chats + '</div></div>';
+        + '<div class="zq-local-folder-chats"><div class="zq-local-folder-chats-inner">' + chats + '</div></div></div>';
     }).join('');
   }
   html += '<button type="button" class="zq-local-folder-btn" data-add-folder="1">' + icon('plus') + '<span>添加文件夹</span></button>';
@@ -4990,15 +4992,7 @@ function wireLocalChats(host) {
     b.onclick = function () { openLocalChat(b.getAttribute('data-local-chat'), b.getAttribute('data-local-folder')); };
   });
   $all('[data-folder]', host).forEach(function (b) {
-    b.onclick = function () {
-      var path = b.getAttribute('data-folder');
-      // 只聊天时外壳那边仍选着这个文件夹，但页面上它不是当前的：点它是回到文件夹、展开，不是收起
-      var already = !state.chatOnly && wsStatus && sameFolder(wsStatus.selectedRoot, path);
-      if (!state.folderOpen) state.folderOpen = {};
-      state.folderOpen[path] = already ? !state.folderOpen[path] : true;
-      selectFolder(path);
-      loadLocalChats();
-    };
+    b.onclick = function () { toggleFolderOpen(b.getAttribute('data-folder'), b); };
   });
   $all('[data-folder-new]', host).forEach(function (b) {
     b.onclick = function (e) {
@@ -5014,6 +5008,22 @@ function wireLocalChats(host) {
       else loadLocalChats();
     });
   };
+}
+/**
+ * 点文件夹那一行：只管展开 / 收起（第二百五十九轮，照 Claude 的项目列表）。
+ * 不再切换工作区 —— 切过去靠点里面的对话，或行右边的加号。
+ * 就地改类和 aria-expanded，不重画整段侧栏：重画会把折叠动画吃掉。
+ */
+function toggleFolderOpen(path, button) {
+  if (!path) return;
+  if (!state.folderOpen) state.folderOpen = {};
+  var next = !state.folderOpen[path];
+  state.folderOpen[path] = next;
+  (state.folderBlocks || []).forEach(function (block) { if (sameFolder(block.path, path)) block.open = next; });
+  var wrap = button && button.closest ? button.closest('.zq-local-folder') : null;
+  if (!wrap) { renderChatSidebar(); return; }
+  wrap.classList.toggle('is-open', next);
+  button.setAttribute('aria-expanded', next ? 'true' : 'false');
 }
 function localChatLabel(current) {
   if (!state.localChatId || !state.localChatTitle) return '';

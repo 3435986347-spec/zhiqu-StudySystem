@@ -1099,8 +1099,16 @@ html[data-zq-mode="dark"] .zq-file-card:hover{background:#3A3A3C;}
 .zq-local-folder-row:hover .zq-local-folder-add,.zq-local-folder-row:focus-within .zq-local-folder-add{opacity:1;}
 .zq-local-folder-add:hover{background:var(--zq-card-soft);color:var(--zq-text);}
 .zq-local-folder-add .zq-icon{width:14px;height:14px;}
-.zq-local-folder-chats{display:none;}
-.zq-local-folder.is-open .zq-local-folder-chats{display:block;}
+/* 文件夹里的对话：收起 0fr、展开 1fr，过渡在 grid-template-rows 上（第二百五十九轮）。
+   收起时内层 visibility:hidden —— 高度为 0 的行仍然能被 Tab 聚焦、能被点。 */
+.zq-local-folder-chats{display:grid;grid-template-rows:0fr;transition:grid-template-rows .2s cubic-bezier(.19,1,.22,1);}
+.zq-local-folder.is-open .zq-local-folder-chats{grid-template-rows:1fr;}
+.zq-local-folder-chats-inner{min-height:0;overflow:hidden;visibility:hidden;transition:visibility 0s linear .2s;}
+.zq-local-folder.is-open .zq-local-folder-chats-inner{visibility:visible;transition:visibility 0s linear 0s;}
+.zq-local-folder-btn .zq-local-folder-caret{flex:none;display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;overflow:visible;color:var(--zq-text3);transition:transform .2s cubic-bezier(.19,1,.22,1);}
+.zq-local-folder-caret .zq-icon{width:14px;height:14px;color:var(--zq-text3);}
+.zq-local-folder.is-open .zq-local-folder-caret{transform:rotate(90deg);}
+@media (prefers-reduced-motion:reduce){.zq-local-folder-chats,.zq-local-folder-caret{transition:none;}}
 .zq-local-empty{margin:0 0 4px 26px;color:var(--zq-text3);font-size:var(--zq-fs-xs);line-height:1.5;}
 .zq-nb{padding:9px 11px;border:1px solid var(--zq-border-soft);border-radius:var(--zq-rs);background:var(--zq-card);cursor:pointer;}
 .zq-nb[aria-current="true"]{border-color:var(--zq-tint-strong);background:var(--zq-tint);}
@@ -1150,7 +1158,7 @@ html[data-zq-mode="dark"] .zq-file-card:hover{background:#3A3A3C;}
 .zq-chat-row-more:hover{background:transparent;color:var(--zq-text);}
 .zq-chat-row-more .zq-icon{width:14px;height:14px;}
 .zq-chat-row-nested{margin:0 0 2px 18px;}
-.zq-local-folder-chats>.zq-chat-row-nested:first-child{margin-top:4px;}
+.zq-local-folder-chats-inner>.zq-chat-row-nested:first-child{margin-top:4px;}
 .zq-side-head{display:flex;align-items:center;justify-content:space-between;gap:4px;}
 /* 「只聊天」标题会滚到吸顶收起按钮下面，给加号留出独立的点击位置。 */
 .zq-ai-side[data-zq-collapse="left"]:not(.zq-collapsed) #zq-local-chats>.zq-side-head{padding-right:32px;}
