@@ -2014,6 +2014,11 @@ function messageBodyHtml(m, i) {
       + '<div class="zq-trace-reveal">' + inner + '</div></details>';
   }
   if (legacy) body += '<div class="zq-msg-note">（命令行那一轮做了 ' + esc(legacy.count) + ' 步，旧的存档没有分步记下）</div>';
+  // 第二百六十二轮（用户：回答里完全没有输出时加一句说明）：这一行什么都没有、也不是还在进行中，就说一句，别空着
+  if (!me && !streaming && !String(steps + reason + body).trim()) {
+    var hiddenSteps = m.noOutput && m.hiddenSteps ? m.hiddenSteps : (m.steps && m.steps.steps ? m.steps.steps.length : 0);
+    body = '<div class="zq-msg-note">这一轮' + (hiddenSteps ? '做了 ' + hiddenSteps + ' 步，但' : '') + '没有输出。</div>';
+  }
   return steps + reason + body;
 }
 
@@ -5043,19 +5048,32 @@ function localTranscriptMessages(messages, sessionId) {
     apply_patch: ['patch', '打补丁'], delete_file: ['delete', '删除']
   };
   // 第二百六十轮：记录里每一轮模型调用是一条助手消息，只有工具调用、没有正文的那几条原来各画一条灰色
-  // 「做了 N 步」。现在它们不单独成一条，步骤留给下一条有正文的回答（用户定的）；一路没等到正文的就作废。
+  // 「做了 N 步」。现在它们不单独成一条，步骤留给下一条有正文的回答（用户定的）；一路没等到正文的，
+  // 整轮留一条说明（第二百六十二轮），步骤仍然不画。
   var out = [];
   var pending = [];
   var pendingDropped = 0;
+  var sawAssistant = false, emitted = false, lastRequestId = '';
+  function closeTurn() {
+    if (sawAssistant && !emitted) {
+      out.push({ role: 'assistant', content: '', requestId: lastRequestId, noOutput: true, hiddenSteps: pending.length });
+    }
+    pending = [];
+    pendingDropped = 0;
+    sawAssistant = false;
+    emitted = false;
+    lastRequestId = '';
+  }
   (messages || []).forEach(function (m, index) {
     if (!m || (m.role !== 'user' && m.role !== 'assistant')) return;
     var requestId = 'local:' + sessionId + ':' + index;
     if (m.role === 'user') {
-      pending = [];
-      pendingDropped = 0;   // 换了一个回合：前面没等到正文的步骤不再往后带
+      closeTurn();   // 换了一个回合：前面没等到正文的步骤不再往后带
       out.push({ role: 'user', content: m.content || '', requestId: requestId });
       return;
     }
+    sawAssistant = true;
+    lastRequestId = requestId;
     var result = { role: 'assistant', content: m.content || '', requestId: requestId };
     var saved = Array.isArray(m.steps) ? m.steps : m.steps && m.steps.steps;
     var steps = Array.isArray(saved) ? saved.filter(function (s) { return s && typeof s === 'object'; }).slice(0, 200) : [];
@@ -5086,8 +5104,10 @@ function localTranscriptMessages(messages, sessionId) {
     if (all.length) result.steps = { steps: all, dropped: pendingDropped + dropped };
     pending = [];
     pendingDropped = 0;
+    emitted = true;
     out.push(result);
   });
+  closeTurn();
   return out;
 }
 function openLocalChat(id, folderHint) {

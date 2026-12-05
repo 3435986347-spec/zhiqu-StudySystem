@@ -1,5 +1,6 @@
 // 本机reader的合同通过真实openLocalChat接入发布页面，不能再丢思考、调用和结果。
 // 第二百六十轮：没有正文的那几轮不再单独成一条，步骤合并到下一条有正文的回答上；灰色折叠只在模型有正文或还在进行时画。
+// 第二百六十二轮：整轮完全没有输出时留一条说明（原来那一行是空的 / 整条不画）。
 const assert = require('assert/strict');
 const fs = require('fs');
 const path = require('path');
@@ -13,6 +14,10 @@ const rows = [
   { role: 'assistant', content: '', toolCalls: [{ id: 'c2', name: 'search', arguments: '{"query":"TODO"}' }] },
   { role: 'assistant', content: '结论', steps: { steps: [{ id: 'saved', kind: 'read', title: '读取', status: 'ok', detail: { path: 'README.md' } }] }, toolCalls: [{ id: 'duplicate', name: 'read_file', arguments: '{"path":"README.md"}' }] },
   { role: 'assistant', content: '', toolCalls: [{ id: 'c3', name: 'read_file', arguments: '{"path":"package.json"}' }] },
+  // 第二个回合：只有工具调用和思考、没有一条有正文 —— 整轮没有输出
+  { role: 'user', content: '再看一眼' },
+  { role: 'assistant', content: '', toolCalls: [{ id: 'c9', name: 'shell', arguments: '{"command":"ls"}' }], toolResults: [{ id: 'c9', content: 'a b c' }] },
+  { role: 'assistant', content: '', reasoning: '再想想' },
 ];
 const ctx = vm.createContext({ console, Date, Promise, setTimeout, clearTimeout, setInterval, clearInterval, document: {}, window: {} });
 vm.runInContext(src, ctx);
@@ -31,7 +36,7 @@ ctx.fetchLocalTranscript = () => Promise.resolve({ messages: rows, earlier: true
 (async () => {
   ctx.openLocalChat('cli-1');
   await Promise.resolve(); await Promise.resolve();
-  assert.equal(state.messages.length, 2, '没有正文的那几轮不该各成一条');
+  assert.equal(state.messages.length, 4, '没有正文的那几轮不该各成一条；整轮没有输出的回合留一条说明');
   assert.equal(state.transcriptEarlier, true);
   const answer = state.messages[1];
   assert.equal(answer.role, 'assistant');
@@ -57,12 +62,25 @@ ctx.fetchLocalTranscript = () => Promise.resolve({ messages: rows, earlier: true
   const html = ctx.traceStepsHtml(answer.steps, answer.requestId);
   assert.ok(html.includes('&lt;img') && !html.includes('<img'), '工具输出变成了HTML');
 
-  // 灰色折叠：只有模型有正文、或这一轮还在进行中才画
+  // 第二个回合：整轮没有输出 —— 留一条说明，步骤不画
+  assert.equal(state.messages[2].role, 'user');
+  const quiet = state.messages[3];
+  assert.equal(quiet.role, 'assistant');
+  assert.equal(quiet.noOutput, true, '整轮没有输出的回合没有标记');
+  assert.equal(quiet.hiddenSteps, 2, '这一轮做了两步（命令 + 思考）');
+  const quietHtml = ctx.messageBodyHtml(quiet, 3);
+  assert.equal(quietHtml.includes('zq-trace-fold'), false, '没有输出的回合还在画灰色步骤行');
+  assert.ok(quietHtml.includes('这一轮做了 2 步，但没有输出。'), '没有输出时没有那句说明：' + quietHtml);
+
+  // 灰色折叠：只有模型有正文、或这一轮还在进行中才画；都没有就只留一句说明
   const withSteps = (extra) => Object.assign({ role: 'assistant', content: '', requestId: 'r-' + Math.random(),
     steps: { steps: [{ id: 'a', kind: 'run', title: '运行', status: 'ok', target: 'npm test' }] } }, extra);
-  assert.equal(ctx.messageBodyHtml(withSteps({ status: 'DONE' }), 0), '', '没有正文、已经结束的回答还在画灰色步骤行');
+  const noOut = ctx.messageBodyHtml(withSteps({ status: 'DONE' }), 0);
+  assert.equal(noOut.includes('zq-trace-fold'), false, '没有正文、已经结束的回答还在画灰色步骤行');
+  assert.ok(noOut.includes('这一轮做了 1 步，但没有输出。'), '没有输出时没有那句说明：' + noOut);
   assert.ok(ctx.messageBodyHtml(withSteps({ status: 'DONE', content: '改好了' }), 0).includes('zq-trace-fold'), '有正文的回答没画步骤折叠');
   assert.ok(ctx.messageBodyHtml(withSteps({ status: 'STREAMING' }), 0).includes('zq-trace-fold'), '进行中的回合看不到步骤了');
   assert.equal(ctx.messageBodyHtml({ role: 'user', content: '你好', steps: { steps: [{ id: 'a', kind: 'run' }] } }, 0).includes('zq-trace-fold'), false, '用户的话上面画了步骤');
+  assert.equal(ctx.messageBodyHtml({ role: 'user', content: '' }, 0).includes('没有输出'), false, '用户的话不该带那句说明');
   console.log('ALL-GREEN');
 })().catch((error) => { console.error(error); process.exitCode = 1; });
