@@ -6,53 +6,101 @@
   <title>知趣·象限 · AI 办公助手</title>
   <script>(function(){try{var h=document.documentElement,t=localStorage.getItem('zq.theme'),d=t==='dark'||(t!=='light'&&!!window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);h.setAttribute('data-zq-mode',d?'dark':'light');h.setAttribute('data-zq-accent',localStorage.getItem('zq.accent')==='gold'?'gold':'mono');}catch(e){}})();</script>
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="icon" type="image/png" href="assets/icons/icon-192.png?v=20261205-r268" sizes="192x192">
-  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=20261205-r268">
-  <link rel="manifest" href="manifest.json?v=20261205-r268">
+  <link rel="icon" type="image/png" href="assets/icons/icon-192.png?v=20261205-r269" sizes="192x192">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=20261205-r269">
+  <link rel="manifest" href="manifest.json?v=20261205-r269">
   <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0B0B0C" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="assets/zhiqu-ui.css?v=20261205-r268">
+  <link rel="stylesheet" href="assets/zhiqu-ui.css?v=20261205-r269">
   <style>
-    .zq-home{min-height:100vh;display:flex;flex-direction:column;background:var(--zq-bg,var(--zq-card-soft));color:var(--zq-text);}
+    /* 落地页的版式照 Claude 首页（用户 2026-12-06）：顶栏 → 首屏（大标题 + 周围一圈小截图卡片）→ 三栏编号 →
+       「让知趣替你干活」场景页签 → 一整天时间线 → 「换一种方式工作」→ 角色 / 任务那一句 → 命令行区 → 常见问题 → 结尾提问 → 页脚。
+       颜色、字号、字重都走 zhiqu-ui.css 里的令牌；body 里不写内联样式。 */
+    .zq-home{min-height:100vh;display:flex;flex-direction:column;background:var(--zq-bg);color:var(--zq-text);}
     .zq-home-bar{position:sticky;top:0;z-index:50;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 28px;background:color-mix(in srgb, var(--zq-card) 82%, transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--zq-border-soft);}
+    .zq-home-logo{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:var(--zq-fw-medium);letter-spacing:-.01em;color:inherit;text-decoration:none;}
+    .zq-home-logo .zq-mark{width:32px;height:32px;border-radius:8px;background:var(--zq-primary);color:var(--zq-on-primary);display:flex;align-items:center;justify-content:center;font-weight:var(--zq-fw-medium);font-size:15px;}
+    .zq-home-nav{display:flex;align-items:center;gap:22px;}
+    .zq-home-nav a{color:var(--zq-text2);font-size:var(--zq-fs-sm);text-decoration:none;}
+    .zq-home-nav a:hover{color:var(--zq-text);}
     .zq-home-actions{display:flex;align-items:center;gap:10px;}
     .zq-home-actions .zq-btn,.zq-home-actions .zq-btn-ghost{height:36px;}
     .zq-home-actions .zq-home-theme{width:36px;padding:0;}
-    .zq-home-logo{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:var(--zq-fw-medium);letter-spacing:-.01em;}
-    .zq-home-logo .zq-mark{width:32px;height:32px;border-radius:8px;background:var(--zq-primary);color:var(--zq-on-primary);display:flex;align-items:center;justify-content:center;font-weight:var(--zq-fw-medium);font-size:15px;}
-    .zq-home-main{flex:1;width:100%;max-width:1080px;margin:0 auto;padding:44px 28px 30px;}
-    .zq-hero{display:flex;flex-direction:column;align-items:center;text-align:center;gap:16px;padding:26px 0 40px;}
-    /* 断行（第七十七轮）：1440 宽时原来断成「……排得清晰 / 可控」，「可控」一个人在第二行。宽屏上只在标点、空格处断（keep-all）再让两行平衡 ——
-       只加平衡的话会断在「每一天 / 的事」中间。手机上不用 keep-all：一行放不下时 overflow-wrap 强行断开，320 宽时第三行以「，」开头 */
-    .zq-hero h1{margin:0;font-size:38px;line-height:1.18;font-weight:var(--zq-fw-medium);letter-spacing:-.02em;max-width:16em;text-wrap:balance;}
-    @media (min-width:561px){ .zq-hero h1{word-break:keep-all;} }
-    .zq-hero .zq-eyebrow{margin:0;}
-    .zq-hero p{margin:0;max-width:38em;font-size:15.5px;line-height:1.75;color:var(--zq-text2);word-break:keep-all;overflow-wrap:anywhere;text-wrap:pretty;}
-    .zq-hero-cta{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin-top:6px;}
+    .zq-home-main{flex:1;width:100%;max-width:1080px;margin:0 auto;padding:0 28px;}
+    .zq-display{font-family:var(--zq-fontDisplay);font-weight:var(--zq-fw-regular);letter-spacing:-.01em;}
+
+    /* ── 首屏：标题居中，小截图卡片散在两侧（宽屏绝对定位，窄屏落到标题下面排成一行） ── */
+    .zq-hero{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;gap:18px;padding:96px 0 72px;}
+    .zq-hero h1{margin:0;font-size:var(--zq-fs-display);line-height:1.12;text-wrap:balance;}
+    .zq-hero-lead{margin:0;max-width:34em;font-size:17px;line-height:1.7;color:var(--zq-text2);text-wrap:pretty;}
+    .zq-hero-cta{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin-top:10px;}
     .zq-hero-cta .zq-btn,.zq-hero-cta .zq-btn-ghost{height:44px;padding:0 24px;font-size:14.5px;}
-    .zq-hero-cta a.zq-btn-ghost{text-decoration:none;}
-    /* 首页轮播（第四十六轮重做）：上面一排页签、一行说明，图片干干净净放在框里（原来说明压在图片底部的深色渐变上、圆点也压在图上）；
-       几张图叠在同一格里淡入淡出；每张有浅、深两张图，跟着页面的明暗换 —— 看不见的那一套 display:none，懒加载的图就不下载 */
-    .zq-tour{display:flex;flex-direction:column;align-items:center;gap:var(--zq-sp-3);}
-    .zq-tour-cap{margin:0;min-height:1.6em;color:var(--zq-text2);font-size:var(--zq-fs-sm);line-height:1.6;text-align:center;}
-    /* 用 aspect-ratio 而不是固定 height：截图是 16:10，写死高度会在窄屏上把两侧裁掉，而被裁掉的恰好是侧边栏和右栏 —— 那正是要展示的东西 */
-    .zq-tour-frame{display:grid;width:100%;aspect-ratio:2048/1280;margin-top:var(--zq-sp-1);border:1px solid var(--zq-border);border-radius:var(--zq-rl);overflow:hidden;box-shadow:var(--zq-sh2);background:var(--zq-card-soft);}
-    .zq-tour-slide{grid-area:1/1;margin:0;min-width:0;opacity:0;visibility:hidden;transition:opacity .45s ease,visibility 0s linear .45s;}
-    .zq-tour-slide.is-on{opacity:1;visibility:visible;transition:opacity .45s ease,visibility 0s;}
-    .zq-tour-slide img{display:block;width:100%;height:100%;object-fit:cover;object-position:top left;}
+    .zq-hero-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;width:100%;margin-top:28px;}
+    .zq-hcard{margin:0;display:flex;flex-direction:column;gap:8px;text-align:left;}
+    .zq-hcard-shot{display:block;aspect-ratio:2048/1280;border:1px solid var(--zq-border);border-radius:var(--zq-rm);overflow:hidden;background:var(--zq-card-soft);box-shadow:var(--zq-sh2);}
+    .zq-hcard-shot img{display:block;width:100%;height:100%;object-fit:cover;object-position:top left;}
+    .zq-hcard figcaption{color:var(--zq-text3);font-size:var(--zq-fs-xs);line-height:1.4;}
     html[data-zq-mode="dark"] .zq-shot-light,html:not([data-zq-mode="dark"]) .zq-shot-dark{display:none;}
-    .zq-tour .zq-seg>button{height:30px;padding:0 14px;font-size:var(--zq-fs-sm);}
-    .zq-tour .zq-seg>button:focus-visible{outline:none;box-shadow:var(--zq-focus);}
-    @media (prefers-reduced-motion:reduce){ .zq-tour-slide,.zq-tour-slide.is-on{transition:none;} }
-    .zq-feat{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:34px;}
-    .zq-feat .zq-card{display:flex;flex-direction:column;gap:9px;}
-    /* 功能卡片的图标（第四十六轮：原来是四个 Unicode 符号放大到 28px，摆在一块灰底上） */
-    .zq-feat .zq-fimg{width:36px;height:36px;border-radius:var(--zq-rm);background:var(--zq-card-soft);display:flex;align-items:center;justify-content:center;color:var(--zq-text);}
-    .zq-feat .zq-fimg .zq-icon{width:18px;height:18px;}
-    .zq-feat h3{margin:0;font-size:15px;font-weight:var(--zq-fw-medium);}
-    .zq-feat p{margin:0;font-size:12.5px;line-height:1.6;color:var(--zq-text2);word-break:keep-all;overflow-wrap:anywhere;}
-    /* zhiqu code（命令行 coding agent）宣传区：仿 Claude Code 的落地页 —— 左边一句话 + 安装命令（点一下复制）+ 三步，右边一块终端。
-       终端不跟明暗走，一直是深色（终端本来的样子）；颜色只在这一块里定义 */
-    .zq-code{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:40px;align-items:center;margin-top:72px;padding:40px;border:1px solid var(--zq-border);border-radius:var(--zq-rl);background:var(--zq-card);scroll-margin-top:80px;}
+    /* 宽屏才把卡片散到两侧：位置按视口算（离屏幕边 24 / 104 像素），不会随容器宽度跑到屏幕外 */
+    @media (min-width:1240px){
+      .zq-hero-cards{position:absolute;inset:0;display:block;margin:0;pointer-events:none;}
+      .zq-hcard{position:absolute;width:186px;}
+      .zq-hcard-1{left:calc(50% - 50vw + 24px);top:64px;}
+      .zq-hcard-2{left:calc(50% - 50vw + 104px);top:268px;}
+      .zq-hcard-3{right:calc(50% - 50vw + 24px);top:96px;}
+      .zq-hcard-4{right:calc(50% - 50vw + 104px);top:300px;}
+    }
+
+    /* ── 三栏编号（01 / 02 / 03） ── */
+    .zq-sec{padding:72px 0;border-top:1px solid var(--zq-border-soft);}
+    .zq-sec-head{display:flex;flex-direction:column;gap:12px;align-items:center;text-align:center;margin-bottom:44px;}
+    .zq-sec-head h2{margin:0;font-size:var(--zq-fs-h2);line-height:1.2;}
+    .zq-sec-head p{margin:0;max-width:36em;color:var(--zq-text2);font-size:var(--zq-fs-md);line-height:1.7;text-wrap:pretty;}
+    .zq-sec-head.is-left{align-items:flex-start;text-align:left;margin-bottom:28px;}
+    .zq-cta-gap{margin-top:36px;}
+    .zq-visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;}
+    .zq-cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px;}
+    .zq-col .zq-num{display:block;margin-bottom:14px;color:var(--zq-text3);font-size:var(--zq-fs-xs);font-variant-numeric:tabular-nums;}
+    .zq-col h3{margin:0 0 10px;font-size:19px;line-height:1.35;font-weight:var(--zq-fw-medium);}
+    .zq-col p{margin:0;color:var(--zq-text2);font-size:var(--zq-fs-base);line-height:1.7;}
+
+    /* ── 场景页签（「让知趣替你干活」） ── */
+    .zq-roles-tabs{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-bottom:24px;}
+    .zq-roles-tabs button{height:34px;padding:0 16px;border:1px solid var(--zq-border);border-radius:999px;background:transparent;color:var(--zq-text2);font:var(--zq-fw-regular) var(--zq-fs-sm)/34px var(--zq-fontBody);cursor:pointer;}
+    .zq-roles-tabs button:hover{color:var(--zq-text);background:var(--zq-card-soft);}
+    .zq-roles-tabs button.on{background:var(--zq-primary);border-color:var(--zq-primary);color:var(--zq-on-primary);}
+    .zq-roles-tabs button:focus-visible{outline:none;box-shadow:var(--zq-focus);}
+    .zq-role-panel{padding:32px;border:1px solid var(--zq-border);border-radius:var(--zq-rl);background:var(--zq-card);text-align:center;}
+    .zq-role-panel[hidden]{display:none;}
+    .zq-role-panel h3{margin:0 0 10px;font-size:var(--zq-fs-xl);font-weight:var(--zq-fw-medium);}
+    .zq-role-panel p{margin:0 auto;max-width:34em;color:var(--zq-text2);font-size:var(--zq-fs-md);line-height:1.75;}
+
+    /* ── 一整天（时间线 + 一块演示卡） ── */
+    .zq-day{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:48px;align-items:center;}
+    .zq-day-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:20px;}
+    .zq-day-list li{display:grid;grid-template-columns:64px minmax(0,1fr);gap:16px;align-items:start;}
+    .zq-day-list .zq-at{color:var(--zq-text3);font-size:var(--zq-fs-xs);font-variant-numeric:tabular-nums;padding-top:4px;}
+    .zq-day-list h3{margin:0 0 6px;font-size:17px;font-weight:var(--zq-fw-medium);}
+    .zq-day-list p{margin:0;color:var(--zq-text2);font-size:var(--zq-fs-sm);line-height:1.7;}
+    .zq-demo{padding:26px;border:1px solid var(--zq-border);border-radius:var(--zq-rl);background:var(--zq-card-soft);}
+    .zq-demo-prompt{display:flex;align-items:flex-end;gap:12px;padding:16px;border:1px solid var(--zq-border);border-radius:var(--zq-rm);background:var(--zq-card);color:var(--zq-text);font-size:var(--zq-fs-base);line-height:1.7;}
+    .zq-demo-prompt .zq-caret{flex:none;width:2px;height:1.2em;background:var(--zq-text3);}
+    .zq-demo-note{margin:16px 0 0;color:var(--zq-text3);font-size:var(--zq-fs-xs);line-height:1.6;}
+
+    /* ── 角色 / 任务那一句 ── */
+    .zq-sentence{text-align:center;}
+    .zq-sentence h2{margin:0 0 32px;font-size:30px;line-height:1.3;}
+    .zq-sentence h2 em{font-style:normal;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:6px;text-decoration-color:var(--zq-border);}
+    .zq-pick{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) minmax(0,1fr);gap:24px;align-items:start;text-align:left;}
+    .zq-pick h3{margin:0 0 10px;font-size:var(--zq-fs-sm);font-weight:var(--zq-fw-medium);color:var(--zq-text3);}
+    .zq-pick ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;}
+    .zq-pick li{padding:8px 12px;border:1px solid var(--zq-border-soft);border-radius:var(--zq-rm);color:var(--zq-text2);font-size:var(--zq-fs-sm);}
+    .zq-pick li.on{border-color:var(--zq-tint-strong);background:var(--zq-tint);color:var(--zq-text);}
+    .zq-pick-card{padding:24px;border:1px solid var(--zq-border);border-radius:var(--zq-rl);background:var(--zq-card);text-align:center;}
+    .zq-pick-card strong{display:block;margin-bottom:8px;font-size:19px;font-weight:var(--zq-fw-medium);}
+    .zq-pick-card span{color:var(--zq-text2);font-size:var(--zq-fs-sm);line-height:1.7;}
+
+    /* ── zhiqu code（命令行 coding agent）：左边一句话 + 安装命令（点一下复制）+ 三步，右边一块终端。终端不跟明暗走 ── */
+    .zq-code{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:40px;align-items:center;padding:40px;border:1px solid var(--zq-border);border-radius:var(--zq-rl);background:var(--zq-card);scroll-margin-top:80px;}
     .zq-code-copy{display:flex;flex-direction:column;gap:var(--zq-sp-4);min-width:0;}
     .zq-code-copy .zq-eyebrow{margin:0;font-family:var(--zq-fontM);}
     .zq-code h2{margin:0;font-size:var(--zq-fs-prose-h1);line-height:1.25;font-weight:var(--zq-fw-medium);letter-spacing:-.02em;}
@@ -77,21 +125,74 @@
     .zq-code-feat h3{display:flex;align-items:center;gap:var(--zq-sp-2);margin:0 0 6px;font-size:var(--zq-fs-base);font-weight:var(--zq-fw-medium);}
     .zq-code-feat h3 .zq-icon{width:16px;height:16px;}
     .zq-code-feat p{margin:0;font-size:var(--zq-fs-xs);line-height:1.65;color:var(--zq-text2);}
-    @media (max-width:900px){ .zq-code{grid-template-columns:minmax(0,1fr);padding:28px;gap:28px;} .zq-code-feat{grid-template-columns:repeat(2,minmax(0,1fr));} }
-    @media (max-width:560px){ .zq-code{padding:20px;margin-top:48px;} .zq-code h2{font-size:var(--zq-fs-2xl);} .zq-code-install{padding-left:12px;font-size:var(--zq-fs-xs);} .zq-code-feat{grid-template-columns:1fr;} }
-    @media (max-width:400px){ .zq-code{padding:16px;} .zq-code-install{font-size:var(--zq-fs-2xs);} .zq-code-install .zq-btn-ghost{width:34px;padding:0;} #zq-code-copy-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;} }
-    .zq-home-foot{border-top:1px solid var(--zq-border-soft);padding:20px 28px;text-align:center;font-size:12px;color:var(--zq-text3);}
-    .zq-home-foot .zq-beian{margin-top:6px;}
+
+    /* ── 常见问题（原生 details，样式表里画「+」） ── */
+    .zq-faq{max-width:760px;margin:0 auto;}
+    .zq-faq details{border-bottom:1px solid var(--zq-border-soft);}
+    .zq-faq summary{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px 4px;cursor:pointer;list-style:none;font-size:17px;font-weight:var(--zq-fw-medium);}
+    .zq-faq summary::-webkit-details-marker{display:none;}
+    .zq-faq summary::after{content:"+";flex:none;color:var(--zq-text3);font-size:20px;font-weight:var(--zq-fw-regular);line-height:1;}
+    .zq-faq details[open] summary::after{content:"–";}
+    .zq-faq p{margin:0 0 20px;padding-right:32px;color:var(--zq-text2);font-size:var(--zq-fs-base);line-height:1.75;}
+
+    /* ── 结尾提问 ── */
+    .zq-ask{display:flex;flex-direction:column;align-items:center;gap:20px;text-align:center;padding:96px 0 84px;}
+    .zq-ask h2{margin:0;font-size:38px;line-height:1.2;}
+    .zq-ask-form{display:flex;align-items:center;gap:10px;width:100%;max-width:560px;padding:8px 8px 8px 20px;border:1px solid var(--zq-border);border-radius:999px;background:var(--zq-card);}
+    .zq-ask-form input{flex:1;min-width:0;border:none;outline:none;background:transparent;color:var(--zq-text);font:var(--zq-fw-regular) var(--zq-fs-md)/1.6 var(--zq-fontBody);}
+    .zq-ask-form input::placeholder{color:var(--zq-text3);}
+    .zq-ask-form .zq-btn{flex:none;height:40px;padding:0 20px;border-radius:999px;}
+
+    .zq-home-foot{border-top:1px solid var(--zq-border-soft);padding:28px;}
+    .zq-home-foot-in{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;max-width:1080px;margin:0 auto;}
+    .zq-home-foot nav{display:flex;flex-wrap:wrap;gap:20px;}
+    .zq-home-foot nav a{color:var(--zq-text2);font-size:var(--zq-fs-sm);text-decoration:none;}
+    .zq-home-foot nav a:hover{color:var(--zq-text);}
+    .zq-home-foot .zq-beian{width:100%;text-align:center;font-size:var(--zq-fs-xs);color:var(--zq-text3);}
     .zq-home-foot .zq-beian a{color:inherit;text-decoration:none;}
     .zq-home-foot .zq-beian a:hover{color:var(--zq-text2);text-decoration:underline;}
-    @media (max-width:900px){ .zq-feat{grid-template-columns:repeat(2,minmax(0,1fr));} .zq-hero h1{font-size:30px;} }
-    @media (max-width:560px){ .zq-feat{grid-template-columns:1fr;} .zq-tour .zq-seg>button{padding:0 9px;font-size:var(--zq-fs-xs);} }
+
+    @media (max-width:900px){
+      .zq-home-nav{display:none;}
+      .zq-hero{padding:64px 0 48px;}
+      .zq-hero h1{font-size:38px;}
+      .zq-hero-cards{grid-template-columns:repeat(2,minmax(0,1fr));}
+      .zq-cols,.zq-pick{grid-template-columns:minmax(0,1fr);}
+      .zq-day{grid-template-columns:minmax(0,1fr);gap:28px;}
+      .zq-code{grid-template-columns:minmax(0,1fr);padding:28px;gap:28px;}
+      .zq-code-feat{grid-template-columns:repeat(2,minmax(0,1fr));}
+    }
+    @media (max-width:560px){
+      .zq-home-bar{padding:12px 16px;}
+      .zq-home-main{padding:0 16px;}
+      .zq-hero h1{font-size:30px;}
+      .zq-hero-lead{font-size:15.5px;}
+      .zq-sec{padding:52px 0;}
+      .zq-sec-head h2{font-size:var(--zq-fs-2xl);}
+      .zq-sentence h2,.zq-ask h2{font-size:var(--zq-fs-2xl);}
+      .zq-code{padding:20px;}
+      .zq-code-feat{grid-template-columns:1fr;}
+      .zq-code-install{padding-left:12px;font-size:var(--zq-fs-xs);}
+      .zq-ask-form{padding-left:16px;}
+    }
+    @media (max-width:400px){
+      .zq-home-actions .zq-btn,.zq-home-actions .zq-btn-ghost{padding:0 10px;}
+      .zq-code-install{font-size:var(--zq-fs-2xs);}
+      .zq-code-install .zq-btn-ghost{width:34px;padding:0;}
+      #zq-code-copy-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;}
+    }
   </style>
 </head>
 <body>
   <div class="zq-home">
     <header class="zq-home-bar">
-      <div class="zq-home-logo"><span class="zq-mark">知</span><span>知趣 · 象限</span></div>
+      <a class="zq-home-logo" href="/"><span class="zq-mark">知</span><span>知趣 · 象限</span></a>
+      <nav class="zq-home-nav" aria-label="首页导航">
+        <a href="#zq-steps">产品</a>
+        <a href="#zq-roles">能做什么</a>
+        <a href="#zhiqu-code">命令行</a>
+        <a href="#zq-faq">常见问题</a>
+      </nav>
       <div class="zq-home-actions">
         <button type="button" id="zq-home-theme" class="zq-btn-ghost zq-home-theme" title="切换深浅色" aria-label="切换深浅色"><span data-zq-icon="contrast"></span></button>
         <button type="button" class="zq-btn-ghost" data-auth="login">登录</button>
@@ -100,144 +201,308 @@
     </header>
 
     <main class="zq-home-main">
+      <!-- 首屏：大标题 + 一句话 + 两个按钮；四张真实界面截图做成小卡片散在两侧（浅、深各一套，跟着页面明暗换） -->
       <section class="zq-hero">
-        <p class="zq-eyebrow">AI 办公助手 · 用四象限管好工作和时间</p>
-        <h1>让 AI 帮你把每一天的事，<wbr>排得清晰可控</h1>
-        <p>跟 AI 说一句就能拆解任务、排出计划；用「重要 / 紧急」四象限定优先级，配合番茄钟、例行计划、提醒和知识 Wiki，让手上的事一件件落地。</p>
+        <h1 class="zq-display">把事情交给知趣</h1>
+        <p class="zq-hero-lead">交给它一件事，不只是问一句：零散的想法、纠缠的待办、跨周的项目，它拆成任务、排好先后、写进知识 Wiki。</p>
         <div class="zq-hero-cta">
-          <button type="button" class="zq-btn" data-auth="login">立即登录</button>
-          <button type="button" class="zq-btn-ghost" data-auth="register">注册新账号</button>
+          <button type="button" class="zq-btn" data-auth="register">开始使用</button>
           <button type="button" class="zq-btn-ghost" data-zq-download><span data-zq-icon="download"></span>下载桌面版</button>
-          <a class="zq-btn-ghost" href="#zhiqu-code"><span data-zq-icon="terminal"></span>获取 zhiqu code</a>
         </div>
-      </section>
-
-      <!--
-        真实界面截图（数据是示例账号的），浅色、深色各一套。先用 deploy/desktop/shots/seed-demo.js 建示例账号，再用 Snapshot.swift 重出（用法在 seed-demo.js 开头）：
-        它加载真的页面（注入 token 过登录守卫）再用 WKWebView 截，所以图和线上永远一致。
-        换了界面之后记得重跑一次，否则首页展示的是旧版本的样子（第四十六轮之前的四张一直是 10 月 4 日改版前的样子）。
-      -->
-      <section class="zq-tour" id="zq-tour" aria-label="产品界面">
-        <div class="zq-seg" role="tablist" aria-label="看哪一页">
-          <button type="button" role="tab" id="zq-tour-tab-0" aria-controls="zq-tour-slide-0" aria-selected="true" tabindex="0" class="on">AI 助手</button>
-          <button type="button" role="tab" id="zq-tour-tab-1" aria-controls="zq-tour-slide-1" aria-selected="false" tabindex="-1">看板</button>
-          <button type="button" role="tab" id="zq-tour-tab-2" aria-controls="zq-tour-slide-2" aria-selected="false" tabindex="-1">任务</button>
-          <button type="button" role="tab" id="zq-tour-tab-3" aria-controls="zq-tour-slide-3" aria-selected="false" tabindex="-1">知识 Wiki</button>
-        </div>
-        <p class="zq-tour-cap" id="zq-tour-cap">说一句，帮你按四象限理清这周的先后 —— 回答里带着表格和今天的安排</p>
-        <div class="zq-tour-frame">
-          <figure class="zq-tour-slide is-on" id="zq-tour-slide-0" role="tabpanel" aria-labelledby="zq-tour-tab-0" data-cap="说一句，帮你按四象限理清这周的先后 —— 回答里带着表格和今天的安排">
-            <img class="zq-shot-light" src="assets/shots/ai-assistant-light.webp?v=20261205-r268" alt="AI 助手：整理今天工作的先后顺序，下方输入区与对话同宽" width="2048" height="1280" loading="lazy" decoding="async">
-            <img class="zq-shot-dark" src="assets/shots/ai-assistant-dark.webp?v=20261205-r268" alt="AI 助手：整理今天工作的先后顺序，下方输入区与对话同宽" width="2048" height="1280" loading="lazy" decoding="async">
+        <div class="zq-hero-cards">
+          <figure class="zq-hcard zq-hcard-1">
+            <span class="zq-hcard-shot">
+              <img class="zq-shot-light" src="assets/shots/ai-assistant-light.webp?v=20261205-r269" alt="AI 助手：整理今天工作的先后顺序" width="2048" height="1280" loading="lazy" decoding="async">
+              <img class="zq-shot-dark" src="assets/shots/ai-assistant-dark.webp?v=20261205-r269" alt="AI 助手：整理今天工作的先后顺序" width="2048" height="1280" loading="lazy" decoding="async">
+            </span>
+            <figcaption>AI 助手</figcaption>
           </figure>
-          <figure class="zq-tour-slide" id="zq-tour-slide-1" role="tabpanel" aria-labelledby="zq-tour-tab-1" data-cap="先看今天，再看本周：今日待办、本周日历、番茄钟、临近的截止时间">
-            <img class="zq-shot-light" src="assets/shots/dashboard-light.webp?v=20261205-r268" alt="看板：今日待办、本周日历、番茄钟和临近截止的事" width="2048" height="1280" loading="lazy" decoding="async">
-            <img class="zq-shot-dark" src="assets/shots/dashboard-dark.webp?v=20261205-r268" alt="看板：今日待办、本周日历、番茄钟和临近截止的事" width="2048" height="1280" loading="lazy" decoding="async">
+          <figure class="zq-hcard zq-hcard-2">
+            <span class="zq-hcard-shot">
+              <img class="zq-shot-light" src="assets/shots/dashboard-light.webp?v=20261205-r269" alt="看板：今日待办、本周日历、番茄钟和临近截止的事" width="2048" height="1280" loading="lazy" decoding="async">
+              <img class="zq-shot-dark" src="assets/shots/dashboard-dark.webp?v=20261205-r269" alt="看板：今日待办、本周日历、番茄钟和临近截止的事" width="2048" height="1280" loading="lazy" decoding="async">
+            </span>
+            <figcaption>看板</figcaption>
           </figure>
-          <figure class="zq-tour-slide" id="zq-tour-slide-2" role="tabpanel" aria-labelledby="zq-tour-tab-2" data-cap="重要与紧急一眼分清，截止时间、提醒、状态都在一张表里">
-            <img class="zq-shot-light" src="assets/shots/tasks-light.webp?v=20261205-r268" alt="任务列表：按四象限标注的任务、截止时间与状态" width="2048" height="1280" loading="lazy" decoding="async">
-            <img class="zq-shot-dark" src="assets/shots/tasks-dark.webp?v=20261205-r268" alt="任务列表：按四象限标注的任务、截止时间与状态" width="2048" height="1280" loading="lazy" decoding="async">
+          <figure class="zq-hcard zq-hcard-3">
+            <span class="zq-hcard-shot">
+              <img class="zq-shot-light" src="assets/shots/tasks-light.webp?v=20261205-r269" alt="任务列表：按四象限标注的任务、截止时间与状态" width="2048" height="1280" loading="lazy" decoding="async">
+              <img class="zq-shot-dark" src="assets/shots/tasks-dark.webp?v=20261205-r269" alt="任务列表：按四象限标注的任务、截止时间与状态" width="2048" height="1280" loading="lazy" decoding="async">
+            </span>
+            <figcaption>任务</figcaption>
           </figure>
-          <figure class="zq-tour-slide" id="zq-tour-slide-3" role="tabpanel" aria-labelledby="zq-tour-tab-3" data-cap="资料、决定和偏好沉淀成页，双链互联；AI 的长期记忆有据可查">
-            <img class="zq-shot-light" src="assets/shots/knowledge-wiki-light.webp?v=20261205-r268" alt="知识 Wiki：点击正文编辑、可选只读开关、网址与 JSON 附件预览" width="2048" height="1280" loading="lazy" decoding="async">
-            <img class="zq-shot-dark" src="assets/shots/knowledge-wiki-dark.webp?v=20261205-r268" alt="知识 Wiki：点击正文编辑、可选只读开关、网址与 JSON 附件预览" width="2048" height="1280" loading="lazy" decoding="async">
+          <figure class="zq-hcard zq-hcard-4">
+            <span class="zq-hcard-shot">
+              <img class="zq-shot-light" src="assets/shots/knowledge-wiki-light.webp?v=20261205-r269" alt="知识 Wiki：正文编辑、目录与附件预览" width="2048" height="1280" loading="lazy" decoding="async">
+              <img class="zq-shot-dark" src="assets/shots/knowledge-wiki-dark.webp?v=20261205-r269" alt="知识 Wiki：正文编辑、目录与附件预览" width="2048" height="1280" loading="lazy" decoding="async">
+            </span>
+            <figcaption>知识 Wiki</figcaption>
           </figure>
         </div>
       </section>
 
-      <section class="zq-feat">
-        <article class="zq-card"><div class="zq-fimg" data-zq-icon="sparkles"></div><h3>AI 办公助手</h3><p>对话拆解任务、排出计划；上传资料、PDF、截图识别日程。写进日历和知识库之前都先给你确认。</p></article>
-        <article class="zq-card"><div class="zq-fimg" data-zq-icon="layout-dashboard"></div><h3>四象限看板</h3><p>按重要与紧急划分任务，配合番茄钟专注，到点在页面里提醒，进度一目了然。</p></article>
-        <article class="zq-card"><div class="zq-fimg" data-zq-icon="book-open"></div><h3>知识 Wiki</h3><p>沉淀资料、决定和偏好，双链互联，AI 的长期记忆可追溯。</p></article>
-        <article class="zq-card"><div class="zq-fimg" data-zq-icon="copy"></div><h3>参考计划</h3><p>套用别人分享的计划模板，一键生成到自己的日历。</p></article>
-      </section>
-
-      <section class="zq-code" id="zhiqu-code" aria-labelledby="zq-code-title">
-        <div class="zq-code-copy">
-          <p class="zq-eyebrow">zhiqu code · 命令行 coding agent</p>
-          <h2 id="zq-code-title">在终端里，让 AI 直接动手写代码</h2>
-          <p class="zq-code-lead">读代码、搜代码、改文件、跑测试，一句话交给它。循环和工具跑在你自己的电脑上，模型、登录和你的知识 Wiki、记忆和网页版是同一个账号。</p>
-          <div class="zq-code-install">
-            <code id="zq-code-cmd">npm install -g zhiqu</code>
-            <button type="button" class="zq-btn-ghost" id="zq-code-copy-btn" aria-describedby="zq-code-cmd"><span data-zq-icon="copy"></span><span id="zq-code-copy-label">复制</span></button>
+      <section class="zq-sec" id="zq-steps">
+        <div class="zq-cols">
+          <div class="zq-col">
+            <span class="zq-num">01</span>
+            <h3>把待办从桌上拿走</h3>
+            <p>跟 AI 说一句，它把零散的事拆成任务、排出先后。计划先成草稿，你确认了才落地。</p>
           </div>
-          <ol class="zq-code-steps">
-            <li>1. 安装：<code>npm install -g zhiqu</code>（Node.js 18.17 以上）</li>
-            <li>2. 登录：<code>zhiqu login</code>，浏览器里确认一下，不碰你的密码</li>
-            <li>3. 开工：<code>cd 你的项目 &amp;&amp; zhiqu</code></li>
-          </ol>
-          <div class="zq-code-links">
-            <a href="https://www.npmjs.com/package/zhiqu" target="_blank" rel="noopener noreferrer">在 npm 上查看</a>
-            <a href="https://npmmirror.com/package/zhiqu" target="_blank" rel="noopener noreferrer">国内镜像（npmmirror）</a>
+          <div class="zq-col">
+            <span class="zq-num">02</span>
+            <h3>把想法变成能落地的安排</h3>
+            <p>用「重要 / 紧急」四象限定优先级，番茄钟、例行计划和提醒把事一件件做完。</p>
+          </div>
+          <div class="zq-col">
+            <span class="zq-num">03</span>
+            <h3>让它越用越懂你</h3>
+            <p>资料、决定和偏好沉淀进知识 Wiki；长期记忆一条条提议给你，你点头才写进去。</p>
           </div>
         </div>
-        <div class="zq-term" role="img" aria-label="终端示例：在项目里运行 zhiqu，让它给登录接口加限流，它读文件、修改、跑测试后给出结论">
-          <div class="zq-term-bar" aria-hidden="true"><i></i><i></i><i></i><span>~/my-project</span></div>
-<pre aria-hidden="true"><span class="d">$</span> zhiqu
-<span class="p">zhiqu code</span> <span class="d">· 档位 ask · 工作区 ~/my-project</span>
+      </section>
 
-<span class="p">&gt;</span> 给登录接口加上限流，同一 IP 每分钟最多 5 次
-
-<span class="d">  读取</span>  src/auth/login.js
-<span class="d">  搜索</span>  rateLimit
-<span class="d">  修改</span>  src/auth/login.js  <span class="a">+18</span> <span class="r">-2</span>
-<span class="d">  运行</span>  npm test  <span class="ok">通过</span>
-
-已加上限流：超过次数返回 429 和重试时间，
-原有测试全部通过，新增了两条限流的测试。</pre>
+      <section class="zq-sec" id="zq-roles">
+        <div class="zq-sec-head">
+          <h2 class="zq-display">让知趣替你干活</h2>
+          <p>把一件具体的事交出去：它自己去看资料、动手做、回来汇报。你不用一步步盯着。</p>
         </div>
-        <div class="zq-code-feat">
-          <div><h3><span data-zq-icon="terminal"></span>跑在你的电脑上</h3><p>读、搜、改文件、跑命令都在本机工作区里；默认模型 Key 只存在服务器。</p></div>
-          <div><h3><span data-zq-icon="shield"></span>系统沙箱</h3><p>macOS / Linux 上命令只能写工作区，读不到家目录；plan、ask、auto 三档权限。</p></div>
-          <div><h3><span data-zq-icon="code"></span>exec 与 review</h3><p><code>zhiqu exec</code> 放进脚本和 CI，<code>zhiqu review</code> 帮你看改动、分出轻重。</p></div>
-          <div><h3><span data-zq-icon="sparkles"></span>直连自己的模型</h3><p>内网、公司网关、任何 OpenAI 兼容或 Anthropic 接口，配一次就不用登录。</p></div>
+        <div class="zq-roles-tabs" role="tablist" aria-label="用在什么地方">
+          <button type="button" role="tab" id="zq-role-tab-0" aria-controls="zq-role-panel-0" aria-selected="true" tabindex="0" class="on">全部</button>
+          <button type="button" role="tab" id="zq-role-tab-1" aria-controls="zq-role-panel-1" aria-selected="false" tabindex="-1">汇报</button>
+          <button type="button" role="tab" id="zq-role-tab-2" aria-controls="zq-role-panel-2" aria-selected="false" tabindex="-1">邮件</button>
+          <button type="button" role="tab" id="zq-role-tab-3" aria-controls="zq-role-panel-3" aria-selected="false" tabindex="-1">会议</button>
+          <button type="button" role="tab" id="zq-role-tab-4" aria-controls="zq-role-panel-4" aria-selected="false" tabindex="-1">项目</button>
+          <button type="button" role="tab" id="zq-role-tab-5" aria-controls="zq-role-panel-5" aria-selected="false" tabindex="-1">复盘</button>
         </div>
+        <div class="zq-role-panel" id="zq-role-panel-0" role="tabpanel" aria-labelledby="zq-role-tab-0">
+          <h3>从一句口头交代，到一张能执行的清单</h3>
+          <p>中间那几步它自己做：读你的任务和 Wiki、拆成几条、排好先后、给出草稿。</p>
+        </div>
+        <div class="zq-role-panel" id="zq-role-panel-1" role="tabpanel" aria-labelledby="zq-role-tab-1" hidden>
+          <h3>季度汇报不再从零开始</h3>
+          <p>它读得到你这周做了什么、哪些事还没结，先给大纲，再把数据口径和图表清单列出来。</p>
+        </div>
+        <div class="zq-role-panel" id="zq-role-panel-2" role="tabpanel" aria-labelledby="zq-role-tab-2" hidden>
+          <h3>报价邮件、跟进邮件，一次把模板定下来</h3>
+          <p>把要说的几点讲清楚，它写成草稿；以后同类邮件照着改，不用每次重写。</p>
+        </div>
+        <div class="zq-role-panel" id="zq-role-panel-3" role="tabpanel" aria-labelledby="zq-role-tab-3" hidden>
+          <h3>会前把材料收齐，会后把纪要变成任务</h3>
+          <p>会上提到的事直接进四象限，带上截止时间；该提醒的到点提醒。</p>
+        </div>
+        <div class="zq-role-panel" id="zq-role-panel-4" role="tabpanel" aria-labelledby="zq-role-tab-4" hidden>
+          <h3>一个项目一条线</h3>
+          <p>需求、决定和里程碑写进知识 Wiki，双链互联；隔一周接着做，也不用从头讲一遍。</p>
+        </div>
+        <div class="zq-role-panel" id="zq-role-panel-5" role="tabpanel" aria-labelledby="zq-role-tab-5" hidden>
+          <h3>每周复盘有据可查</h3>
+          <p>专注了多久、完成了多少、哪些事一直没动，看板和专注统计都给你摆出来。</p>
+        </div>
+      </section>
+
+      <section class="zq-sec">
+        <div class="zq-day">
+          <div>
+            <div class="zq-sec-head is-left">
+              <h2 class="zq-display">一整天都有它</h2>
+              <p>早上把今天的事说清楚，中午把会上定的变成任务，傍晚把没做完的挪到明天。</p>
+            </div>
+            <ul class="zq-day-list">
+              <li><span class="zq-at">08:00</span><div><h3>早间汇总</h3><p>今天要做的、临近截止的，一次说完；该提醒的到点提醒。</p></div></li>
+              <li><span class="zq-at">12:00</span><div><h3>会后拆任务</h3><p>把纪要里的事拆成任务、按四象限排好，草稿等你确认。</p></div></li>
+              <li><span class="zq-at">16:00</span><div><h3>收尾</h3><p>没做完的挪到明天，专注记录和完成情况顺手记上。</p></div></li>
+            </ul>
+          </div>
+          <div class="zq-demo">
+            <div class="zq-demo-prompt"><span>把这周的事排一下，周五之前要交季度汇报。</span><span class="zq-caret" aria-hidden="true"></span></div>
+            <p class="zq-demo-note">它会先回你一张计划草稿：哪几件重要且紧急、哪几件可以放到周五下午。你逐条改完再确认。</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="zq-sec">
+        <div class="zq-sec-head">
+          <h2 class="zq-display">换一种方式工作</h2>
+        </div>
+        <div class="zq-cols">
+          <div class="zq-col">
+            <span class="zq-num">01</span>
+            <h3>不用想措辞</h3>
+            <p>说人话就行：「把这周的事排一下」。要不要拆计划、要不要建任务，它自己判断。</p>
+          </div>
+          <div class="zq-col">
+            <span class="zq-num">02</span>
+            <h3>你有最终决定权</h3>
+            <p>AI 写的计划、任务、Wiki 改动和长期记忆，一律先成草稿；你确认了才落地。</p>
+          </div>
+          <div class="zq-col">
+            <span class="zq-num">03</span>
+            <h3>不用从头再来</h3>
+            <p>知识 Wiki 和长期记忆留着上下文；隔一段时间回来，它还记得你上次做到哪。</p>
+          </div>
+        </div>
+        <div class="zq-hero-cta zq-cta-gap">
+          <a class="zq-btn-ghost" href="#zq-roles">看看它能做什么</a>
+        </div>
+      </section>
+
+      <section class="zq-sec zq-sentence">
+        <h2 class="zq-display">我是做<em>市场</em>的，要做<em>季度汇报</em>。</h2>
+        <div class="zq-pick">
+          <div>
+            <h3>角色</h3>
+            <ul>
+              <li class="on">市场</li>
+              <li>销售</li>
+              <li>财务</li>
+              <li>人力</li>
+              <li>法务</li>
+              <li>产品</li>
+            </ul>
+          </div>
+          <div class="zq-pick-card">
+            <strong>季度汇报</strong>
+            <span>把这周做的事、还没结的事和关键数据整理成一份大纲；图表清单单独列出来。</span>
+          </div>
+          <div>
+            <h3>事情</h3>
+            <ul>
+              <li class="on">季度汇报</li>
+              <li>客户邮件</li>
+              <li>会议纪要</li>
+              <li>周报</li>
+              <li>复盘</li>
+              <li>目标草案</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- zhiqu code（命令行 coding agent）宣传区：仿 Claude Code 的落地页 —— 左边一句话 + 安装命令（点一下复制）+ 三步，右边一块终端 -->
+      <section class="zq-sec">
+        <div class="zq-code" id="zhiqu-code">
+          <div class="zq-code-copy">
+            <p class="zq-eyebrow">zhiqu code</p>
+            <h2>在终端里把活交给它</h2>
+            <p class="zq-code-lead">循环和工具跑在你自己电脑上，模型、登录和数据在服务器。读文件、改代码、跑命令，每一步都看得见。</p>
+            <div class="zq-code-install">
+              <code id="zq-code-cmd">npm install -g zhiqu</code>
+              <button type="button" id="zq-code-copy-btn" class="zq-btn-ghost" aria-label="复制安装命令" title="复制安装命令"><span data-zq-icon="copy"></span><span id="zq-code-copy-label">复制</span></button>
+            </div>
+            <ol class="zq-code-steps">
+              <li>1. 在网页注册并配好模型，然后 <code>zhiqu login</code></li>
+              <li>2. 进你的项目目录，敲 <code>zhiqu</code> 开一段会话</li>
+              <li>3. 三档权限：<code>plan</code> 只读、<code>ask</code> 逐个确认、<code>auto</code> 全自动</li>
+            </ol>
+            <div class="zq-code-links">
+              <a href="#zq-faq">常见问题</a>
+              <a href="#zq-steps">产品</a>
+            </div>
+          </div>
+          <div class="zq-term" aria-label="终端示例">
+            <div class="zq-term-bar"><i></i><i></i><i></i><span>zhiqu — ~/work/官网改版</span></div>
+<pre><span class="d">$</span> zhiqu
+<span class="p">▌</span> 把首页的转化率排查一下，先看数据再动手。
+
+<span class="d">思考中…</span>
+<span class="a">● 读取</span> src/pages/Home.tsx
+<span class="a">● 搜索</span> "conversion" <span class="d">（3 处）</span>
+<span class="a">● 运行</span> npm run analyze
+
+<span class="ok">✓ 已新建</span> docs/转化率排查.md
+<span class="ok">✓ 已修改</span> src/pages/Home.tsx <span class="d">（+12 −4）</span>
+
+排查完了：首屏的「免费试用」按钮在手机上被挤到折叠线以下，
+我把它提到了首屏，文档里写了依据和下一步。
+<span class="d">做了什么：读了 3 个文件 · 跑了 1 条命令 · 改了 1 个文件</span></pre>
+          </div>
+          <div class="zq-code-feat">
+            <div><h3><span data-zq-icon="terminal"></span>在本机跑</h3><p>循环和工具都在你的电脑上，服务器只管登录、模型和存档。</p></div>
+            <div><h3><span data-zq-icon="shield"></span>系统沙箱</h3><p>命令只能写这个文件夹，读不到家目录；联网默认开，可以关。</p></div>
+            <div><h3><span data-zq-icon="users"></span>子 agent</h3><p>并行分头查：只读的探索、写活的同主 agent 一档。</p></div>
+            <div><h3><span data-zq-icon="file-code"></span>自己的模型</h3><p>也能直连你自己的模型，配了就不连服务器、不用登录。</p></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="zq-sec" id="zq-faq">
+        <div class="zq-sec-head">
+          <h2 class="zq-display">常见问题</h2>
+        </div>
+        <div class="zq-faq">
+          <details>
+            <summary>知趣能替我做什么？</summary>
+            <p>拆任务、排计划、写知识 Wiki、记长期记忆、到点提醒，也能把一份资料切成可检索的片段。写下来的东西都要你确认才生效。</p>
+          </details>
+          <details>
+            <summary>计划会直接写进我的任务吗？</summary>
+            <p>不会。AI 写的计划、任务、例行计划、Wiki 改动和长期记忆都先成草稿，你确认了才落地。</p>
+          </details>
+          <details>
+            <summary>AI 能读到我的哪些数据？</summary>
+            <p>只读你允许的：你的任务、知识 Wiki 和对话记录。代码工作区默认关闭，打开后也只在本机回环地址上生效。</p>
+          </details>
+          <details>
+            <summary>支持哪些模型？</summary>
+            <p>系统模型加上你自己的模型：OpenAI 兼容、Anthropic、Gemini、Ollama、vLLM 都可以接。</p>
+          </details>
+          <details>
+            <summary>需要下载桌面应用吗？</summary>
+            <p>网页就能用。桌面应用多出系统通知、迷你番茄钟和本机代码助手；它打开的是同一个网站，同一账号、同一份数据。</p>
+          </details>
+          <details>
+            <summary>命令行 zhiqu 是什么？</summary>
+            <p>一个跑在你自己电脑上的 coding agent：循环和工具在本机，模型、登录和数据在服务器。生成的任务和 Wiki 改动仍是草稿，在网页里确认。</p>
+          </details>
+        </div>
+      </section>
+
+      <section class="zq-ask">
+        <h2 class="zq-display">不知道从哪开始？问问知趣。</h2>
+        <form class="zq-ask-form" id="zq-ask-form">
+          <label class="zq-visually-hidden" for="zq-ask-input">今天想先处理什么</label>
+          <input id="zq-ask-input" type="text" placeholder="今天想先处理什么？" autocomplete="off">
+          <button type="submit" class="zq-btn" data-auth="login">开始</button>
+        </form>
       </section>
     </main>
 
     <footer class="zq-home-foot">
-      <div>知趣·象限 · AI 办公助手 · 让每一天的安排都清晰可控</div>
-      <div class="zq-beian"><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">粤ICP备2026091171号-1</a></div>
+      <div class="zq-home-foot-in">
+        <a class="zq-home-logo" href="/"><span class="zq-mark">知</span><span>知趣 · 象限</span></a>
+        <nav aria-label="页脚导航">
+          <a href="#zq-steps">产品</a>
+          <a href="#zq-roles">能做什么</a>
+          <a href="#zhiqu-code">命令行</a>
+          <a href="#zq-faq">常见问题</a>
+        </nav>
+        <div class="zq-beian"><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">粤ICP备2026091171号-1</a></div>
+      </div>
     </footer>
   </div>
 
   <script>
-    /* ── 首页轮播（第四十六轮）── src/test/resources/js/home-tour-check.js 从这里抠出来在 node 里真跑。
-       6 秒换一张；鼠标停在上面、焦点在里面、标签页在后台时不换；点过、按过页签之后不再自己换（你在看哪一张就是哪一张）；
-       系统设了「减少动态效果」就不自己换。页签按左右键 / Home / End 走（roving tabindex）。登录 / 注册弹窗由 zhiqu-api.js 接管。 */
+    /* ── 场景页签（第二百六十一轮）── 点一下 / 左右键切；不自动换。登录、注册、下载由 zhiqu-api.js 接管。 */
     (function(){
-      var root=document.getElementById('zq-tour'); if(!root) return;
-      var tabs=[].slice.call(root.querySelectorAll('[role="tab"]')), slides=[].slice.call(root.querySelectorAll('[role="tabpanel"]'));
-      var cap=document.getElementById('zq-tour-cap');
-      if(!tabs.length || tabs.length!==slides.length) return;
-      var INTERVAL=6000, i=0, timer=0, hover=false, focused=false, chosen=false, still=false;
-      try{ still=!!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }catch(e){}
-      function schedule(){
-        clearTimeout(timer); timer=0;
-        if(still || chosen || hover || focused || document.hidden) return;
-        timer=setTimeout(function(){ show(i+1); }, INTERVAL);
-      }
+      var root=document.querySelector('.zq-roles-tabs'); if(!root) return;
+      var tabs=[].slice.call(root.querySelectorAll('[role="tab"]'));
+      var panels=tabs.map(function(t){ return document.getElementById(t.getAttribute('aria-controls')); });
+      if(!tabs.length || panels.some(function(p){ return !p; })) return;
+      var i=0;
       function show(x, moveFocus){
         i=(x+tabs.length)%tabs.length;
         tabs.forEach(function(t,k){ var on=k===i; t.setAttribute('aria-selected', on?'true':'false'); t.tabIndex=on?0:-1; t.classList.toggle('on', on); });
-        slides.forEach(function(s,k){ s.classList.toggle('is-on', k===i); });
-        if(cap) cap.textContent=slides[i].getAttribute('data-cap')||'';
+        panels.forEach(function(p,k){ p.hidden=k!==i; });
         if(moveFocus) tabs[i].focus();
-        schedule();
       }
       tabs.forEach(function(t,k){
-        t.addEventListener('click', function(){ chosen=true; show(k); });
+        t.addEventListener('click', function(){ show(k); });
         t.addEventListener('keydown', function(e){
           var to = e.key==='ArrowRight' ? i+1 : e.key==='ArrowLeft' ? i-1 : e.key==='Home' ? 0 : e.key==='End' ? tabs.length-1 : null;
           if(to===null) return;
-          e.preventDefault(); chosen=true; show(to, true);
+          e.preventDefault(); show(to, true);
         });
       });
-      root.addEventListener('pointerenter', function(){ hover=true; schedule(); });
-      root.addEventListener('pointerleave', function(){ hover=false; schedule(); });
-      root.addEventListener('focusin', function(){ focused=true; schedule(); });
-      root.addEventListener('focusout', function(e){ if(!e.relatedTarget || !root.contains(e.relatedTarget)){ focused=false; schedule(); } });
-      document.addEventListener('visibilitychange', schedule);
       show(0);
     })();
     /* 深浅色切换（落地页本地实现，不依赖侧栏脚本） */
@@ -259,8 +524,13 @@
         } else { select(); done('已选中'); }
       };
     })();
+    /* 结尾那个输入框：还没登录，回车等于点「开始」（登录弹窗由 zhiqu-api.js 接管） */
+    (function(){
+      var f=document.getElementById('zq-ask-form'); if(!f) return;
+      f.addEventListener('submit', function(e){ e.preventDefault(); var b=f.querySelector('[data-auth]'); if(b) b.click(); });
+    })();
   </script>
-  <script src="assets/zhiqu-ui.js?v=20261205-r268"></script>
-  <script src="assets/zhiqu-api.js?v=20261205-r268"></script>
+  <script src="assets/zhiqu-ui.js?v=20261205-r269"></script>
+  <script src="assets/zhiqu-api.js?v=20261205-r269"></script>
 </body>
 </html>

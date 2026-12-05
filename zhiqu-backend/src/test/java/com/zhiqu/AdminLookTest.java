@@ -111,14 +111,13 @@ class AdminLookTest {
     }
 
     @Test
-    @DisplayName("落地页标题：两行平衡；宽屏只在标点、空格处断（不断在「每一天 / 的事」），手机上不用 keep-all（不让「，」跑到行首）")
+    @DisplayName("落地页标题：一句短标题，用衬线体（用户 2026-12-06 定的），两行平衡")
     void 落地页标题() throws IOException {
         String home = read("index.html");
-        assertTrue(home.contains("max-width:16em;text-wrap:balance;}"), "标题没有平衡两行（原来「可控」一个人一行）");
-        assertTrue(home.contains("@media (min-width:561px){ .zq-hero h1{word-break:keep-all;} }"), "keep-all 不是只给宽屏");
-        Matcher h1 = Pattern.compile("\\.zq-hero h1\\{([^}]*)\\}").matcher(home);
-        assertTrue(h1.find() && !h1.group(1).contains("keep-all"), "手机上也 keep-all 了：320 宽时一行放不下，被强行断开，「，」跑到行首");
-        // 第八十轮（桌面应用里看到的）：WebKit 在 keep-all 下不在全角逗号后面断，整句「帮你把每一天的事，排得清晰可控」连成一块，「让 AI」一个人一行
-        assertTrue(home.contains("<h1>让 AI 帮你把每一天的事，<wbr>排得清晰可控</h1>"), "逗号后面要给一个能断的地方（<wbr>）");
+        // 第二百六十一轮：标题从「让 AI 帮你把每一天的事，排得清晰可控」改成照 Claude 首页的一句短标题；
+        // 七个字一行放得下，不再需要 keep-all / <wbr> 那套断行处理。
+        assertTrue(home.contains("<h1 class=\"zq-display\">把事情交给知趣</h1>"), "落地页大标题不是那一句");
+        assertTrue(home.contains(".zq-hero h1{margin:0;font-size:var(--zq-fs-display);line-height:1.12;text-wrap:balance;}"), "标题没有平衡两行，或者字号没走令牌");
+        assertTrue(home.contains(".zq-display{font-family:var(--zq-fontDisplay);"), "大标题没有用衬线体");
     }
 }

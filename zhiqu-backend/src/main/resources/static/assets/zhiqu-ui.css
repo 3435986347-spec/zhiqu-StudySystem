@@ -80,6 +80,8 @@
   --zq-fs-lg: 18px;
   --zq-fs-xl: 20px;
   --zq-fs-2xl: 26px;
+  --zq-fs-h2: 34px;        /* 落地页各节的大标题（第二百六十一轮） */
+  --zq-fs-display: 56px;   /* 落地页首屏那一句（照 Claude 首页的样子） */
   /* 知识 Wiki 的正文（第八十四轮，用户要照 Obsidian：正文 16px、标题加粗、按比例递减）—— 只给 Wiki 正文和它的编辑器，全站别处不动 */
   --zq-fs-prose: 16px;
   --zq-fs-prose-h1: 28px;
@@ -112,6 +114,9 @@
      这种错配没有任何报错，也不会让页面崩，只是颜色悄悄没了。 */
   --zq-fontBody: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", "Noto Sans CJK SC", "Source Han Sans SC", "Helvetica Neue", Arial, sans-serif;
   --zq-fontM: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", "PingFang SC", "Microsoft YaHei", monospace;
+  /* 落地页大标题用的衬线体（第二百六十一轮，用户 2026-12-06 定的：首页照 Claude 的样子，大标题用系统衬线体，不从外网取字体）。
+     只给 .zq-display 用；正文、数字、代码照旧。 */
+  --zq-fontDisplay: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", SimSun, Georgia, "Times New Roman", serif;
   color-scheme: light;
 }
 

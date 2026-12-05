@@ -81,6 +81,22 @@ class PageSwitchSmoothnessTest {
     }
 
     @Test
+    @DisplayName("大标题的衬线体只给落地页的 .zq-display（用户 2026-12-06 定的例外）；别的页面不跟着换")
+    void 衬线只给大标题() throws IOException {
+        String css = SourceText.stripComments(read(STATIC.resolve("assets/zhiqu-ui.css")));
+        Matcher display = Pattern.compile("--zq-fontDisplay:([^;]+);").matcher(css);
+        assertTrue(display.find(), "找不到 --zq-fontDisplay");
+        assertTrue(display.group(1).trim().endsWith("serif"), "大标题字体栈最后要落在 serif：" + display.group(1));
+        String home = read(STATIC.resolve("index.html"));
+        assertTrue(home.contains(".zq-display{font-family:var(--zq-fontDisplay);"), "落地页的大标题没有用衬线体");
+        assertTrue(home.contains("class=\"zq-display\""), "落地页没有大标题用 .zq-display");
+        for (Path p : pages()) {
+            if (p.getFileName().toString().equals("index.html")) continue;
+            assertFalse(read(p).contains("zq-display"), p.getFileName() + " 也用上了大标题的衬线体");
+        }
+    }
+
+    @Test
     @DisplayName("页面的内容外壳不再淡入上滑：每切一次页面都慢 0.3 秒")
     void 不淡入() throws IOException {
         List<String> found = new ArrayList<>();
