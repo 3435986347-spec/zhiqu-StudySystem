@@ -290,7 +290,9 @@ export function systemText(ctx) {
     root: ctx.local.root, workspaceName: path.basename(ctx.local.root), mode: frozen.mode, commands: ctx.local.commands,
     shell: ctx.local.sandbox ? describeBoundary({ policy: shellPolicy(ctx), network: ctx.local.sandboxNetwork, hosted: ctx.local.hosted, direct: ctx.local.sandbox.kind === 'direct-windows' }) : null,
     shellWrites: Boolean(ctx.local.sandbox) && shellPolicy(ctx) === WORKSPACE_WRITE,
-    today: frozen.today, draft: Boolean(ctx.local.drafts), artifact: Boolean(ctx.local.artifact),
+    today: frozen.today, artifact: Boolean(ctx.local.artifact),
+    // 草稿工具在 auto 直写时 drafts 只是一个空 Map：按 directWrite 发「直接落盘」那一段，别再发草稿那段（第二百六十四轮）
+    draft: Boolean(ctx.local.drafts) && !ctx.local.directWrite, directWrite: Boolean(ctx.local.directWrite),
   });
   // 目标、用户这次的原话置顶：在系统内容之后、其它一切之前 —— 每一轮都在，压缩也压不掉。
   // 系统提示排在所有历史前面，改一个字后面的缓存全部失效（第一百零四轮）：这两样很少变；任务清单常变，不放这里，见 TODO_REMIND_ROUNDS
@@ -1106,7 +1108,7 @@ function remoteSummary(content) {
   }
 }
 /** 改动只是草稿（网页选了文件夹）；生成到产物（ArtifactTools 继承了 drafts 这个 Map）写的是真的 */
-const isDraft = (local) => Boolean(local && local.drafts && !local.artifact);
+const isDraft = (local) => Boolean(local && local.drafts && !local.artifact && !local.directWrite);
 /** 有就记（runTool 里的各分支用）。n 可以是函数：要算 diff 的那几种只在真的要记时才算（终端里没有 stepLog，不白算） */
 const stepNote = (ctx, n) => { if (ctx.stepNote) ctx.stepNote(typeof n === 'function' ? n() : n); };
 

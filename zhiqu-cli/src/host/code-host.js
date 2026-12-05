@@ -335,6 +335,11 @@ export async function runHosted(bridge, run, { detectBox = detectSandbox } = {})
         ? '这一次你还没有成功调用 write_file / edit_file / apply_patch，并没有写任何文件 —— 不要说写入了、生成了。要改就现在调工具；不用改就照实说你做了什么。'
         : '这一次你还没有成功调用 write_file / edit_file / apply_patch，并没有生成任何草稿 —— 不要说生成了。要改文件就现在调工具；不用改就照实说你做了什么。');
     }
+    // auto 直写：文件已经在磁盘上了，结论却还说「草稿 / 确认后生效」—— 用户以为还要去点确认（第二百六十四轮）
+    if (CLAIMS_DRAFT.test(s) && wroteAny && local.directWrite) {
+      return '这一轮是 auto 档：write_file / edit_file / apply_patch 已经把改动直接写进磁盘了，没有草稿、也不用用户确认。'
+        + '把回答里的「草稿」「确认后生效」去掉，照实说改了哪些文件、怎么验证的。';
+    }
     // 跑过命令的不判：auto 档的 shell 可能直接写了文件，这里看不出来 —— 宁可不推，不能错推
     if (CLAIMS_FILE.test(s) && !wroteAny && !local.ranCommand) {
       return '这一次你一个文件都没有写（没有调用 write_file / edit_file / apply_patch，也没跑命令）—— 不要说写入了、新建了、生成了文件，也不要把文件内容编出来。'

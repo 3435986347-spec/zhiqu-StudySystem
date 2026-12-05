@@ -104,9 +104,29 @@ const SHELL_LINE = (boundary) => `- shell 跑一条 bash 命令，管道、重�
   + '要跑很久或者要一直跑的（dev server、watch）用 background: true，再用 shell_output 看、shell_stop 停，用完要停。'
   + '读文件、搜内容、改文件还是优先用 read_file / search / edit_file（改动有 diff、记得住），删文件用 delete_file。';
 
-export function environmentBlock({ root, workspaceName, mode, commands, platform = process.platform, today, draft = false, artifact = false, shell = null, shellWrites = false }) {
+/** 桌面应用 auto 档（第二百五十八轮起直接落盘）：写工具写完就在磁盘上，没有草稿、也不用用户确认（第二百六十四轮）。 */
+function directWriteEnvironment({ root, workspaceName, commands, os, today, shell = null, shellWrites = false }) {
+  return [
+    '## 环境（桌面应用 · auto 档 —— 和上面说命令行、说项目的几句不一样时，以这里为准）',
+    `- 工作区：${root}（${workspaceName}）。所有路径都相对它。`,
+    `- 系统：${os}；今天：${today}`,
+    '- 改动直接落盘：write_file / edit_file / apply_patch 写完就在磁盘上了，不用用户确认。回答里说清改了哪些文件、怎么验证的；'
+      + '不要说「草稿」，也不要说「确认后生效」—— 那两样只在 plan / manual 档才有，写了用户会以为还要他去点确认。'
+      + '这里没有 delete_file（apply_patch 也不能删、不能改名），也没有 discard_draft（没有草稿可撤回）。',
+    shell
+      ? `- shell 跑一条 bash 命令，管道、重定向、&& 都能用。命令跑在系统沙箱里：${shell}。被挡住了就换个做法，或者说清楚缺什么权限，不要换着花样绕。`
+        + (shellWrites ? '改代码只用 write_file / edit_file / apply_patch（改动有 diff、记得住）；shell 写的东西直接落到磁盘。shell 用来跑测试、构建、查东西。' : '')
+        + '要跑很久或者要一直跑的用 background: true，再用 shell_output 看、shell_stop 停，这一轮结束时全部停掉。'
+      : commands.length
+      ? `- run_command 能跑的命令：${commands.join('、')}。只能跑工作区里已经存在的文件：不接受 python3 -c / node -e 这类行内代码，也不接受 shell 语句。`
+      : '- 这一次不能跑命令（没有 run_command）。',
+  ].join('\n');
+}
+
+export function environmentBlock({ root, workspaceName, mode, commands, platform = process.platform, today, draft = false, artifact = false, directWrite = false, shell = null, shellWrites = false }) {
   const os = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }[platform] || platform;
   if (artifact) return artifactEnvironment({ commands, os, today, shell, shellWrites });
+  if (directWrite) return directWriteEnvironment({ root, workspaceName, commands, os, today, shell, shellWrites });
   if (draft) return draftEnvironment({ root, workspaceName, commands, os, today, shell, shellWrites });
   if (shell) {
     return ['## 环境', `- 工作区：${root}（${workspaceName}）。所有路径都相对它。`, `- 系统：${os}；今天：${today}`, `- 当前档位：${MODE_TEXT[mode] || mode}`, SHELL_LINE(shell)].join('\n');

@@ -208,6 +208,30 @@ test('本机模式 auto 档：写文件直接落盘、不生成草稿（用户 2
   assert.deepEqual(manual.result.drafts.map((d) => d.path), ['new.txt'], 'manual 档没有把改动交给页面确认');
 });
 
+test('本机模式 auto 档：系统提示不再说「改动只生成草稿」，说清直接落盘（第二百六十四轮）', async (t) => {
+  const g = await gateway(t, [{ text: '看过了' }]);
+  const root = tmpdir();
+  await runDesktop(desktopRun(g.url, { root, canWrite: true, level: 'EXEC', shellWrite: true, message: '看看环境' }));
+  const system = g.streams[0].messages.filter((m) => m.role === 'system').map((m) => String(m.content)).join('\n');
+  assert.doesNotMatch(system, /改动只生成草稿/, 'auto 档还在告诉模型改动只生成草稿');
+  assert.doesNotMatch(system, /确认后才生效/, 'auto 档还在说确认后才生效');
+  assert.match(system, /直接落盘/, 'auto 档没说清改动直接落盘');
+});
+
+test('本机模式 auto 档：真写了文件却把结论说成「草稿，确认后生效」——推回去重说（第二百六十四轮）', async (t) => {
+  const g = await gateway(t, [
+    { calls: [{ name: 'write_file', args: { path: 'new.txt', content: '新内容\n' } }] },
+    { text: '已生成 new.txt 的更新草稿，确认后生效。' },
+    { text: 'new.txt 已经直接写进磁盘了。' },
+  ]);
+  const root = tmpdir();
+  const { result } = await runDesktop(desktopRun(g.url, { root, canWrite: true, level: 'EXEC', shellWrite: true, message: '新建 new.txt' }));
+  assert.equal(fs.readFileSync(path.join(root, 'new.txt'), 'utf8'), '新内容\n', 'auto 档没有把文件直接写进磁盘');
+  const pushed = g.streams.some((s) => s.messages.some((m) => /直接写进磁盘/.test(String(m.content)) && /草稿/.test(String(m.content))));
+  assert.ok(pushed, '宿主没有把「已经落盘却说成草稿」推回去');
+  assert.match(String(result.conclusion || result.text), /已经直接写进磁盘/, '最后给用户的还是那句「草稿」');
+});
+
 test('本机模式 auto 档（真沙箱）：同一轮里先写文件、再跑命令，命令看得到刚写的文件', { skip: noBox }, async (t) => {
   const g = await gateway(t, [
     { calls: [{ name: 'write_file', args: { path: 'made.txt', content: 'made-by-auto\n' } }] },
