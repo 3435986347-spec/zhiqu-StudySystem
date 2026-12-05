@@ -105,7 +105,9 @@ function setup({ kind = 'fold', open = false, reduced = false, animated = true, 
 check('总摘要和单步都只用 reveal 包详情，summary 留在外面', () => {
   const t = setup();
   t.state.reasoningExpanded['req:s1'] = true;
-  const html = t.context.messageBodyHtml({ role: 'assistant', status: 'DONE', requestId: 'req', content: '', steps: t.state.messages[0].steps }, 0);
+  // 第二百六十轮起折叠只在模型有正文（或还在进行中）时画：这条判据测的是折叠的 DOM 结构，样本要有正文。
+  // 「没有正文就不画」在 local-transcript-trace-check.js 里钉着。
+  const html = t.context.messageBodyHtml({ role: 'assistant', status: 'DONE', requestId: 'req', content: '改好了', steps: t.state.messages[0].steps }, 0);
   assert.match(html, /<summary class="zq-trace-fold-sum">[^]*?<\/summary><div class="zq-trace-reveal"><div class="zq-trace"/);
   assert.match(html, /<summary class="zq-trace-line">[^]*?<\/summary><div class="zq-trace-reveal"><div class="zq-trace-detail">/);
 });

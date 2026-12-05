@@ -56,13 +56,17 @@ class TraceStepsRenderingTest {
         assertTrue(js.contains("if (data && data.steps && data.steps.steps) assistant.steps = data.steps;"), "done 带回来的步骤（库里存的那份）没用上");
         String body = js.substring(js.indexOf("function messageBodyHtml(m, i) {"), js.indexOf("function waitSince(m)"));
         assertTrue(body.contains("traceStepsHtml(m.steps, traceKey)") && body.contains("return steps + reason + body;"), "消息正文里没画步骤，或者没画在正文上面：\n" + body);
-        assertTrue(body.contains("(!me && m.steps && m.steps.steps && m.steps.steps.length)"), "没有步骤时也调了渲染（用户的话、老消息不该多出东西）");
+        // 第二百六十轮：折叠按「模型有没有正文、这一轮是不是还在进行」收口（原来有步骤就画）
+        assertTrue(body.contains("var hasOutput = Boolean(String(m.content || '').trim());"), "没有判断模型有没有正文");
+        assertTrue(body.contains("(!me && m.steps && m.steps.steps && m.steps.steps.length && (hasOutput || streaming))"),
+                "没有正文、也不在进行中的回答还在画灰色步骤行");
         String patch = js.substring(js.indexOf("function patchStreamingMessage(index) {"), js.indexOf("function bindTraceToggles(scope) {"));
         assertTrue(patch.indexOf("state.reasoningExpanded[details.dataset.reasonKey] = details.open;") < patch.indexOf("node.innerHTML = messageBodyHtml(m, index);")
                         && patch.contains("bindTraceToggles(node);"),
                 "流式补丁没先存展开状态、没重新绑：点开的那一步，下一个字一到又合上了：\n" + patch);
         String full = js.substring(js.indexOf("function renderAiMessages(opts) {"), js.indexOf("function renderAiMessages(opts) {") + 3000);
         assertTrue(full.contains("bindTraceToggles(host);"), "全量重画之后没绑步骤的展开");
+        assertTrue(full.contains("if (!me && !inner.trim()) return '';"), "既没有正文、步骤、文件也没有错误说明的消息还在画空行");
         assertTrue(js.contains("var traceKey = String(m.requestId || reasonKey);")
                         && js.contains("if (!assistant.requestId && data.requestId) assistant.requestId = data.requestId;"),
                 "展开状态的键不是 requestId：流式时是 _clientKey、收尾重拉之后是 id，点开的步骤一收尾就合上");

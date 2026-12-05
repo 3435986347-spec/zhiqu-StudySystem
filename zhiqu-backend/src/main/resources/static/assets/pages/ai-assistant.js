@@ -1961,6 +1961,9 @@ function messageBodyHtml(m, i) {
     return { content: text.slice(0, at), count: total ? Number(total[1]) : tail.split(' · ').length };
   }
   var me = m.role === 'user';
+  // 第二百六十轮：模型没有正文、这一轮也结束了，就不画那条灰色步骤行（用户：只有模型输出了才收起）
+  var hasOutput = Boolean(String(m.content || '').trim());
+  var streaming = String(m.status || '').toUpperCase() === 'STREAMING';
   var reasoningMode = String(m.reasoningMode || 'OFF').toUpperCase();
   var reasoningText = m.reasoningSummary || m.reasoning || '';
   var reasonKey = String(m._clientKey || m.id || m.requestId || ('assistant-' + i));
@@ -1998,7 +2001,7 @@ function messageBodyHtml(m, i) {
   // 步骤的展开状态按 requestId 记（流式时是 _clientKey、收尾重新拉列表后是 id —— 两者都会变，requestId 两边都有）
   var traceKey = String(m.requestId || reasonKey);
   var steps = '';
-  if (!me && m.steps && m.steps.steps && m.steps.steps.length) {
+  if (!me && m.steps && m.steps.steps && m.steps.steps.length && (hasOutput || streaming)) {
     var inner = traceStepsHtml(m.steps, traceKey);
     var summary = traceActivitySummary(m.steps.steps);
     var foldKey = traceKey + ':fold';
@@ -2262,6 +2265,8 @@ function renderAiMessages(opts) {
   host.innerHTML = moreRow + state.messages.map(function (m, i) {
     var me = m.role === 'user';
     var inner = messageBodyHtml(m, i) + (me ? '' : chatTurnFilesHtml(filesForTurn(m, i)));
+    // 既没有正文、步骤、文件，也没有错误说明：不画一条空行（第二百六十轮）
+    if (!me && !inner.trim()) return '';
     if (me) {
       return '<div data-msg-idx="' + i + '" class="zq-msg is-me"><div class="zq-msg-stack">' + sentFilesHtml(m) + '<div data-msg-body="' + i + '" class="zq-msg-body">' + inner + '</div></div></div>';
     }
@@ -5037,32 +5042,53 @@ function localTranscriptMessages(messages, sessionId) {
     search: ['search', '搜索'], glob: ['list', '找文件'], write_file: ['create', '写入'], edit_file: ['edit', '修改'],
     apply_patch: ['patch', '打补丁'], delete_file: ['delete', '删除']
   };
-  return (messages || []).filter(function (m) { return m && (m.role === 'user' || m.role === 'assistant'); }).map(function (m, index) {
-    var result = { role: m.role, content: m.content || '', requestId: 'local:' + sessionId + ':' + index };
-    if (m.role === 'user') return result;
+  // 第二百六十轮：记录里每一轮模型调用是一条助手消息，只有工具调用、没有正文的那几条原来各画一条灰色
+  // 「做了 N 步」。现在它们不单独成一条，步骤留给下一条有正文的回答（用户定的）；一路没等到正文的就作废。
+  var out = [];
+  var pending = [];
+  var pendingDropped = 0;
+  (messages || []).forEach(function (m, index) {
+    if (!m || (m.role !== 'user' && m.role !== 'assistant')) return;
+    var requestId = 'local:' + sessionId + ':' + index;
+    if (m.role === 'user') {
+      pending = [];
+      pendingDropped = 0;   // 换了一个回合：前面没等到正文的步骤不再往后带
+      out.push({ role: 'user', content: m.content || '', requestId: requestId });
+      return;
+    }
+    var result = { role: 'assistant', content: m.content || '', requestId: requestId };
     var saved = Array.isArray(m.steps) ? m.steps : m.steps && m.steps.steps;
     var steps = Array.isArray(saved) ? saved.filter(function (s) { return s && typeof s === 'object'; }).slice(0, 200) : [];
-    if (steps.length) {
-      result.steps = { steps: steps, dropped: (m.steps && m.steps.dropped || 0) + Math.max(0, saved.length - steps.length) };
-      return result;
+    var dropped = (m.steps && m.steps.dropped || 0) + Math.max(0, (Array.isArray(saved) ? saved.length : 0) - steps.length);
+    if (!steps.length) {
+      if (m.reasoning) steps.push({ id: 'reasoning', kind: 'thinking', title: '思考', status: 'recorded', summary: '历史思考', detail: { text: String(m.reasoning) } });
+      (m.toolCalls || []).slice(0, 200).forEach(function (call, callIndex) {
+        var args = {};
+        try { args = JSON.parse(call.arguments || '{}'); } catch (e) { /* 坏参数保留原文，不执行 */ }
+        if (!args || typeof args !== 'object' || Array.isArray(args)) args = {};
+        var action = actions[call.name] || ['other', call.name || '工具调用'];
+        var found = (m.toolResults || []).filter(function (row) { return row.id === call.id; });
+        var output = found.map(function (row) { return row.content || ''; }).join('\n');
+        var step = { id: 'tool-' + callIndex, kind: action[0], title: action[1], status: 'recorded',
+          target: String(args.command || args.path || args.query || args.pattern || ''), summary: found.length ? '历史工具结果' : '仅有调用记录，没有工具结果' };
+        if (step.kind === 'run') step.detail = { command: String(args.command || call.name || '') + (Array.isArray(args.args) && args.args.length ? ' ' + args.args.join(' ') : ''), output: output || (found.length ? '（记录的输出为空）' : '这段记录没有保存工具结果。') };
+        else step.detail = { items: ['调用参数：' + (call.arguments || '{}')].concat(found.length ? output.split('\n') : ['这段记录没有保存工具结果。']) };
+        steps.push(step);
+      });
     }
-    if (m.reasoning) steps.push({ id: 'reasoning', kind: 'thinking', title: '思考', status: 'recorded', summary: '历史思考', detail: { text: String(m.reasoning) } });
-    (m.toolCalls || []).slice(0, 200).forEach(function (call, callIndex) {
-      var args = {};
-      try { args = JSON.parse(call.arguments || '{}'); } catch (e) { /* 坏参数保留原文，不执行 */ }
-      if (!args || typeof args !== 'object' || Array.isArray(args)) args = {};
-      var action = actions[call.name] || ['other', call.name || '工具调用'];
-      var found = (m.toolResults || []).filter(function (row) { return row.id === call.id; });
-      var output = found.map(function (row) { return row.content || ''; }).join('\n');
-      var step = { id: 'tool-' + callIndex, kind: action[0], title: action[1], status: 'recorded',
-        target: String(args.command || args.path || args.query || args.pattern || ''), summary: found.length ? '历史工具结果' : '仅有调用记录，没有工具结果' };
-      if (step.kind === 'run') step.detail = { command: String(args.command || call.name || '') + (Array.isArray(args.args) && args.args.length ? ' ' + args.args.join(' ') : ''), output: output || (found.length ? '（记录的输出为空）' : '这段记录没有保存工具结果。') };
-      else step.detail = { items: ['调用参数：' + (call.arguments || '{}')].concat(found.length ? output.split('\n') : ['这段记录没有保存工具结果。']) };
-      steps.push(step);
-    });
-    if (steps.length) result.steps = { steps: steps };
-    return result;
+    if (!String(result.content || '').trim()) {
+      // 合并后 id 不能撞：每一轮自己的 id（reasoning / tool-0）会重复，按来源轮次加前缀
+      pending = pending.concat(steps.map(function (s) { return Object.assign({}, s, { id: 'r' + index + '-' + s.id }); }));
+      pendingDropped += dropped;
+      return;
+    }
+    var all = pending.concat(steps);
+    if (all.length) result.steps = { steps: all, dropped: pendingDropped + dropped };
+    pending = [];
+    pendingDropped = 0;
+    out.push(result);
   });
+  return out;
 }
 function openLocalChat(id, folderHint) {
   if (state.sendEntering) return;
