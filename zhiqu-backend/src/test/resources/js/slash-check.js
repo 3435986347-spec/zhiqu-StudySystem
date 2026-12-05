@@ -495,9 +495,11 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     assert.ok(box.classList.contains('has-command'));
     state.aiSending = false;
     const p = mod.sendAiMessage();
+    // 发送前要先问一下外壳「这个文件夹能不能跑」（一次 read 探测，第二百五十六轮）：清空在同一个异步流程里、
+    // 用户看不见这一拍；判据仍然盯「清了字、颜色层也清」，只是等它走完再断言
+    await p;
     assert.equal($('#zq-draft').value, '', '发出去的那一刻字就清了');
     assert.ok(!box.classList.contains('has-command'), '清了字还上着色：输入框的字是透明的，下一句就看不见了');
-    await p;
   });
 
   await check('点一行就是回车（按下时不让输入框失焦，不然这一下点不到）', async () => {

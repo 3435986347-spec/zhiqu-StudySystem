@@ -27,14 +27,16 @@ function genericNode() {
   };
 }
 
-function fixture({ desktop = true, folders = ['/proj/mine'], notebooks = [], storage = {} } = {}) {
+function fixture({ desktop = true, folders = ['/proj/mine'], notebooks = [], storage = {}, authorized = null, pickTo = null } = {}) {
   const store = new Map(Object.entries(storage));
   const state = {
     notebooks: notebooks.slice(), notebooksLoaded: false, freshChat: false, notebookId: null,
     localSessions: [], folderBlocks: [], folderOpen: {}, chatOnly: false, messages: [], pendingSources: [],
     localChatId: '', localChatFolder: '', localChatTitle: '', transcriptOnly: false
   };
-  const calls = { local: [], posts: [], puts: [] };
+  const calls = { local: [], posts: [], puts: [], sends: [] };
+  // 外壳授权过（能跑命令）的文件夹；侧栏 folders 还会多出只能读历史记录的那些
+  const runnable = (authorized || folders).slice();
   const input = genericNode();
   const ctx = vm.createContext({
     console, Date, Promise, JSON, Math, Number, String, Array, Object, RegExp,
@@ -45,8 +47,23 @@ function fixture({ desktop = true, folders = ['/proj/mine'], notebooks = [], sto
         messageHandlers: {
           zqLocal: {
             postMessage: async (body) => {
+              calls.local.push(body);
               if (body && body.action === 'sessions') {
                 return { path: body.folder, folder: String(body.folder).split('/').pop(), sessions: [] };
+              }
+              if (body && body.action === 'read') {
+                // 页面用它探测这个文件夹能不能跑：外壳只对「选文件夹」里选过的才放行
+                if (runnable.indexOf(body.folder) >= 0) return { content: '', absent: true };
+                throw new Error('这个文件夹还没在「选文件夹」里选过');
+              }
+              if (body && body.action === 'pick') {
+                calls.pick = (calls.pick || 0) + 1;
+                if (!pickTo) return { cancelled: true };
+                if (runnable.indexOf(pickTo) < 0) runnable.push(pickTo);
+                return { folder: pickTo };
+              }
+              if (body && body.action === 'status') {
+                return { available: true, running: false, folders: runnable.slice(), network: 'on' };
               }
               return {};
             }
@@ -88,7 +105,9 @@ function fixture({ desktop = true, folders = ['/proj/mine'], notebooks = [], sto
     ctx[name] = () => {};
   }
   ctx.renderChatSidebar = () => {};
-  return { ctx, state, calls, store };
+  // 发到桌面的那一轮：判据只看有没有走到这一步、文件夹对不对
+  ctx.sendDesktopTurn = async (text, command) => { calls.sends.push({ text: text, command: command, folder: ctx.wsStatus && ctx.wsStatus.selectedRoot }); state.aiSending = true; };
+  return { ctx, state, calls, store, input };
 }
 
 const checks = [];
@@ -210,6 +229,50 @@ check('侧栏只列这台电脑授权过的文件夹：过期的最近项目和�
   }
   assert.equal(t.ctx.folderChatVisible({ id: 70, folderPath: '/proj/not-in-list', deviceId: MINE }), false,
     '文件夹不在这台电脑的列表里，文件夹对话还显示');
+});
+
+check('以前跑过、但这台电脑没在「选文件夹」里授权过的文件夹：加号先弹选文件夹，不会等发出去才报没授权', async () => {
+  const HISTORY = '/proj/history';
+  const t = fixture({
+    storage: { 'zq.device.id': MINE },
+    folders: ['/proj/mine', HISTORY],
+    authorized: ['/proj/mine'],
+    pickTo: HISTORY
+  });
+  assert.equal(await t.ctx.folderRunnable(HISTORY), false, '历史文件夹被当成了已授权');
+  assert.equal(await t.ctx.folderRunnable('/proj/mine'), true, '授权过的文件夹被当成没授权');
+  await t.ctx.prepareFolderChat(HISTORY);
+  await tick(); await tick();
+  assert.equal(t.calls.pick, 1, '加号没有先弹系统的「选文件夹」框');
+  assert.match(String(t.calls.toast), /选一次/, '没有说清要先选一次：' + t.calls.toast);
+  assert.equal(t.ctx.wsStatus.selectedRoot, HISTORY, '选回来之后没有接着在这个文件夹里新建');
+  assert.equal(t.calls.posts.length, 0, '还没选回来就建了对话（应该在创建之前就挡）');
+});
+
+check('从没授权的历史文件夹里发消息：先让选一次，文字留着，不建对话也不起本机一轮', async () => {
+  const HISTORY = '/proj/history';
+  const t = fixture({
+    storage: { 'zq.device.id': MINE },
+    folders: ['/proj/mine', HISTORY],
+    authorized: ['/proj/mine'],
+    pickTo: HISTORY
+  });
+  t.ctx.wsStatus.selectedRoot = HISTORY;
+  t.input.value = '在这跑一下';
+  await t.ctx.sendAiMessage();
+  assert.equal(t.calls.pick, 1, '没有弹出「选文件夹」');
+  assert.equal(t.calls.posts.length, 0, '没授权就先建了对话');
+  assert.equal(t.calls.sends.length, 0, '没授权就起了本机一轮');
+  assert.equal(t.input.value, '在这跑一下', '文字被吃掉了');
+  assert.equal(t.state.sendEntering, false, '卡在发送中');
+  // 系统选文件夹框是异步的：等它真的选回来（用户点完之后才会再发）
+  await tick(); await tick();
+  assert.equal(await t.ctx.folderRunnable(HISTORY), true, '选回来之后仍被当成没授权');
+  // 选回来之后再发：应当正常走这一台电脑的本机一轮
+  t.input.value = '在这跑一下';
+  await t.ctx.sendAiMessage();
+  assert.equal(t.calls.pick, 1, '选过一次之后还在反复弹选文件夹');
+  assert.equal(t.calls.sends.length, 1, '选回来之后仍然发不出去');
 });
 
 (async () => {

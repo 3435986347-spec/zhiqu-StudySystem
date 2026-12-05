@@ -3608,6 +3608,15 @@ async function sendAiMessage(queuedText) {
     if (blocked) { state.sendEntering = false; toast(blocked, 'error'); return; }   // 字留着，切好了接着发；没叫模型
     codeCommand = slash.def.name.slice(1);
   }
+  // 文件夹以前在这台电脑跑过、但外壳没在「选文件夹」里授权过：先让用户选一次，
+  // 不要先建对话、再在起本机一轮时被外壳拒掉（第二百五十六轮）
+  var turnFolder = (!state.chatOnly && inDesktop())
+    ? ((wsStatus && wsStatus.selectedRoot) || state.localChatFolder || '') : '';
+  if (turnFolder && (codeCommand || codeModeOn()) && !(await folderRunnable(turnFolder))) {
+    state.sendEntering = false;
+    promptAuthorizeFolder(turnFolder);
+    return;
+  }
   // 看着文件夹里的原文时再发送：在同一个文件夹里新开一段，不把这句话写进那段旧记录，也不挪到「只聊天」。
   if (state.transcriptOnly && !codeCommand) {
     var stayFolder = state.localChatFolder || (wsStatus && wsStatus.selectedRoot) || '';
@@ -4344,6 +4353,39 @@ function folderChatVisible(nb, folders) {
   }
   return true;
 }
+
+// 这台电脑真正在「选文件夹」里授权过（能跑命令）的文件夹。外壳 status.folders 还会带上只能读历史记录的
+// 文件夹（以前用命令行 / 本机后端开过的）：那些能看旧记录，但建文件夹对话、起本机一轮会被外壳拒掉
+// （「这个文件夹还没在「选文件夹」里选过」）。用一个 read 探测：没授权的外壳在进 read 之前就拒了。
+// 第二百五十六轮。
+var runnableFolders = {};
+function folderRunnable(folder) {
+  var key = folderKey(folder);
+  if (!key) return Promise.resolve(false);
+  if (runnableFolders[key] !== undefined) return Promise.resolve(runnableFolders[key]);
+  if (!inDesktop()) return Promise.resolve(false);
+  return localCall({ action: 'read', folder: folder, path: '__zhiqu_probe__' }).then(function () {
+    runnableFolders[key] = true;
+    return true;
+  }, function (error) {
+    var text = String(error && error.message || error || '');
+    // 旧外壳不认 read（「认不出的请求」）时照旧按授权过处理，别因为探测本身挡路
+    var unknown = /认不出的请求|unknown|not supported/i.test(text);
+    runnableFolders[key] = unknown;
+    return unknown;
+  });
+}
+function markFolderRunnable(folder) {
+  var key = folderKey(folder);
+  if (key) runnableFolders[key] = true;
+}
+/** 这个文件夹以前用过、但还没在系统「选文件夹」里授权（多半是命令行 / 本机后端留下的历史）：让用户选一次。 */
+function promptAuthorizeFolder(folder, then) {
+  toast('「' + projectName(folder) + '」以前用过，但这台电脑还没在「选文件夹」里选过它：点「选择文件夹…」选一次就行（文字和附件都留着）', 'error');
+  pickProjectFolder(folder, function (picked) {
+    if (picked) { markFolderRunnable(picked); if (then) then(picked); }
+  });
+}
 function folderDrafts() {
   try {
     var list = JSON.parse(localStorage.getItem('zq.folder.drafts') || '[]');
@@ -4438,6 +4480,10 @@ function draftPlaceholder() {
 var folderChatFlight = null;
 async function startFolderChat(folder) {
   if (!folder) return null;
+  if (inDesktop() && !(await folderRunnable(folder))) {
+    promptAuthorizeFolder(folder);
+    return null;
+  }
   setChatOnly(false);
   if (folderChatFlight) return folderChatFlight;
   folderChatFlight = openNewFolderChat(folder);
@@ -4497,8 +4543,13 @@ function startFreshChat() {
   openBlankChat();
 }
 /** New和文件夹加号只准备空白编辑态；名字、编号与文件夹归档留到第一句发送。 */
-function prepareFolderChat(folder) {
+async function prepareFolderChat(folder) {
   if (state.sendEntering) return;
+  if (!folder) return;
+  if (inDesktop() && !(await folderRunnable(folder))) {
+    promptAuthorizeFolder(folder, function (picked) { prepareFolderChat(picked); });
+    return;
+  }
   selectFolder(folder);
   openBlankChat();
   state.localChatFolder = folder || '';
@@ -5212,6 +5263,7 @@ async function pickProjectFolder(start, onPick) {
           // 外壳刚把书签加进去，页面手里的 folders 还是上一次的 —— 不刷新的话
           // switchWorkspace 会拿旧列表把刚选的那个判成「没选过」
           await refreshDesktopFolders();
+          markFolderRunnable(res.folder);
           onPick(res.folder);
         }
       });

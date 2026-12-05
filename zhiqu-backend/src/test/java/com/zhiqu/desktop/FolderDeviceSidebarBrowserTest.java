@@ -14,6 +14,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -48,7 +49,8 @@ class FolderDeviceSidebarBrowserTest {
 
         assertNull(out.get("error"), "页面在 WebKit 里报错了：" + out.get("error"));
         assertEquals("dev-mine-0001", out.get("deviceId"), "页面没拿到这台设备的设备号");
-        assertEquals(List.of("/proj/mine"), out.get("folders"), "左侧文件夹不是只有这台电脑选过的那个");
+        // /proj/history 是外壳说「能读历史记录」的文件夹：应该在左侧出现（但还是要把加号点成重新授权）
+        assertEquals(List.of("/proj/mine", "/proj/history"), out.get("folders"), "左侧文件夹不是这台电脑授权过 / 有历史记录的那些");
         List<String> rows = ((List<?>) out.get("rows")).stream().map(String::valueOf).sorted().toList();
         assertEquals(List.of("app-1|/proj/mine", "app-3|/proj/mine"), rows,
                 "文件夹下面不是只有这台设备的对话（app-1 有设备号、app-3 是没有设备号的旧数据）");
@@ -64,5 +66,12 @@ class FolderDeviceSidebarBrowserTest {
                 "文件夹已经不在本机列表里，文件夹对话还画出来（右侧加号会提示没授权）");
         assertFalse(visible.contains("gone-but-remembered"),
                 "过期的最近项目还列在左侧（点开会提示「还没在本机授权过」）");
+
+        Map<?, ?> pick = (Map<?, ?>) out.get("historyPick");
+        assertNotNull(pick, "没有取到「历史文件夹点加号」的结果");
+        assertEquals(1, ((Number) pick.get("pickCalls")).intValue(), "加号没有先弹系统的「选文件夹」框");
+        assertTrue(String.valueOf(pick.get("toast")).contains("选一次"),
+                "没有说清这个文件夹要先选一次：" + pick.get("toast"));
+        assertEquals("/proj/history", pick.get("currentFolder"), "选回来之后没有接着在这个文件夹里新建");
     }
 }

@@ -63,6 +63,34 @@ class FolderDeviceScopeTest {
     }
 
     @Test
+    @DisplayName("以前跑过、但外壳没在「选文件夹」里授权过的文件夹：加号和发送都先让选一次，不先建对话")
+    void 历史文件夹先重新授权() throws Exception {
+        String js = page();
+        String runnable = between(js, "function folderRunnable", "function promptAuthorizeFolder");
+        assertTrue(runnable.contains("action: 'read'"), "没有探测这个文件夹能不能跑（外壳只对「选文件夹」里选过的放行 read）");
+        assertTrue(runnable.contains("runnableFolders[key]"), "探测结果没有记住，每点一次都重新探");
+        assertTrue(runnable.contains("认不出的请求"), "旧外壳不认 read 时会被误当成没授权");
+
+        String prompt = between(js, "function promptAuthorizeFolder", "function folderDrafts");
+        assertTrue(prompt.contains("pickProjectFolder("), "没有弹系统的「选文件夹」框");
+        assertTrue(prompt.contains("markFolderRunnable"), "选回来之后没有记成这台电脑授权过");
+
+        String prepare = between(js, "async function prepareFolderChat", "function startChatOnly");
+        assertTrue(prepare.contains("await folderRunnable(folder)") && prepare.contains("promptAuthorizeFolder"),
+                "左侧文件夹的加号没有先确认这个文件夹能跑");
+        String start = between(js, "async function startFolderChat", "async function openNewFolderChat");
+        assertTrue(start.contains("await folderRunnable(folder)"), "建文件夹对话之前没有确认这个文件夹能跑");
+
+        String send = between(js, "async function sendAiMessage", "function queueStorageKey");
+        int guard = send.indexOf("folderRunnable(turnFolder)");
+        int desktop = send.indexOf("var desktopTurn =");
+        assertTrue(guard >= 0 && desktop > guard,
+                "发送前没有先确认文件夹能跑 —— 会先建对话、再在起本机一轮时被外壳拒掉");
+        assertTrue(send.contains("state.sendEntering = false;\n    promptAuthorizeFolder(turnFolder);"),
+                "被挡下来的发送没有把「发送中」收回来");
+    }
+
+    @Test
     @DisplayName("页面：侧栏和启动选中都过同一个可见性判据；只聊天不过滤；新建设备号只认这台设备")
     void 页面接线() throws Exception {
         String js = page();

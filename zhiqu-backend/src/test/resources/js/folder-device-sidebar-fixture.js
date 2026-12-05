@@ -21,6 +21,7 @@ const expose = `
 window.__zq = {
   bind, loadLocalChats, deviceId, folderChatVisible,
   get state() { return state; },
+  get wsStatus() { return wsStatus; },
   setWsStatus(v) { wsStatus = v; }
 };
 `;
@@ -30,15 +31,37 @@ const html = `<!doctype html>
 <body>
 <div class="zq-ai-side"><div id="zq-local-chats" class="zq-ai-notebooks"></div></div>
 <div id="zq-draft"></div>
+<div style="display:none">
+  <div id="zq-ws-bar"><button type="button" id="zq-ws-project"><span id="zq-ws-project-name"></span></button><button type="button" id="zq-tier"><span id="zq-tier-name"></span></button><div id="zq-tier-menu"></div><div id="zq-ws-menu"></div><div id="zq-ws-bar-note"></div></div>
+  <div id="zq-tier-pick"></div>
+  <div id="zq-current-notebook"></div>
+  <div id="zq-notebooks"></div>
+  <button type="button" id="zq-send"></button>
+</div>
 <script>
 window.__calls = [];
 Object.defineProperty(window, 'localStorage', { value: (function(){
   var m = new Map([['zq.device.id', 'dev-mine-0001'], ['zq.ws.recent', JSON.stringify(['/proj/gone-but-remembered'])]]);
   return { getItem: function(k){ return m.has(k) ? m.get(k) : null; }, setItem: function(k, v){ m.set(k, String(v)); }, removeItem: function(k){ m.delete(k); } };
 })() });
+window.__runnable = ['/proj/mine'];
+window.__pickCalls = 0;
 window.webkit = { messageHandlers: { zqLocal: { postMessage: function(body){
   window.__calls.push(body);
-  if (body && body.action === 'sessions') return Promise.resolve({ path: body.folder, folder: String(body.folder).split('/').pop(), sessions: [] });
+  if (!body) return Promise.resolve({});
+  if (body.action === 'sessions') return Promise.resolve({ path: body.folder, folder: String(body.folder).split('/').pop(), sessions: [] });
+  if (body.action === 'read') {
+    // 外壳只对「选文件夹」里授权过的放行：'/proj/history' 是只能读历史记录的那种
+    if (window.__runnable.indexOf(body.folder) >= 0) return Promise.resolve({ content: '', absent: true });
+    return Promise.reject(new Error('这个文件夹还没在「选文件夹」里选过'));
+  }
+  if (body.action === 'pick') {
+    window.__pickCalls += 1;
+    var picked = '/proj/history';
+    if (window.__runnable.indexOf(picked) < 0) window.__runnable.push(picked);
+    return Promise.resolve({ folder: picked });
+  }
+  if (body.action === 'status') return Promise.resolve({ available: true, running: false, folders: window.__runnable.concat(['/proj/history']), network: 'on' });
   return Promise.resolve({});
 } } } };
 window.__shared = {
@@ -77,7 +100,7 @@ ${expose}
     if (!zq) throw new Error('页面模块没起来');
     zq.bind(window.__shared);
     // 这台电脑（mine）选过 /proj/mine；账号里还有另一台设备在同一路径、另一台电脑的文件夹、以及一段只聊天。
-    zq.setWsStatus({ selectedRoot: '/proj/mine', selectedMode: 'READ', enabled: true, folders: ['/proj/mine'], desktop: true });
+    zq.setWsStatus({ selectedRoot: '/proj/mine', selectedMode: 'READ', enabled: true, folders: ['/proj/mine', '/proj/history'], desktop: true });
     var notebooks = [
       { id: 1, title: '本机文件夹里的', folderPath: '/proj/mine', deviceId: 'dev-mine-0001' },
       { id: 2, title: '另一台同路径的', folderPath: '/proj/mine', deviceId: 'dev-other-0001' },
@@ -95,6 +118,17 @@ ${expose}
       rows: Array.prototype.map.call(host.querySelectorAll('[data-local-row]'), function(b){ return b.getAttribute('data-local-row') + '|' + b.getAttribute('data-local-folder'); }),
       chatOnly: Array.prototype.map.call(host.querySelectorAll('[data-chat-nb]'), function(b){ return b.getAttribute('data-chat-nb'); }),
       text: host.textContent.replace(/\\s+/g, ' ').trim()
+    };
+    // 只能读历史记录、还没在「选文件夹」里授权过的文件夹：加号先弹系统选文件夹，选回来再在这里新建
+    var plus = host.querySelector('[data-folder-new="/proj/history"]');
+    if (!plus) throw new Error('历史文件夹没有加号');
+    plus.click();
+    await new Promise(function(resolve){ setTimeout(resolve, 80); });
+    window.__result.historyPick = {
+      pickCalls: window.__pickCalls,
+      toast: window.__toast || '',
+      currentFolder: zq.wsStatus && zq.wsStatus.selectedRoot,
+      folders: Array.prototype.map.call(document.querySelectorAll('[data-folder]'), function(b){ return b.getAttribute('data-folder'); })
     };
     window.__done = true;
   } catch (e) {
