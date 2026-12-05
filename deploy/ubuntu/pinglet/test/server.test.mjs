@@ -38,9 +38,11 @@ test('合法网页事件落盘；累计UV按浏览器去重，管理统计必须
 
 test('来源缺失/跨站被403拦下，固定字段以外的输入在写入前400拒绝', async t => {
   const f = await fixture(t);
-  for (const originHeaders of [{}, { ...headers, Origin: 'https://evil.example' }, { ...headers, 'Sec-Fetch-Site': 'cross-site' }]) {
+  for (const originHeaders of [{}, { ...headers, Origin: 'https://evil.example' }, { ...headers, 'Sec-Fetch-Site': 'cross-site' },
+    { ...headers, 'Sec-Fetch-Site': 'same-site' }]) {
     assert.equal((await f.ping(valid, originHeaders)).status, 403);
   }
+
   for (const input of [{ ...valid, pkg: 'other' }, { ...valid, pkgVersion: '2' }, { ...valid, event: 'other' }, { ...valid, clientId: 'not-an-id' }, { ...valid, ci: true }, { ...valid, nodeVersion: 'v26' }, { ...valid, platform: 'darwin' }, { ...valid, properties: { path: '/private' } }, { ...valid, url: 'https://example/private' }]) {
     assert.equal((await f.ping(input)).status, 400, JSON.stringify(input));
   }
@@ -48,6 +50,14 @@ test('来源缺失/跨站被403拦下，固定字段以外的输入在写入前4
   assert.equal((await f.ping('{bad')).status, 400);
   const response = await f.stats(); assert.equal(response.status, 200); assert.equal((await response.json()).totalPings, 0);
   assert.deepEqual((await readdir(f.dataDir)).filter(name => name.endsWith('.ndjson')), []);
+});
+
+test('Safari 不发 Sec-Fetch-Site 时照收（Origin 必须是本站）', async t => {
+  const f = await fixture(t);
+  // Safari 桌面 / iOS 上所有浏览器都不发 Sec-Fetch-Site：只带本站 Origin 必须 200，否则这些访客永远 403。
+  const safari = { 'Content-Type': 'application/json', Origin: 'https://zhiqustudy.com' };
+  assert.equal((await f.ping(valid, safari)).status, 200, 'Safari 不发 Sec-Fetch-Site 时被 403');
+  assert.equal((await (await f.stats()).json()).totalPings, 1);
 });
 
 test('2KB按字节限制，边界内仍可正常接收，超出413且不会写入', async t => {

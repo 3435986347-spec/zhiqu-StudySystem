@@ -158,7 +158,7 @@ sudo bash /home/ubuntu/zhiqu-StudySystem/incoming/deploy-ubuntu/install-pinglet.
 
 服务以独立 `zhiqu-pinglet` 账号运行 Node，只有 `data/pinglet` 可写，监听 `127.0.0.1:3456`。没有 Docker、数据库或运行时 npm 下载；程序不使用上游自带启动器，所以不会混入 Pinglet 自己的使用事件。管理员密码首次安装时在服务器生成，保存在 `config/pinglet.env`（root:zhiqu-pinglet 640），以后安装不重置、不打印，也不放进 JAR 或网页。
 
-公网仅允许 `POST /_pinglet/ping`，要求生产域名的 `Origin` 与 `Sec-Fetch-Site: same-origin`，限制为 2KB，并在代理时去掉 Cookie、Authorization、Referer 和写令牌；转给上游的限流 IP 由 Caddy 实际连接地址重新设置。适配服务在调用上游前仅允许固定的 `zhiqu-web` / `pageview` 字段，不接收页面地址、查询参数、账号、标题或其他属性。其他 `/_pinglet/*` 均为 404，管理统计与登录只在回环地址可达。
+公网仅允许 `POST /_pinglet/ping`，要求生产域名的 `Origin`；带 `Sec-Fetch-Site` 时只接受 `same-origin`，显式的 `cross-site` / `same-site` 拒绝，**没带**也放行（Safari / 部分 WebView 不发它；不能因此把访客全拒了，第二百六十三轮）。限制为 2KB，并在代理时去掉 Cookie、Authorization、Referer 和写令牌；转给上游的限流 IP 由 Caddy 实际连接地址重新设置。适配服务在调用上游前仅允许固定的 `zhiqu-web` / `pageview` 字段，不接收页面地址、查询参数、账号、标题或其他属性。其他 `/_pinglet/*` 均为 404，管理统计与登录只在回环地址可达。
 
 通过 SSH 在服务器查看，密码由脚本从配置读取，不进入命令行或输出：
 

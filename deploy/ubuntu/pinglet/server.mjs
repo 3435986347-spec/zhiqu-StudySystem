@@ -48,7 +48,11 @@ export function createWebAnalyticsServer({ dataDir = process.env.PINGLET_DATA_DI
         json(res, 200, { ok: true, version: upstream.version }); return;
       }
       if (req.method === 'POST' && path === '/ping') {
-        if (req.headers.origin !== 'https://zhiqustudy.com' || req.headers['sec-fetch-site'] !== 'same-origin') {
+        // Safari（桌面 / iOS 上所有浏览器）不发 Sec-Fetch-Site（第二百六十三轮实测）：只要求“发了就必须是同源”，
+        // 不把“没发”当成跨站。Origin 仍然必须是本站；跨站浏览器请求带的是攻击者源，会被下面拦住。
+        const fetchSite = req.headers['sec-fetch-site'];
+        const sameOrigin = fetchSite === undefined || fetchSite === 'same-origin';
+        if (req.headers.origin !== 'https://zhiqustudy.com' || !sameOrigin) {
           req.resume(); json(res, 403, { error: 'Forbidden' }); return;
         }
         const raw = await body(req);

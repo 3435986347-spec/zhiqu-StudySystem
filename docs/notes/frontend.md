@@ -211,6 +211,6 @@
 macOS 本机模式（第一百六十二轮）复用同一面板：`waitLocal` 把 `question` / `question_resolved` 落到同一批状态，提交走 `zqLocal answer`；
 直播与快照交错时先缓存决策事件，运行终态清掉待答。页面在本机 run 里显式带 `userDecision: true`，旧页面 / 旧外壳组合仍用文字提问。
 
-**匿名访客统计**（第二百四十五轮）：共用壳在业务 `route()` 外单次异步加载同缓存令牌的 `zhiqu-analytics.js`。只在 `https://zhiqustudy.com` 普通页面发送固定 Pinglet `pageview`，不读取账号、正文、标题或 URL 参数，`fetch` 显式 `credentials:omit`、`referrerPolicy:no-referrer`，不重试、不经过带登录信息的业务 `request()`。随机 32 字节 ID 保存在 `zq.analytics.clientId`，浏览器支持时以 Web Locks 串行首次创建；存储失败就跳过以免每页生成新访客。累计 UV 是独立浏览器标识数，清除数据或换浏览器会另算；`days` 是 UTC 每日 PV，并非每日 UV。
+**匿名访客统计**（第二百四十五轮）：共用壳在业务 `route()` 外单次异步加载同缓存令牌的 `zhiqu-analytics.js`。只在 `https://zhiqustudy.com` 普通页面发送固定 Pinglet `pageview`，不读取账号、正文、标题或 URL 参数，`fetch` 显式 `credentials:omit`、`referrerPolicy:no-referrer`，不重试、不经过带登录信息的业务 `request()`；**不写 `mode: 'same-origin'`** —— Safari / WebKit 在它和 `no-referrer` 同用时会把 `Origin` 发成 `null`，Caddy 要求 Origin 是本站，统计会被 403（第二百六十三轮真 WKWebView 抓到）。随机 32 字节 ID 保存在 `zq.analytics.clientId`，浏览器支持时以 Web Locks 串行首次创建；存储失败就跳过以免每页生成新访客。累计 UV 是独立浏览器标识数，清除数据或换浏览器会另算；`days` 是 UTC 每日 PV，并非每日 UV。
 
 后台、旧地址跳转、迷你窗、桌面桥、iframe、本机与其他域名、已知机器人、webdriver、DNT / GPC 均不采集；隐藏和预渲染页面等可见再发一次。手动关闭：`localStorage.setItem('zq.analytics.disabled', '1')` 后刷新；恢复：删除这个键。隔离测试可在任何脚本前设置 `window.__ZQ_DISABLE_ANALYTICS__ = true`。行为判据 `visitor-analytics-check.js`；自托管与本机查统计见 `deploy/ubuntu/README.md`。

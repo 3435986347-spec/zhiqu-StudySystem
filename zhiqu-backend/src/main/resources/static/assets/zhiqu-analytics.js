@@ -37,8 +37,11 @@ export function bootVisitorAnalytics() {
     if (!id || !allowed()) return;
     try {
       // 独立于业务 request()：不带登录凭证、Cookie、Referer，不自动重试，不影响页面启动。
+      // 不写 mode: 'same-origin'：Safari / WebKit 在它和 referrerPolicy: 'no-referrer' 同时出现时会把 Origin 发成
+      // "null"（第二百六十三轮在真 WKWebView 里抓到），Caddy 要求 Origin 是本站，这类访客会被 403、统计里一条都没有。
+      // URL 本来就是同源，不写 mode 也只在同一源里发；Cookie 仍然靠 credentials: 'omit' 不带。
       window.fetch('/_pinglet/ping', {
-        method: 'POST', mode: 'same-origin', credentials: 'omit', referrerPolicy: 'no-referrer',
+        method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer',
         cache: 'no-store', keepalive: true,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pkg: 'zhiqu-web', pkgVersion: '1', event: 'pageview', clientId: id,

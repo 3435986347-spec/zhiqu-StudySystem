@@ -66,7 +66,9 @@ async function test(name, fn) { await fn(); checks++; console.log('PASS ' + name
     assert.deepEqual({ ...body, clientId: 'ID' }, { pkg: 'zhiqu-web', pkgVersion: '1', event: 'pageview', clientId: 'ID', nodeVersion: '', platform: 'web', ci: false });
     assert.match(body.clientId, /^[a-f0-9]{64}$/);
     assert.equal(opts.credentials, 'omit'); assert.equal(opts.referrerPolicy, 'no-referrer');
-    assert.equal(opts.mode, 'same-origin'); assert.equal(opts.keepalive, true); assert.equal(opts.method, 'POST');
+    // Safari / WebKit 的 mode:'same-origin' + referrerPolicy:'no-referrer' 组合会把 Origin 发成 "null"（真机抓包），
+    // 所以不能写 mode（同源 URL 默认就只在同源发；Cookie 仍由 credentials:'omit' 不带）。
+    assert.equal(opts.mode, undefined, 'Safari 会把 Origin 发成 null'); assert.equal(opts.keepalive, true); assert.equal(opts.method, 'POST');
     assert.deepEqual(Object.keys(opts.headers), ['Content-Type']);
     assert.ok(!JSON.stringify(e.requests).includes('PRIVATE_'));
   });

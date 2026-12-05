@@ -45,8 +45,19 @@ test('真实Caddy仅放行同源POST，隔离管理路径、限制2KB、去敏�
   for (const path of ['/stats', '/auth/login', '/auth/check', '/packages', '/health', '/ping']) assert.equal((await fetch(base + '/_pinglet' + path)).status, 404, path);
   const payload = JSON.stringify({ pkg: 'zhiqu-web', pkgVersion: '1', event: 'pageview', clientId: 'a'.repeat(64), nodeVersion: '', platform: 'web', ci: false });
   const headers = { Origin: 'https://zhiqustudy.com', 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json' };
-  for (const value of [{}, { ...headers, Origin: 'https://evil.example' }, { ...headers, 'Sec-Fetch-Site': 'cross-site' }]) assert.equal((await fetch(base + '/_pinglet/ping', { method: 'POST', headers: value, body: payload })).status, 403);
-  assert.equal((await fetch(base + '/_pinglet/ping', { method: 'POST', headers, body: payload + ' '.repeat(2049) })).status, 413);
+  for (const value of [{}, { ...headers, Origin: 'https://evil.example' }, { ...headers, 'Sec-Fetch-Site': 'cross-site' },
+    { ...headers, 'Sec-Fetch-Site': 'same-site' }]) {
+    assert.equal((await fetch(base + '/_pinglet/ping', { method: 'POST', headers: value, body: payload })).status, 403);
+  }
+  // Safari 不发 Sec-Fetch-Site（第二百六十三轮）：只要 Origin 是本站就必须放行，否则 Safari / iOS 访客全被 403。
+  const safari = { Origin: 'https://zhiqustudy.com', 'Content-Type': 'application/json' };
+  assert.equal((await fetch(base + '/_pinglet/ping', { method: 'POST', headers: safari, body: payload })).status, 200, 'Safari 不发 Sec-Fetch-Site 时被 403');
+  assert.equal(received.length, 1, 'Safari 的请求没有转给适配服务');
+  assert.equal(received[0].path, '/ping');
+  received.length = 0;
+  // Caddy 2.6.2（服务器上的版本）中止超限上游时回 502，新版本回 413 —— 都算拒绝，不能当 200 放过去。
+  const tooLarge = (await fetch(base + '/_pinglet/ping', { method: 'POST', headers, body: payload + ' '.repeat(2049) })).status;
+  assert.ok([413, 502].includes(tooLarge), '超限请求没有被拒：' + tooLarge);
   assert.equal(received.length, 0, '拒绝的请求已经到达了宽松上游');
   const boundary = payload + ' '.repeat(2048 - Buffer.byteLength(payload));
   assert.equal((await fetch(base + '/_pinglet/ping', { method: 'POST', headers, body: boundary })).status, 200, '2KB边界必须和适配服务一样按2048字节');

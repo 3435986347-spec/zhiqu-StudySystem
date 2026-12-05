@@ -12,11 +12,26 @@ zhiqustudy.com {
     # 仅同源浏览器的固定网页事件可以入库；统计和管理接口只留在SSH可达的回环服务。
     handle /_pinglet/* {
         route {
+            # Safari（桌面 / iOS 上的所有浏览器）不发 Sec-Fetch-Site：硬要求它会把 Safari 访客全部 403
+            # （第二百六十三轮实测：页面里客户端 ID 已生成、fetch 到了，Caddy 回 403，统计里一条 Safari 都没有）。
+            # 仍然要求生产域名的 Origin —— 跨站浏览器请求带的是攻击者源；带了明确的 cross-site / same-site
+            # 值就拒绝（额外的防伪造，不是唯一判据）。“不发”和“发了个别的”要分开看。
+            @crossSite {
+                path /_pinglet/ping
+                method POST
+                header Sec-Fetch-Site cross-site
+            }
+            @sameSite {
+                path /_pinglet/ping
+                method POST
+                header Sec-Fetch-Site same-site
+            }
+            respond @crossSite "Forbidden" 403
+            respond @sameSite "Forbidden" 403
             @pageview {
                 path /_pinglet/ping
                 method POST
                 header Origin https://zhiqustudy.com
-                header Sec-Fetch-Site same-origin
             }
             handle @pageview {
                 request_body {
