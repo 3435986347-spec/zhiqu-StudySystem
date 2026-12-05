@@ -12,6 +12,9 @@ export function bind(sh) {
 
 export const boots = { 'ai-assistant.html': (sh) => { bind(sh); return bootAiAssistant(); } };
 
+/** 启动时拉工作区的那个 Promise：文件夹对话要不要显示，得先知道这台电脑有哪些文件夹（第二百五十四轮）。 */
+var workspaceLoad = null;
+
 async function bootAiAssistant() {
   bindTurnLifecycle();
   restoreAiToggles();
@@ -30,8 +33,10 @@ async function bootAiAssistant() {
   }
 
   // 先确定当前 Notebook，聊天记录按 Notebook 隔离加载。
-  // 工作区与 notebook / 模型并行拉：它是独立的一块，不该让首屏多等一轮
-  await Promise.all([loadAiNotebooks(), loadAiModelSelect(), loadWorkspace()]);
+  // 工作区与 notebook / 模型一起开始拉；Notebook 选中那一步要等工作区回来 —— 文件夹里的对话按设备分，
+  // 旧数据还要知道这台电脑有哪些文件夹（第二百五十四轮）。
+  workspaceLoad = loadWorkspace();
+  await Promise.all([loadAiNotebooks(), loadAiModelSelect(), workspaceLoad]);
   // 聊天记录和右侧的执行轨迹都只等 Notebook 定下来，互相不等（第三十九轮：原来轨迹排在记录渲染完之后才去取）
   await Promise.all([loadAiMessages(), renderAgentPanels()]);
 
@@ -2360,7 +2365,14 @@ async function loadAiNotebooks() {
     renderChatSidebar();
     return;
   }
-  if (!state.notebooks.length) {
+  // 文件夹里的对话只在这台设备上出现（第二百五十四轮）：只聊天照旧全设备同步。
+  // 旧数据没有设备号，得等这台电脑的文件夹列表回来才知道该不该显示（boot 里先开始拉工作区）。
+  if (workspaceLoad) {
+    try { await workspaceLoad; } catch (e) { /* 工作区没回来：按设备号认，没有设备号的旧文件夹对话先不显示 */ }
+  }
+  var visible = state.notebooks.filter(folderChatVisible);
+  if (!visible.length) {
+    // 账号里有对话，但全是别的设备上文件夹里的：不自动打开，落在空白新对话上
     setAiNotebookId(null);
     state.freshChat = true;
     rememberNotebook(null);
@@ -2372,10 +2384,10 @@ async function loadAiNotebooks() {
     return;
   }
   // 本次会话内已有选择就用它；刚刷新时（还没有选择）用上次记住的那个。
-  // 记住的那个可能已被删除，所以仍要过「还在不在」这一关，最后才回落到第一个。
+  // 记住的那个可能已被删除、或是别的设备的文件夹对话，所以仍要过「还在不在、这台设备能不能看」这一关。
   if (state.notebookId == null) setAiNotebookId(recallNotebook());
-  var selectedStillExists = state.notebooks.some(function (item) { return Number(item.id) === Number(state.notebookId); });
-  if (!selectedStillExists) setAiNotebookId(state.notebooks[0].id);
+  var selectedStillExists = visible.some(function (item) { return Number(item.id) === Number(state.notebookId); });
+  if (!selectedStillExists) setAiNotebookId(visible[0].id);
   state.freshChat = false;
   rememberNotebook(state.notebookId);
   // 刷新后回到的是一段只聊天：输入框上方照样不挂文件夹
@@ -3644,7 +3656,7 @@ async function sendAiMessage(queuedText) {
       && inDesktop() && ((wsStatus && wsStatus.selectedRoot) || state.localChatFolder);
     if (bindFolder) {
       try {
-        await api.put('/ai/notebooks/' + nbNow.id, { folderPath: bindFolder });
+        await api.put('/ai/notebooks/' + nbNow.id, { folderPath: bindFolder, deviceId: deviceId() });
         nbNow.folderPath = bindFolder;
         rememberFolderDraft(nbNow.id, bindFolder);
         state.localChatId = 'app-' + nbNow.id;
@@ -4293,6 +4305,42 @@ function listedFolder(list, path) {
   for (var i = 0; i < (list || []).length; i++) if (folderKey(list[i]) === key) return list[i];
   return '';
 }
+
+// 文件夹里的对话按设备分（第二百五十四轮）：只聊天仍然全设备同步。设备号只存在这台设备的 localStorage 里，
+// 不进账号设置、也不跟到别的电脑；文件夹本来就是这台电脑上的东西。
+var DEVICE_KEY = 'zq.device.id';
+var deviceIdCache = null;
+function deviceId() {
+  if (deviceIdCache) return deviceIdCache;
+  try {
+    var saved = localStorage.getItem(DEVICE_KEY);
+    if (saved && /^[A-Za-z0-9_-]{8,64}$/.test(saved)) { deviceIdCache = saved; return saved; }
+    var id = '';
+    try {
+      if (typeof crypto !== 'undefined' && crypto && typeof crypto.randomUUID === 'function') id = crypto.randomUUID();
+    } catch (e) { id = ''; }
+    if (!id) id = 'dev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+    localStorage.setItem(DEVICE_KEY, id);
+    deviceIdCache = id;
+    return id;
+  } catch (e) {
+    return '';   // 存不了站点数据：不发设备号，按旧数据那条（本机知道这个文件夹）认
+  }
+}
+/**
+ * 这条对话在这台设备上该不该出现（第二百五十四轮）。没有 folderPath 的只聊天照旧全设备同步；
+ * 带 folderPath 的只认创建它的设备号。旧数据没有设备号：只有这台电脑知道那个文件夹时才出现。
+ * 网页没有文件夹栏，文件夹对话一律不显示（也不自动打开）。
+ */
+function folderChatVisible(nb, folders) {
+  if (!nb || !nb.folderPath) return true;
+  if (!inDesktop()) return false;
+  if (nb.deviceId) {
+    var mine = deviceId();
+    return !!mine && nb.deviceId === mine;
+  }
+  return !!listedFolder(folders || knownFolders(), nb.folderPath);
+}
 function folderDrafts() {
   try {
     var list = JSON.parse(localStorage.getItem('zq.folder.drafts') || '[]');
@@ -4399,7 +4447,7 @@ async function openNewFolderChat(folder) {
   state.folderOpen[folder] = true;
   var nb;
   try {
-    nb = await api.post('/ai/notebooks', { title: '未命名聊天', description: '', folderPath: folder });
+    nb = await api.post('/ai/notebooks', { title: '未命名聊天', description: '', folderPath: folder, deviceId: deviceId() });
   } catch (e) {
     toast('没能开始新对话：' + ((e && e.message) || '请稍后再试'), 'error');
     return null;
@@ -4818,6 +4866,8 @@ async function loadLocalChats() {
   }
   (state.notebooks || []).forEach(function (nb) {
     if (!nb || !nb.folderPath) return;
+    // 文件夹里的对话只在这台设备上出现（第二百五十四轮）
+    if (!folderChatVisible(nb, folders)) return;
     var block = null;
     for (var n = 0; n < blocks.length; n++) if (sameFolder(blocks[n].path, nb.folderPath)) block = blocks[n];
     if (!block) {

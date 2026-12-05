@@ -199,7 +199,11 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
         notebook.setTitle(limit(text(body.get("title"), "默认 Notebook"), 120));
         notebook.setDescription(limit(text(body.get("description"), ""), 500));
         String folder = text(body.get("folderPath"), "").trim();
-        if (!folder.isEmpty()) notebook.setFolderPath(limit(folder, 1024));
+        if (!folder.isEmpty()) {
+            notebook.setFolderPath(limit(folder, 1024));
+            String device = normalizeDeviceId(body.get("deviceId"));
+            if (!device.isEmpty()) notebook.setDeviceId(device);
+        }
         notebook.setStatus("ACTIVE");
         notebookMapper.insert(notebook);
         return notebookRow(notebookMapper.selectById(notebook.getId()));
@@ -221,13 +225,17 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
             boolean blank = notebook.getFolderPath() == null || notebook.getFolderPath().isBlank();
             if (blank && !incoming.isEmpty() && incoming.indexOf('\n') < 0 && incoming.indexOf('\0') < 0) {
                 String folder = limit(incoming, 1024);
-                int wrote = notebookMapper.update(null, new LambdaUpdateWrapper<AiNotebook>()
+                String device = normalizeDeviceId(body.get("deviceId"));
+                LambdaUpdateWrapper<AiNotebook> bind = new LambdaUpdateWrapper<AiNotebook>()
                         .eq(AiNotebook::getUserId, userId)
                         .eq(AiNotebook::getId, id)
                         .and(w -> w.isNull(AiNotebook::getFolderPath).or().eq(AiNotebook::getFolderPath, ""))
-                        .set(AiNotebook::getFolderPath, folder));
+                        .set(AiNotebook::getFolderPath, folder);
+                if (!device.isEmpty()) bind.set(AiNotebook::getDeviceId, device);
+                int wrote = notebookMapper.update(null, bind);
                 if (wrote == 1) {
                     notebook.setFolderPath(folder);
+                    if (!device.isEmpty()) notebook.setDeviceId(device);
                 }
             }
         }
@@ -1576,6 +1584,9 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
         if (notebook.getFolderPath() != null && !notebook.getFolderPath().isBlank()) {
             row.put("folderPath", notebook.getFolderPath());
         }
+        if (notebook.getDeviceId() != null && !notebook.getDeviceId().isBlank()) {
+            row.put("deviceId", notebook.getDeviceId());
+        }
         row.put("status", notebook.getStatus());
         row.put("createdAt", notebook.getCreatedAt());
         row.put("updatedAt", notebook.getUpdatedAt());
@@ -1873,6 +1884,16 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
     private String text(Object value, String fallback) {
         String result = value == null ? "" : String.valueOf(value).trim();
         return result.isBlank() ? fallback : result;
+    }
+
+    /**
+     * 文件夹对话带的设备号（第二百五十四轮）。页面生成，服务端不解释：只收 8–64 位字母、数字、下划线和连字符，
+     * 别的（空、太长、带换行）一律当成没带。旧数据没有设备号，页面按「这台电脑知道这个文件夹」来认；
+     * 一个坏参数不该让创建/补记文件夹 500，所以这里是归一化而不是抛错。
+     */
+    static String normalizeDeviceId(Object raw) {
+        String id = raw == null ? "" : String.valueOf(raw).trim();
+        return id.matches("[A-Za-z0-9_-]{8,64}") ? id : "";
     }
 
     private String limit(String value, int max) {

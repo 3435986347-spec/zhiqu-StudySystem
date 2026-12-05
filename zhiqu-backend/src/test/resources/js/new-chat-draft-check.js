@@ -22,7 +22,9 @@ function fixture({ fresh = false, chatOnly = false, desktop = true, notebooks = 
   ctx.bind({ state, $: (q) => q === '#zq-draft' ? input : q === '#zq-notebooks' && legacyNotebook ? legacyHost : null,
     $all: (q) => q === '[data-folder-new]' ? [plus] : q === '[data-notebook]' && legacyNotebook ? [legacyRow] : [], esc: String, icon: () => '', nowMs: () => 100,
     drafts: { clearIf() {} }, toast: (message) => notices.push(message), safe: async (_name, fn) => fn(),
-    api: { post: async (url, body) => { posts.push({ url, body }); if (createFailure) throw new Error('创建失败'); if (deferCreate) await new Promise((resolve) => pending.push(resolve)); return { id: ++id, ...body }; },
+    // 第二百五十轮起首发会再 POST /ai/notebooks/{id}/auto-title（起标题）。这里只记「创建」那一条：
+    // 别把起标题也算成「又建了一个 Notebook」（第二百五十四轮全量回归发现的旧夹具缺口，产品行为没动）。
+    api: { post: async (url, body) => { if (url === '/ai/notebooks') posts.push({ url, body }); if (createFailure) throw new Error('创建失败'); if (deferCreate) await new Promise((resolve) => pending.push(resolve)); return { id: ++id, ...body }; },
       put: async (_url, body) => ({ selectedRoot: body.root, selectedMode: body.mode, enabled: true }), upload: async (url, file) => { uploads.push({ url, file }); if (uploadFailure) throw new Error('上传失败'); return { id: ++id, title: file.name, status: 'READY', sourceType: file.type.startsWith('image/') ? 'IMAGE' : 'FILE' }; } } });
   ctx.wsStatus = { selectedRoot: '/folder/A', selectedMode: 'WRITE', enabled: true, folders: ['/folder/A', '/folder/B'] };
   for (const name of ['renderChatSidebar', 'renderCurrentNotebookLabel', 'renderAiMessages', 'renderArtifacts', 'loadLocalChats', 'paintWorkspaceChoice', 'closeWorkspaceMenu', 'closeSlashMenu', 'syncTurnUi', 'clearPlanModalQueue', 'watchAutoTitle', 'markPendingSend', 'stopStreamWatch', 'paintSlash', 'beginTurn', 'persistTurn', 'pumpSendQueue']) ctx[name] = () => {};
