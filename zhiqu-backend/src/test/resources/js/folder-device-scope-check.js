@@ -190,6 +190,28 @@ check('在文件夹里新开对话时把设备号交给服务器', async () => {
   assert.match(body.deviceId, /^[A-Za-z0-9_-]{8,64}$/, '设备号格式不对');
 });
 
+check('侧栏只列这台电脑授权过的文件夹：过期的最近项目和文件夹不在列表里的对话都不出现，点加号不会再提示没授权', async () => {
+  const t = fixture({
+    storage: { 'zq.device.id': MINE, 'zq.ws.recent': JSON.stringify(['/proj/gone-but-remembered']) },
+    notebooks: [
+      { id: 70, title: '设备还是这台、文件夹已经不在列表里', folderPath: '/proj/not-in-list', deviceId: MINE },
+      { id: 71, title: '另一台电脑的路径', folderPath: '/Users/other/proj' }
+    ]
+  });
+  await t.ctx.loadLocalChats();
+  assert.deepEqual(Array.from(t.state.folderBlocks || [], (block) => block.path), ['/proj/mine'],
+    '侧栏列了这台电脑没授权过的文件夹（过期的最近项目 / 文件夹已经不在列表里的对话）');
+  assert.deepEqual(Array.from(t.ctx.knownFolders()), ['/proj/mine'], '「这台电脑的文件夹」里混进了没授权过的路径');
+  // 侧栏里能点的每个文件夹都要能选中：不会弹「这个文件夹还没在本机授权过」
+  for (const folder of t.ctx.knownFolders()) {
+    t.calls.toast = '';
+    t.ctx.selectFolder(folder);
+    assert.equal(t.calls.toast, '', '点侧栏里的文件夹 ' + folder + ' 弹了没授权：' + t.calls.toast);
+  }
+  assert.equal(t.ctx.folderChatVisible({ id: 70, folderPath: '/proj/not-in-list', deviceId: MINE }), false,
+    '文件夹不在这台电脑的列表里，文件夹对话还显示');
+});
+
 (async () => {
   let failed = 0;
   for (const [name, fn] of checks) {

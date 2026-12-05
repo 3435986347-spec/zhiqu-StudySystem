@@ -60,5 +60,9 @@ class FolderDeviceSidebarBrowserTest {
         assertTrue(visible.contains("只聊天"), "只聊天那一行没画出来");
         assertFalse(visible.contains("另一台同路径的"), "另一台设备在同一个路径建的对话被画出来了");
         assertFalse(visible.contains("以前那台电脑的文件夹"), "另一台电脑的文件夹被画到了这台电脑的左侧");
+        assertFalse(visible.contains("设备还是这台、文件夹已经不在列表里"),
+                "文件夹已经不在本机列表里，文件夹对话还画出来（右侧加号会提示没授权）");
+        assertFalse(visible.contains("gone-but-remembered"),
+                "过期的最近项目还列在左侧（点开会提示「还没在本机授权过」）");
     }
 }

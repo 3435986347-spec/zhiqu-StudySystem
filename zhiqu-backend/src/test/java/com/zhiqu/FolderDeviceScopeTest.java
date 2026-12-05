@@ -72,8 +72,8 @@ class FolderDeviceScopeTest {
         String visible = between(js, "function folderChatVisible", "function folderDrafts");
         assertTrue(visible.contains("if (!nb || !nb.folderPath) return true;"), "只聊天也被按设备挡住了");
         assertTrue(visible.contains("nb.deviceId === mine"), "有设备号的文件夹对话没有按设备比");
-        assertTrue(visible.contains("listedFolder(folders || knownFolders(), nb.folderPath)"),
-                "旧数据没有设备号时没有按「这台电脑知道这个文件夹」认");
+        assertTrue(visible.contains("if (!listedFolder(folders || knownFolders(), nb.folderPath)) return false;"),
+                "文件夹不在这台电脑的列表里时还显示文件夹对话（右侧加号会提示没授权）");
 
         String sidebar = between(js, "async function loadLocalChats", "async function rememberedFolders");
         assertTrue(sidebar.contains("folderChatVisible(nb, folders)"), "左侧文件夹还画别的设备的对话");
@@ -91,6 +91,11 @@ class FolderDeviceScopeTest {
         String chatOnly = between(js, "function chatOnlyNotebooks", "function chatRowHtml");
         assertFalse(chatOnly.contains("folderChatVisible"), "只聊天列表被按设备过滤了（它要全设备同步）");
         assertTrue(chatOnly.contains("if (nb.folderPath) return false;"), "文件夹对话又混进只聊天列表了");
+
+        String known = between(js, "function knownFolders()", "function wireLocalChats");
+        assertTrue(known.contains("listedFolder(allowed, path)"),
+                "左侧文件夹还会列出这台电脑没授权过的最近项目 —— 点开会说「还没在本机授权过」");
+        assertTrue(known.contains("recentProjects().filter"), "最近项目没有先按外壳授权过的列表过滤");
 
         String boot = between(js, "async function bootAiAssistant", "var sourceUpload");
         assertTrue(boot.contains("workspaceLoad = loadWorkspace();"), "启动没有先开始拉工作区");

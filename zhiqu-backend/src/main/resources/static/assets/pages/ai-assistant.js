@@ -4329,17 +4329,20 @@ function deviceId() {
 }
 /**
  * 这条对话在这台设备上该不该出现（第二百五十四轮）。没有 folderPath 的只聊天照旧全设备同步；
- * 带 folderPath 的只认创建它的设备号。旧数据没有设备号：只有这台电脑知道那个文件夹时才出现。
+ * 带 folderPath 的，文件夹必须先是「这台电脑的文件夹」（外壳授权过），再比设备号。
+ * 文件夹不在这台电脑的列表里就整条不出现 —— 否则左侧会多一个点不动的文件夹，右侧加号还会提示
+ * 「这个文件夹还没在本机授权过」（第二百五十五轮）。旧数据没有设备号，文件夹在这台电脑的列表里就算。
  * 网页没有文件夹栏，文件夹对话一律不显示（也不自动打开）。
  */
 function folderChatVisible(nb, folders) {
   if (!nb || !nb.folderPath) return true;
   if (!inDesktop()) return false;
+  if (!listedFolder(folders || knownFolders(), nb.folderPath)) return false;
   if (nb.deviceId) {
     var mine = deviceId();
     return !!mine && nb.deviceId === mine;
   }
-  return !!listedFolder(folders || knownFolders(), nb.folderPath);
+  return true;
 }
 function folderDrafts() {
   try {
@@ -4923,7 +4926,13 @@ function folderSidebarOrder(status, recents) {
   }).slice(0, 20);
 }
 function knownFolders() {
-  return folderSidebarOrder(wsStatus, recentProjects());
+  // 桌面里只列外壳真授权过的文件夹：最近项目可能留着挪走 / 改名前的旧路径，老页面也可能把别的电脑的
+  // 路径记进来。列出来也点不动，右侧加号还会弹「这个文件夹还没在本机授权过」（第二百五十五轮）。
+  var allowed = (wsStatus && wsStatus.folders) || [];
+  var recents = recentProjects().filter(function (path) { return !inDesktop() || !!listedFolder(allowed, path); });
+  var list = folderSidebarOrder(wsStatus, recents);
+  if (!inDesktop()) return list;
+  return list.filter(function (path) { return !!listedFolder(allowed, path); });
 }
 function wireLocalChats(host) {
   $all('[data-local-chat]', host).forEach(function (b) {
