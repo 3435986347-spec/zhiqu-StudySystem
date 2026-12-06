@@ -16,3 +16,10 @@
 ## 没做的
 
 - 没 `npm publish`；没部署后端（所以线上 `/api/harness/meta` 的 `cliLatest` 还是部署时打进 JAR 的旧版本，部署后才会报 1.1.0）；没重打桌面应用。要发版 / 部署再说。
+
+## 发布与部署（用户 2026-12-07 授权）
+
+- npm：用户自己发布了 `zhiqu@1.1.0`（npm 2FA）；`npm view zhiqu version` = 1.1.0，`npx zhiqu@1.1.0 --version` = 1.1.0。
+- 后端：`deploy-from-dev.sh` 先查 npm 有 1.1.0 再编译部署（`ENABLE_PINGLET=0`，Pinglet 第二百六十三轮已更新）；线上 `/api/harness/meta` 返回 `cliLatest: 1.1.0`、`cliMinimum: 0.1.0`，网站 200、服务 `active`。
+- 桌面应用：重打 `1.9.13`（安装包里的 `zhiqu-cli/package.json` 是 1.1.0），sha256 `55084a90ec1ba44a9423c1ab1deb8a5b5aab9c0ad84e4b7ac465a01ca7a3b0d2`，已上传；线上 `/api/desktop/downloads` 的 `macos.version` = 1.9.13。
+- 提交 `3c93d8c2` 已推送 `origin/master`；本条发布记录另行提交并推送。
