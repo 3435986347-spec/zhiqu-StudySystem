@@ -210,6 +210,7 @@ export function previewSchema() {
     '这一轮留着同一个浏览器，回合结束才关。按真实时间画，没有虚拟时间。timeout_seconds 是墙钟，到点就停，不会多画出那段时间的动画。',
     'actions 按顺序做：wait（ms，最多 5000）、click（x、y）、drag（x、y、x2、y2）、key（text：Enter、Escape 这类名字，或一串字符）。一次最多 8 个。',
     'frames 取 2 到 4 时隔 200ms 连拍，只把帧差数字给你，图只附最后一张。',
+    '没有 Chrome、用系统 WebKit 时：动作是页面里合成的事件（处理函数照常收到，isTrusted 为 false），不能打开本机端口。',
     'path 只能是工作区里的 html，或这一轮后台命令拉起的 http://127.0.0.1 / localhost。',
     '在沙箱外面跑。不要用 shell 起 Playwright、Chrome、Chromium 或 headless-gl。',
   ].join('\n'), {
@@ -409,18 +410,21 @@ export class LocalTools {
     if (!Number.isInteger(frames) || frames < 1 || frames > 4) return { error: 'frames 要是 1 到 4 的整数' };
     const oneShot = isWebKitHelper(this.chrome) || /\.(mjs|js|sh)$/i.test(this.chrome);
     if (oneShot) {
-      if (address || (actions && actions.length) || frames > 1) {
-        return { error: '这个浏览器只能截工作区里的一张图，不能点、不能连拍，也不能打开本机端口。' };
+      // 系统 WebKit 助手（第二百六十六轮起也能点、能连拍）：打开本机端口还是不行
+      if (address) {
+        return { error: '这个浏览器只能预览工作区里的 .html，不能打开本机端口。' };
       }
       if (this.draftOf(rel)) return { error: `${rel} 还只是草稿（没落盘），预览看到的是磁盘上的旧版本。先在草稿卡片上确认写入，再看。` };
       const shot = await screenshotPage({ root: this.root, rel, width: args.width, height: args.height, chrome: this.chrome,
+        actions: actions || [], frames,
         timeoutMs: args.timeout_seconds ? Math.min(300, Math.max(15, Number(args.timeout_seconds) || 0)) * 1000 : undefined });
       if (shot.error) return { error: shot.error };
       const small = forContext(shot);
       if (small.error) return { error: small.error };
       this.pendingImage = small;
       return { content: `已经把 ${rel} 渲染成一张图（${shot.width}×${shot.height}，${Math.round(shot.bytes / 1024)}KB${small.originalBytes ? `，给你看的是压小到 ${Math.round(small.bytes / 1024)}KB 的 JPEG` : ''}），就是下面这张。${shot.page ? `\n${shot.page}` : ''}`,
-        summary: `已截图 ${shot.width}×${shot.height}` };
+        summary: `已截图 ${shot.width}×${shot.height}`,
+        observed: { grid: /亮度格/.test(String(shot.page || '')), frames: Number(shot.frames) || 1 } };
     }
     if (!address && this.draftOf(rel)) return { error: `${rel} 还只是草稿（没落盘），预览看到的是磁盘上的旧版本。先在草稿卡片上确认写入，再看。` };
     if (!this.previewSession) this.previewSession = new PreviewSession({ chrome: this.chrome, root: this.root });

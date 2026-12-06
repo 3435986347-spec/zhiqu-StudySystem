@@ -54,11 +54,41 @@ export function findWebKitHelper({ platform = process.platform, exists = fs.exis
   return null;
 }
 
-/** 宿主机的浏览器：`ZHIQU_CHROME` 指哪用哪，否则找常见安装位置。都没有时，macOS 退回系统 WebKit。找不到返回 null。 */
-export function findChrome({ env = process.env, platform = process.platform, exists = fs.existsSync, homedir = os.homedir } = {}) {
+const PLAYWRIGHT_CACHE = { darwin: 'Library/Caches/ms-playwright', linux: '.cache/ms-playwright', win32: 'AppData/Local/ms-playwright' };
+const CACHED_TAILS = {
+  headless: ['chrome-headless-shell-mac-arm64/chrome-headless-shell', 'chrome-headless-shell-mac/chrome-headless-shell',
+    'chrome-headless-shell-linux/chrome-headless-shell', 'chrome-headless-shell-win64/chrome-headless-shell.exe'],
+  full: ['chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+    'chrome-mac/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing', 'chrome-linux/chrome', 'chrome-win/chrome.exe'],
+};
+
+/**
+ * Playwright 缓存里的 Chromium（别的工具装的）：有就走 Chrome 那条路（能点、能连拍、留着同一个浏览器）。
+ * 目录里的版本号会变，所以按目录名里的数字从新到旧找。找不到返回 null。
+ */
+export function cachedChromium({ platform = process.platform, exists = fs.existsSync, homedir = os.homedir, readdir = fs.readdirSync } = {}) {
+  const base = PLAYWRIGHT_CACHE[platform];
+  if (!base) return null;
+  const root = path.join(homedir(), base);
+  let entries;
+  try { entries = readdir(root); } catch { return null; }
+  const build = (name) => parseInt(String(name).replace(/\D+/g, ''), 10) || 0;
+  for (const [re, tails] of [[/^chromium_headless_shell-\d/, CACHED_TAILS.headless], [/^chromium-\d/, CACHED_TAILS.full]]) {
+    const dirs = entries.filter((e) => re.test(e)).sort((a, b) => build(b) - build(a));
+    for (const dir of dirs) {
+      for (const tail of tails) { const p = path.join(root, dir, tail); if (exists(p)) return p; }
+    }
+  }
+  return null;
+}
+
+/** 宿主机的浏览器：`ZHIQU_CHROME` 指哪用哪，否则找常见安装位置；再没有就找 Playwright 缓存里的 Chromium；都没有时，macOS 退回系统 WebKit。找不到返回 null。 */
+export function findChrome({ env = process.env, platform = process.platform, exists = fs.existsSync, homedir = os.homedir, readdir = fs.readdirSync } = {}) {
   const custom = env.ZHIQU_CHROME;
   if (custom && exists(custom)) return custom;
   for (const p of CHROME_PATHS[platform] || []) if (exists(p)) return p;
+  const cached = cachedChromium({ platform, exists, homedir, readdir });
+  if (cached) return cached;
   return findWebKitHelper({ platform, exists, homedir });
 }
 
@@ -93,10 +123,16 @@ const inside = (root, p) => p === root || p.startsWith(root.endsWith(path.sep) ?
 export const PROBE_PATH = '/__zhiqu_probe';
 // 整段是一行（.replace 去掉换行）：插在 <head> 那一行里，页面报错的行号和磁盘上的文件对得上（第一百六十八轮真跑时 bad.html 第 2 行报成了第 12 行）
 export const PROBE_SCRIPT = `<script data-zhiqu-probe>(function(){var R={errors:[],rejections:[],consoleErrors:[]};
+try{window.__zhiquProbe=R;}catch(e){}
 function push(a,v){if(a.length<10)a.push(String(v).slice(0,300));}
+function gpuName(){try{var c=document.createElement('canvas');var g=c.getContext('webgl2')||c.getContext('webgl');if(!g)return '没有 WebGL';
+var e=g.getExtension('WEBGL_debug_renderer_info');var n=String((e?g.getParameter(e.UNMASKED_RENDERER_WEBGL):g.getParameter(g.RENDERER))||'');
+var l=g.getExtension('WEBGL_lose_context');if(l)l.loseContext();return n||'WebGL（读不到渲染器名）';}catch(e){return '没有 WebGL';}}
 function send(fin){try{R.final=fin;R.title=document.title;var b=document.body;R.text=b?(b.innerText||'').replace(/\\s+/g,' ').trim().slice(0,300):'';
 R.elements=document.getElementsByTagName('*').length;R.canvases=document.getElementsByTagName('canvas').length;
-var x=new XMLHttpRequest();x.open('POST','${PROBE_PATH}',false);x.setRequestHeader('Content-Type','text/plain');x.send(JSON.stringify(R));}catch(e){}}
+R.renderer=R.canvases?gpuName():'';
+var x=new XMLHttpRequest();x.open('POST','${PROBE_PATH}',false);x.setRequestHeader('Content-Type','text/plain');x.send(JSON.stringify(R));}catch(e){}
+try{window.__zhiquProbeDone=true;}catch(e){}}
 window.addEventListener('error',function(e){var t=e.target;if(t&&t!==window&&(t.src||t.href)){push(R.errors,'资源加载失败：'+String(t.src||t.href).replace(location.origin,''));return;}
 push(R.errors,String(e.message||e.error)+(e.filename?' ('+String(e.filename).replace(location.origin,'')+':'+e.lineno+')':''));},true);
 window.addEventListener('unhandledrejection',function(e){var r=e.reason;push(R.rejections,r&&r.message?r.message:r);});
@@ -176,10 +212,20 @@ export function analyzePng(buf) {
 /** 一种颜色占到这么多算「几乎是单色」：3D 场景没画出来、白屏多半是这样 */
 export const FLAT_SHARE = 0.97;
 
+/** 页面里读到的渲染器名字 → 给模型看的一句话。探针读到的比启动参数准（参数写着 metal，实际可能退回软件）。 */
+export function rendererLabelOf(name) {
+  const s = String(name || '').trim();
+  if (!s) return '';
+  if (s === '没有 WebGL') return '没有 WebGL（页面里有画布，但拿不到 WebGL 上下文）';
+  if (/swiftshader|llvmpipe|softpipe|software|basic render/i.test(s)) return `软件渲染（${s}），不是这台机器的 GPU`;
+  return `硬件渲染（${s}）`;
+}
+
 /** 给模型（和目标核对员）看的那几行 */
 export function describePage(probe, pixels, { renderer = '' } = {}) {
   const lines = ['页面情况（页面里的探针回传 + 截图像素）：'];
-  if (renderer) lines.push(`- 渲染：${renderer}`);
+  const real = rendererLabelOf(probe && probe.renderer);
+  if (real || renderer) lines.push(`- 渲染：${real || renderer}`);
   if (!probe) {
     lines.push('- 没收到页面的回传：页面可能在加载完之前就卡住 / 出错，或者内联脚本被 CSP 挡了。报错情况不知道，只能看图。');
   } else {
@@ -287,7 +333,7 @@ export function chromeArgs({ profile, crashes, width, height, gl = 'swiftshader'
  * 的话，主进程早退出了、管道还开着，事件永远不来 —— 只能等超时把它杀掉，于是 code 是 null。
  * 所以认 exit（主进程一退就到），并立刻把管道拆掉。超时被杀要照实说「渲染超时」。
  */
-export function shoot({ chrome, url, out, width, height, timeoutMs = DEFAULT_TIMEOUT_MS }) {
+export function shoot({ chrome, url, out, width, height, timeoutMs = DEFAULT_TIMEOUT_MS, actions = [], frames = 1 }) {
   return new Promise((resolve) => {
     if (isWebKitHelper(chrome) && path.resolve(chrome) === path.resolve(webKitHelperPath())) {
       const built = compileWebKitHelper(chrome);
@@ -304,7 +350,7 @@ export function shoot({ chrome, url, out, width, height, timeoutMs = DEFAULT_TIM
     const crashes = path.join(profile, 'crashes');
     fs.mkdirSync(crashes, { recursive: true });
     const args = webkit
-      ? [url, out, String(width), String(height), String(Math.ceil(timeoutMs / 1000))]
+      ? [url, out, String(width), String(height), String(Math.ceil(timeoutMs / 1000)), JSON.stringify(actions || []), String(frames || 1)]
       : chromeArgs({ profile, crashes, width, height, gl: process.env.ZHIQU_PREVIEW_GL || 'swiftshader', screenshot: out, url });
     let stderr = '';
     let settled = false;
@@ -720,7 +766,7 @@ export class PreviewSession {
  * 返回 { mediaType, base64, bytes, width, height } 或 { error }。
  * 系统 WebKit 走这一次一开一关。Chrome 的预览由 PreviewSession 留到回合结束。
  */
-export async function screenshotPage({ root, rel, width = 1200, height = 900, chrome, timeoutMs }) {
+export async function screenshotPage({ root, rel, width = 1200, height = 900, chrome, timeoutMs, actions = [], frames = 1 }) {
   const realRoot = fs.realpathSync(root);
   const file = path.resolve(realRoot, rel || '.');
   if (!inside(realRoot, file)) return { error: '只能预览工作区里的文件' };
@@ -731,22 +777,29 @@ export async function screenshotPage({ root, rel, width = 1200, height = 900, ch
   const h = Math.min(2000, Math.max(240, Number(height) || 900));
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'zhiqu-preview-'));
   const out = path.join(work, 'shot.png');
+  const n = Math.min(4, Math.max(1, Math.round(Number(frames) || 1)));
   const site = await serveDir(realRoot, { probe: true });
   try {
     const relUrl = path.relative(realRoot, page).split(path.sep).map(encodeURIComponent).join('/');
-    const shot = await shoot({ chrome, url: `http://127.0.0.1:${site.port}/${relUrl}`, out, width: w, height: h, timeoutMs });
+    const shot = await shoot({ chrome, url: `http://127.0.0.1:${site.port}/${relUrl}`, out, width: w, height: h, timeoutMs, actions, frames: n });
     if (shot.error) return { error: shot.error };
     const buf = fs.readFileSync(out);
     if (!buf.length) return { error: '截图是空的' };
     // 图按固定 token 估，不按 base64 字数。上限只挡异常的大图，正常一屏要过得去
     if (buf.length > MAX_PREVIEW_BYTES) return { error: `截图 ${Math.round(buf.length / 1024)}KB，太大（上限 ${Math.round(MAX_PREVIEW_BYTES / 1_000_000)}MB）；把 width / height 调小再试` };
+    // 连拍：前面的几张在 out.1 … out.N-1（助手按这个名字写）。帧差用亮度格算，图只给最后一张
+    const all = [];
+    for (let i = 1; i < n; i++) { const f = `${out}.${i}`; if (fs.existsSync(f)) all.push(fs.readFileSync(f)); }
+    all.push(buf);
+    const delta = meanGridDelta(all.map((b) => analyzePng(b)).map((p) => p && p.grid));
     // 最后一份完整的（加载完那份）优先；没有就用加载中的那份
     const reports = site.reports;
     const probeReport = [...reports].reverse().find((r) => r.final) || reports[reports.length - 1] || null;
-    const gl = process.env.ZHIQU_PREVIEW_GL || 'swiftshader';
-    const renderer = gl === 'swiftshader' ? '软件渲染（SwiftShader），不是这台机器的 GPU' : `硬件渲染（${gl}）`;
+    // 渲染器照页面里读到的写（第二百六十六轮：原来这里写死「软件渲染」，系统 WebKit 实际是硬件）
+    const renderer = rendererLabelOf(probeReport && probeReport.renderer);
+    const motion = delta == null ? '' : `\n帧差 ${delta}（${all.length} 张，间隔 200ms，真实时间）。图只附最后一张。`;
     return { mediaType: 'image/png', base64: buf.toString('base64'), bytes: buf.length, width: w, height: h,
-      page: describePage(probeReport, analyzePng(buf), { renderer }) };
+      page: `${describePage(probeReport, analyzePng(buf), { renderer })}${motion}`, delta, frames: all.length, renderer };
   } finally {
     await site.close().catch(() => {});
     try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* 同上 */ }

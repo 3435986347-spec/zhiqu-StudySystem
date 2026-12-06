@@ -134,17 +134,20 @@ test('常驻会话：GPU 不行就退回 SwiftShader，点、拖、按键按顺�
   await session.close();
 });
 
-test('系统 WebKit 不能点、不能连拍；回合结束才关浏览器，子 agent 不关', async () => {
+test('系统 WebKit 也能点、能连拍（不能打开本机端口）；回合结束才关浏览器，子 agent 不关', async () => {
   const root = tmpdir();
   write(root, 'p.html', '<h1>x</h1>');
   const tools = new LocalTools({ root });
-  tools.chrome = path.join(root, 'zhiqu-webkit-shot');
-  const limited = await tools.previewPage({ path: 'p.html', frames: 2 });
-  assert.match(limited.error, /只能截工作区里的一张图/);
+  tools.chrome = path.join(root, 'zhiqu-webkit-shot');   // 这台机器上没有真的助手：起不来，但不再是「只能截一张图」那句
+  const burst = await tools.previewPage({ path: 'p.html', frames: 2, actions: [{ type: 'click', x: 1, y: 2 }] });
+  assert.ok(burst.error, '没有真的助手就该起不来');
+  assert.doesNotMatch(burst.error, /只能截工作区里的一张图/, '第二百六十六轮起这条路也能点、能连拍');
   const foreign = await tools.previewPage({ path: 'http://evil.test/' });
   assert.match(foreign.error, /不打开别的网址/);
   tools.jobs.running = () => [{ command: 'python3 -m http.server 8765', child: { pid: 4 } }];
   assert.equal(previewAddress('http://127.0.0.1:8765/', tools.localPorts()).url, 'http://127.0.0.1:8765/');
+  const port = await tools.previewPage({ path: 'http://127.0.0.1:8765/' });
+  assert.match(port.error, /不能打开本机端口/);
 
   const store = new SessionStore(root);
   let closed = 0;
