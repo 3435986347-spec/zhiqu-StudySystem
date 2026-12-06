@@ -14,7 +14,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { WorkspaceGuard, Reason, describe, DEFAULT_EXTENSIONS, DEFAULT_MAX_FILE_BYTES } from './guard.js';
 import { autorunReason } from '../autorun.js';
-import { findChrome, forContext, isWebKitHelper, normalizeActions, portsFromJobs, previewAddress, PreviewSession, screenshotPage } from './preview.js';
+import { cropPng, findChrome, forContext, isWebKitHelper, normalizeActions, portsFromJobs, previewAddress, PreviewSession, screenshotPage } from './preview.js';
 import { checkLocalCommand, describeRefusal, LOCAL_DEFAULT_COMMANDS, ExecRefusal, gitLaunch } from './execrules.js';
 import { planLaunch, resolveOnPath, runProcess } from './exec.js';
 import { browserInSandbox, describeBoundary, looksBlocked, plainLaunch, sandboxedLaunch, WORKSPACE_WRITE } from './sandbox.js';
@@ -223,6 +223,73 @@ export function previewSchema() {
   }, ['path']);
 }
 
+/** 截图存哪、存多少：<工作区>/.zhiqu/shots/，总量超过 40MB 就删最旧的。 */
+export const SHOTS_DIR = '.zhiqu/shots';
+export const SHOTS_MAX_BYTES = 40 * 1024 * 1024;
+
+export function checkSchema() {
+  return fn('check_page', [
+    '在页面里跑一段你写的检查脚本（async 函数体，可以 await），把 return 的 JSON 拿回来。用来量东西、点按钮、等状态、读画布像素 —— 比只看一张图准。',
+    '脚本在页面里跑，和页面自己的脚本同一个环境：没有 require / process，读不到 Node 的东西。',
+    '页面里已经放好一个 zq：zq.wait(毫秒)、zq.waitFor(() => 条件, 超时毫秒)、zq.click(选择器)、zq.drag(x1, y1, x2, y2, 步数)、zq.rect(选择器)、zq.text(选择器)、zq.errors()、zq.raf()、zq.grab(选择器?)（截当前画面这一块的像素，WebGL 也行；返回句柄）、zq.luma(句柄)、zq.diff(甲, 乙, 阈值)、zq.shimmer({ frames, step, canvas, threshold })（慢速变化下亮度来回跳变的像素）。',
+    'grab / luma / diff / shimmer / drag / waitFor / wait 是异步的，要 await（不 await 拿到的是 Promise，取不到字段）；rect / text / click / errors 是同步的。',
+    'click / drag 是页面里合成的事件：处理函数照常收到，isTrusted 为 false。',
+    'path 是工作区里的 .html，或这一轮后台命令拉起的 http://127.0.0.1 / localhost。screenshot 默认 true（跑完附一张最终画面），只要数据就设 false。',
+    'timeout_seconds 是墙钟，默认 90，最多 300。脚本死循环会被停下，这个页面作废。',
+  ].join('\n'), {
+    path: { type: 'string', description: '相对工作区根的 .html（或带 index.html 的目录），或本会话后台拉起的 127.0.0.1 / localhost 地址' },
+    script: { type: 'string', description: 'async 函数体：可以直接 await，最后 return 一个能写成 JSON 的值（对象、数组、数字、字符串、布尔）' },
+    width: { type: 'integer', description: '视口宽度，默认 1200（320–2000）' },
+    height: { type: 'integer', description: '视口高度，默认 900（240–2000）' },
+    screenshot: { type: 'boolean', description: '跑完是否附一张最终画面的图，默认 true' },
+    timeout_seconds: { type: 'integer', description: '这一次最多等多少秒（墙钟），默认 90，最多 300' },
+  }, ['path', 'script']);
+}
+
+export function viewShotSchema() {
+  return fn('view_shot', [
+    '把之前存下的截图（preview_page / check_page 存进 .zhiqu/shots/ 的）按区域裁出来再看一遍，可以放大看细节。',
+    'file 是工具结果里给的那个路径（.zhiqu/shots/xxx.png）。x / y / w / h 是像素坐标，不给就看整张。',
+    '上下文里只留最近两张图；要对照更早的画面就用这个。',
+  ].join('\n'), {
+    file: { type: 'string', description: '.zhiqu/shots/ 里的截图路径，照工具结果里给的那一行写' },
+    x: { type: 'integer', description: '左上角 x（像素），默认 0' },
+    y: { type: 'integer', description: '左上角 y（像素），默认 0' },
+    w: { type: 'integer', description: '宽（像素），默认到图边' },
+    h: { type: 'integer', description: '高（像素），默认到图边' },
+    scale: { type: 'integer', description: '放大几倍（1–8，最近邻）。不给就自动放大到长边约 900 像素' },
+  }, ['file']);
+}
+
+/** 返回值给模型看：短的缩进排版，太长就压成一行、再长就截断并说总字数。 */
+export function formatJson(value) {
+  let text;
+  try { text = JSON.stringify(value, null, 2); } catch { text = String(value); }
+  if (text.length > 8000) { try { text = JSON.stringify(value); } catch { /* 用上面那份 */ } }
+  return text.length > 20000 ? `${text.slice(0, 20000)}\n…（共 ${text.length} 字，只给前面这些）` : text;
+}
+
+function errorsLine(errors) {
+  const e = errors || {};
+  const list = [...(e.errors || []), ...(e.rejections || []), ...(e.console || [])];
+  if (!list.length) return '页面报错：没有';
+  const shown = list.slice(0, 10).map((x) => `「${String(x).slice(0, 300)}」`).join('；');
+  return `页面报错 ${list.length} 条：${shown}${list.length > 10 ? '（只列前 10 条）' : ''}`;
+}
+
+export function pruneShots(dir, maxBytes = SHOTS_MAX_BYTES) {
+  try {
+    const files = fs.readdirSync(dir).filter((n) => /^shot-[\d-]+\.png$/.test(n))
+      .map((n) => { const st = fs.statSync(path.join(dir, n)); return { n, size: st.size, at: st.mtimeMs }; })
+      .sort((a, b) => a.at - b.at);
+    let total = files.reduce((s, x) => s + x.size, 0);
+    while (total > maxBytes && files.length > 1) {
+      const old = files.shift();
+      fs.rmSync(path.join(dir, old.n), { force: true });
+      total -= old.size;
+    }
+  } catch { /* 清不掉就留着 */ }
+}
 export function localSchemas() {
   return [
     fn('list_files', '列出工作区里某个目录的文件和子目录（默认展开两层）。读不了的文件（密钥、证书这类）会标出来。',
@@ -398,6 +465,84 @@ export class LocalTools {
    * 预览。Chrome 这一轮留着同一个调试会话；系统 WebKit 和测试里的假浏览器仍是截完就关。
    * 图先挂在这里，由 agent 循环跟着工具结果补一条带图的 user 消息（工具结果本身只能是文本）。
    */
+  /**
+   * 截图存进 <工作区>/.zhiqu/shots/，返回相对路径；草稿模式不落盘（确认之前不该在工作区里留东西）。
+   * 总量超过 SHOTS_MAX_BYTES 就删最旧的。存不了（没有写权限之类）返回 null，不影响看图。
+   */
+  saveShot(buf) {
+    if (!buf || this.overlay) return null;
+    try {
+      const dir = path.join(this.root, SHOTS_DIR);
+      fs.mkdirSync(dir, { recursive: true });
+      const d = new Date();
+      const p2 = (n) => String(n).padStart(2, '0');
+      const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
+      let name; let n = 0;
+      do { name = `shot-${stamp}-${String(++n).padStart(3, '0')}.png`; } while (fs.existsSync(path.join(dir, name)));
+      fs.writeFileSync(path.join(dir, name), buf);
+      pruneShots(dir);
+      return `${SHOTS_DIR}/${name}`;
+    } catch { return null; }
+  }
+
+  /** 可编程检查（第二百六十七轮）：模型写的脚本在页面里跑，return 的 JSON 带回来。 */
+  async checkPage(args) {
+    if (!this.chrome) return { error: '这台机器上没找到 Chrome / Chromium，也没有系统 WebKit（macOS 需要 swiftc）。可以用环境变量 ZHIQU_CHROME 指定浏览器' };
+    if (isWebKitHelper(this.chrome)) return { error: '系统 WebKit 这条路不支持可编程检查：装一个 Chrome / Chromium，或者用 ZHIQU_CHROME 指一个。' };
+    const rel = String((args && args.path) || '').trim();
+    if (!rel) return { error: '没说检查哪个页面' };
+    const script = String((args && args.script) || '');
+    if (!script.trim()) return { error: '没有给检查脚本（script）' };
+    const address = previewAddress(rel, this.localPorts());
+    if (address && address.error) return { error: address.error };
+    if (!address && this.draftOf(rel)) return { error: `${rel} 还只是草稿（没落盘），检查的是磁盘上的旧版本。先在草稿卡片上确认写入，再检查。` };
+    if (!this.previewSession) this.previewSession = new PreviewSession({ chrome: this.chrome, root: this.root });
+    const started = Date.now();
+    let r;
+    try {
+      r = await this.previewSession.check({
+        path: address ? null : rel, url: address ? address.url : null, script,
+        width: args.width, height: args.height, screenshot: args.screenshot !== false,
+        timeoutMs: args.timeout_seconds ? Math.min(300, Math.max(15, Number(args.timeout_seconds) || 0)) * 1000 : undefined,
+      });
+    } catch (e) { return { error: `检查没做成：${e.message}` }; }
+    if (r.error) return { error: r.error };
+    const lines = [`检查脚本跑完了（${r.width}×${r.height}，${((Date.now() - started) / 1000).toFixed(1)} 秒）。返回：`, formatJson(r.value), errorsLine(r.errors)];
+    if (r.renderer) lines.push(`- 渲染：${r.renderer}`);
+    let saved = null;
+    if (r.shot) {
+      const small = forContext(r.shot);
+      if (small.error) return { error: small.error };
+      this.pendingImage = small;
+      saved = this.saveShot(Buffer.from(r.shot.base64, 'base64'));
+      lines.push('下面这张是跑完时的画面。');
+    }
+    if (saved) lines.push(`截图存在 ${saved}（之后可以用 view_shot 按区域重看）。`);
+    return { content: lines.join('\n'), summary: `检查完成${r.shot ? '，附截图' : ''}`, value: r.value, observed: { grid: false, frames: 1 } };
+  }
+
+  /** 回看存下的截图：按区域裁剪、放大（第二百六十七轮）。只认 .zhiqu/shots/ 里的普通文件。 */
+  viewShot(args) {
+    const rel = String((args && args.file) || '').trim().replace(/\\/g, '/');
+    if (!/^\.zhiqu\/shots\/shot-[\d-]+\.png$/.test(rel)) return { error: 'view_shot 只能看 .zhiqu/shots/ 里的截图（preview_page / check_page 存下的，路径照工具结果里给的写）' };
+    const file = path.join(this.root, rel);
+    let st;
+    try { st = fs.lstatSync(file); } catch { return { error: `找不到 ${rel}` }; }
+    if (!st.isFile()) return { error: `${rel} 不是普通文件` };
+    try {
+      const real = fs.realpathSync(file); const root = fs.realpathSync(this.root);
+      if (real !== root && !real.startsWith(root + path.sep)) return { error: `${rel} 不在工作区里` };
+    } catch { return { error: `读不了 ${rel}` }; }
+    let buf;
+    try { buf = fs.readFileSync(file); } catch { return { error: `读不了 ${rel}` }; }
+    const crop = cropPng(buf, { x: args.x, y: args.y, w: args.w, h: args.h, scale: args.scale });
+    if (!crop) return { error: '这张图认不了（只认 8 位 RGB / RGBA、不隔行的 PNG）' };
+    const small = forContext({ mediaType: 'image/png', base64: crop.png.toString('base64'), bytes: crop.png.length, width: crop.width, height: crop.height });
+    if (small.error) return { error: small.error };
+    this.pendingImage = small;
+    const s = crop.source;
+    return { content: `这是 ${rel} 的 (${s.x}, ${s.y}) 起 ${s.w}×${s.h} 这一块${crop.scale > 1 ? `，放大 ${crop.scale} 倍` : ''}。`, summary: `看截图 ${s.w}×${s.h}` };
+  }
   async previewPage(args) {
     if (!this.chrome) return { error: '这台机器上没找到 Chrome / Chromium，也没有系统 WebKit（macOS 需要 swiftc）。可以用环境变量 ZHIQU_CHROME 指定浏览器' };
     const rel = String((args && args.path) || '').trim();
@@ -422,7 +567,8 @@ export class LocalTools {
       const small = forContext(shot);
       if (small.error) return { error: small.error };
       this.pendingImage = small;
-      return { content: `已经把 ${rel} 渲染成一张图（${shot.width}×${shot.height}，${Math.round(shot.bytes / 1024)}KB${small.originalBytes ? `，给你看的是压小到 ${Math.round(small.bytes / 1024)}KB 的 JPEG` : ''}），就是下面这张。${shot.page ? `\n${shot.page}` : ''}`,
+      const saved = this.saveShot(Buffer.from(shot.base64, 'base64'));
+      return { content: `已经把 ${rel} 渲染成一张图（${shot.width}×${shot.height}，${Math.round(shot.bytes / 1024)}KB${small.originalBytes ? `，给你看的是压小到 ${Math.round(small.bytes / 1024)}KB 的 JPEG` : ''}），就是下面这张。${shot.page ? `\n${shot.page}` : ''}${saved ? `\n截图存在 ${saved}（之后可以用 view_shot 按区域重看）。` : ''}`,
         summary: `已截图 ${shot.width}×${shot.height}`,
         observed: { grid: /亮度格/.test(String(shot.page || '')), frames: Number(shot.frames) || 1 } };
     }
@@ -442,7 +588,8 @@ export class LocalTools {
     const small = forContext(shot);
     if (small.error) return { error: small.error };
     this.pendingImage = small;
-    return { content: `已经把 ${rel} 渲染成一张图（${shot.width}×${shot.height}，${Math.round(shot.bytes / 1024)}KB${small.originalBytes ? `，给你看的是压小到 ${Math.round(small.bytes / 1024)}KB 的 JPEG` : ''}），就是下面这张。${shot.page ? `\n${shot.page}` : ''}`,
+    const saved = this.saveShot(Buffer.from(shot.base64, 'base64'));
+    return { content: `已经把 ${rel} 渲染成一张图（${shot.width}×${shot.height}，${Math.round(shot.bytes / 1024)}KB${small.originalBytes ? `，给你看的是压小到 ${Math.round(small.bytes / 1024)}KB 的 JPEG` : ''}），就是下面这张。${shot.page ? `\n${shot.page}` : ''}${saved ? `\n截图存在 ${saved}（之后可以用 view_shot 按区域重看）。` : ''}`,
       summary: `已截图 ${shot.width}×${shot.height}`,
       // harness 记下见过的截图（第二百一十轮，M4）：有没有亮度格、连拍了几张（帧差要不止一张）
       observed: { grid: /亮度格/.test(String(shot.page || '')), frames: Number(shot.frames) || 1 } };

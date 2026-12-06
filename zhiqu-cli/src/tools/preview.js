@@ -155,7 +155,7 @@ export function injectProbe(html) {
  * 截图的像素情况：解 PNG（8 位 RGB / RGBA、不隔行；别的认不了返回 null），抽样数颜色。
  * 返回 { share: 最多的那种颜色占多少, color: '#rrggbb'（按 16 级量化）, luma: 平均亮度 0–255 }。
  */
-export function analyzePng(buf) {
+export function decodePng(buf) {
   try {
     if (!buf || buf.length < 33 || buf.readUInt32BE(0) !== 0x89504e47) return null;
     let off = 8; let w = 0; let h = 0; let depth = 0; let type = 0; let interlace = 0; const idat = [];
@@ -167,39 +167,51 @@ export function analyzePng(buf) {
       else if (kind === 'IEND') break;
       off += 12 + len;
     }
-    const bpp = type === 6 ? 4 : type === 2 ? 3 : 0;
-    if (!w || !h || depth !== 8 || !bpp || interlace) return null;
+    const channels = type === 6 ? 4 : type === 2 ? 3 : 0;
+    if (!w || !h || depth !== 8 || !channels || interlace) return null;
     const raw = zlib.inflateSync(Buffer.concat(idat));
-    const stride = w * bpp;
+    const stride = w * channels;
     if (raw.length < h * (stride + 1)) return null;
+    const out = Buffer.alloc(h * stride);
     const cur = Buffer.alloc(stride); const prev = Buffer.alloc(stride);
-    const counts = new Map(); let lumaSum = 0; let n = 0;
-    const step = Math.max(1, Math.floor(Math.sqrt((w * h) / 40_000)));
-    const gridN = 8;
-    const gridSum = Array.from({ length: gridN }, () => Array(gridN).fill(0));
-    const gridCount = Array.from({ length: gridN }, () => Array(gridN).fill(0));
     for (let y = 0; y < h; y++) {
       const f = raw[y * (stride + 1)]; const line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
       for (let i = 0; i < stride; i++) {
-        const a = i >= bpp ? cur[i - bpp] : 0; const b = prev[i]; const c = i >= bpp ? prev[i - bpp] : 0;
+        const a = i >= channels ? cur[i - channels] : 0; const b = prev[i]; const c = i >= channels ? prev[i - channels] : 0;
         let v = line[i];
         if (f === 1) v += a; else if (f === 2) v += b; else if (f === 3) v += (a + b) >> 1;
         else if (f === 4) { const p = a + b - c; const pa = Math.abs(p - a); const pb = Math.abs(p - b); const pc = Math.abs(p - c); v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
         cur[i] = v & 255;
       }
-      if (y % step === 0) {
-        for (let x = 0; x < w; x += step) {
-          const r = cur[x * bpp]; const g = cur[x * bpp + 1]; const bl = cur[x * bpp + 2];
-          const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (bl >> 4);
-          counts.set(key, (counts.get(key) || 0) + 1);
-          lumaSum += 0.299 * r + 0.587 * g + 0.114 * bl; n++;
-          const gy = Math.min(gridN - 1, Math.floor(y * gridN / h));
-          const gx = Math.min(gridN - 1, Math.floor(x * gridN / w));
-          gridSum[gy][gx] += 0.299 * r + 0.587 * g + 0.114 * bl;
-          gridCount[gy][gx] += 1;
-        }
-      }
+      cur.copy(out, y * stride);
       cur.copy(prev);
+    }
+    return { width: w, height: h, channels, data: out };
+  } catch { return null; }
+}
+
+export function analyzePng(buf) {
+  try {
+    const img = decodePng(buf);
+    if (!img) return null;
+    const { width: w, height: h, channels: bpp, data } = img;
+    const counts = new Map(); let lumaSum = 0; let n = 0;
+    const step = Math.max(1, Math.floor(Math.sqrt((w * h) / 40_000)));
+    const gridN = 8;
+    const gridSum = Array.from({ length: gridN }, () => Array(gridN).fill(0));
+    const gridCount = Array.from({ length: gridN }, () => Array(gridN).fill(0));
+    for (let y = 0; y < h; y += step) {
+      for (let x = 0; x < w; x += step) {
+        const o = (y * w + x) * bpp;
+        const r = data[o]; const g = data[o + 1]; const bl = data[o + 2];
+        const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (bl >> 4);
+        counts.set(key, (counts.get(key) || 0) + 1);
+        lumaSum += 0.299 * r + 0.587 * g + 0.114 * bl; n++;
+        const gy = Math.min(gridN - 1, Math.floor(y * gridN / h));
+        const gx = Math.min(gridN - 1, Math.floor(x * gridN / w));
+        gridSum[gy][gx] += 0.299 * r + 0.587 * g + 0.114 * bl;
+        gridCount[gy][gx] += 1;
+      }
     }
     let top = 0; let topKey = 0;
     for (const [k, v] of counts) if (v > top) { top = v; topKey = k; }
@@ -209,6 +221,103 @@ export function analyzePng(buf) {
   } catch { return null; }
 }
 
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+  return t;
+})();
+function crc32(buf) { let c = 0xffffffff; for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+function pngChunk(type, data) {
+  const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([len, body, crc]);
+}
+
+/** 把像素写成 PNG（8 位 RGB / RGBA、不隔行、每行不过滤）。data 的长度要正好是 width*height*channels。 */
+export function encodePng({ width, height, channels = 4, data }) {
+  const stride = width * channels;
+  if (!width || !height || (channels !== 3 && channels !== 4) || !data || data.length !== stride * height) throw new Error('像素和尺寸对不上');
+  const px = Buffer.isBuffer(data) ? data : Buffer.from(data.buffer, data.byteOffset, data.length);
+  const raw = Buffer.alloc((stride + 1) * height);
+  for (let y = 0; y < height; y++) px.copy(raw, y * (stride + 1) + 1, y * stride, (y + 1) * stride);
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = channels === 4 ? 6 : 2;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), pngChunk('IHDR', ihdr), pngChunk('IDAT', zlib.deflateSync(raw)), pngChunk('IEND', Buffer.alloc(0))]);
+}
+
+/**
+ * 从 PNG 里裁一块（像素坐标），整数倍放大（最近邻）。裁剪框超出图外的部分按图边收。
+ * scale 不给就自动放大到长边约 900 像素（最多 4 倍）。认不了的格式返回 null。
+ */
+/** 从一张像素里裁一块（像素坐标），整数倍放大（最近邻）。裁剪框超出图外的部分按图边收。 */
+export function cropImage(img, { x = 0, y = 0, w, h, scale = 1 } = {}) {
+  const x0 = Math.max(0, Math.min(img.width - 1, Math.round(Number(x) || 0)));
+  const y0 = Math.max(0, Math.min(img.height - 1, Math.round(Number(y) || 0)));
+  const cw = Math.max(1, Math.min(img.width - x0, Math.round(w == null ? img.width - x0 : Number(w) || 0)));
+  const ch = Math.max(1, Math.min(img.height - y0, Math.round(h == null ? img.height - y0 : Number(h) || 0)));
+  const s = Math.max(1, Math.min(8, Math.round(Number(scale) || 1)));
+  const ow = cw * s; const oh = ch * s;
+  const out = Buffer.alloc(ow * oh * img.channels);
+  for (let oy = 0; oy < oh; oy++) {
+    const row = (y0 + Math.floor(oy / s)) * img.width;
+    for (let ox = 0; ox < ow; ox++) {
+      const so = (row + x0 + Math.floor(ox / s)) * img.channels; const oo = (oy * ow + ox) * img.channels;
+      for (let c = 0; c < img.channels; c++) out[oo + c] = img.data[so + c];
+    }
+  }
+  return { width: ow, height: oh, channels: img.channels, data: out, scale: s, source: { x: x0, y: y0, w: cw, h: ch } };
+}
+
+export function cropPng(buf, opts = {}) {
+  const img = decodePng(buf);
+  if (!img) return null;
+  const probe = cropImage(img, { ...opts, scale: 1 });
+  const scale = opts.scale == null ? Math.max(1, Math.min(4, Math.ceil(900 / Math.max(probe.source.w, probe.source.h)))) : Math.max(1, Math.min(8, Math.round(Number(opts.scale) || 1)));
+  const part = scale === 1 ? probe : cropImage(img, { ...opts, scale });
+  return { png: encodePng({ width: part.width, height: part.height, channels: part.channels, data: part.data }), width: part.width, height: part.height, scale: part.scale, source: part.source };
+}
+
+// ── 像素统计（宿主进程这头算；页面里的 zq 通过检查通道来问）──
+function lumaOf(img) {
+  const { data, channels } = img; const n = Math.floor(data.length / channels); const out = new Float32Array(n);
+  for (let i = 0, j = 0; i < n; i++, j += channels) out[i] = 0.299 * data[j] + 0.587 * data[j + 1] + 0.114 * data[j + 2];
+  return out;
+}
+
+/** 平均亮度（0–255）。 */
+export function pixelLuma(img) {
+  const l = lumaOf(img); let sum = 0;
+  for (let i = 0; i < l.length; i++) sum += l[i];
+  return { w: img.width, h: img.height, mean: l.length ? sum / l.length : 0 };
+}
+
+/** 两张画面逐像素的亮度差：超过阈值的有多少个像素、平均差、最大差。 */
+export function pixelDiff(a, b, threshold = 4) {
+  if (a.width !== b.width || a.height !== b.height) throw new Error('两张图尺寸不一样，没法比');
+  const x = lumaOf(a); const y = lumaOf(b); const t = threshold == null ? 4 : threshold;
+  let changed = 0; let sum = 0; let max = 0;
+  for (let i = 0; i < x.length; i++) { const d = Math.abs(x[i] - y[i]); sum += d; if (d > max) max = d; if (d > t) changed++; }
+  return { changed, share: x.length ? changed / x.length : 0, mean: x.length ? sum / x.length : 0, max };
+}
+
+/** 一串画面里亮度方向来回变 ≥ 3 次的像素（闪烁 / 深度冲突的典型表现）。 */
+export function pixelShimmer(imgs, threshold = 4) {
+  const t = threshold == null ? 4 : threshold;
+  if (!imgs || !imgs.length) return { frames: 0, pixels: 0, flipped: 0, flipped3: 0, share: 0 };
+  let prev = lumaOf(imgs[0]);
+  const n = prev.length; const lastSign = new Int8Array(n); const flips = new Uint8Array(n);
+  for (let k = 1; k < imgs.length; k++) {
+    const l = lumaOf(imgs[k]);
+    for (let i = 0; i < n; i++) {
+      const d = l[i] - prev[i]; const s = d > t ? 1 : (d < -t ? -1 : 0);
+      if (s !== 0) { if (lastSign[i] !== 0 && s !== lastSign[i] && flips[i] < 255) flips[i]++; lastSign[i] = s; }
+    }
+    prev = l;
+  }
+  let once = 0; let thrice = 0;
+  for (let i = 0; i < n; i++) { if (flips[i] >= 1) once++; if (flips[i] >= 3) thrice++; }
+  return { frames: imgs.length, pixels: n, flipped: once, flipped3: thrice, share: n ? thrice / n : 0 };
+}
 /** 一种颜色占到这么多算「几乎是单色」：3D 场景没画出来、白屏多半是这样 */
 export const FLAT_SHARE = 0.97;
 
@@ -585,6 +694,118 @@ async function fetchJson(url, { method = 'GET' } = {}) {
  * 这一轮留一个 Chrome。WebKit 不走这里。
  * startBrowser / connect / fetchJson / sleep 可以换掉，测试不必真开浏览器。
  */
+// ── 可编程检查（第二百六十七轮）：check_page 注入页面里的 zq ──
+// 脚本在页面里跑（和页面自己的脚本同一个环境），没有 require / process。合成事件的 isTrusted 为 false。
+export const ZQ_SCRIPT = `(function () {
+  if (window.zq) return;
+  var raf = function () { return new Promise(function (r) { requestAnimationFrame(function () { r(); }); }); };
+  var wait = function (ms) { return new Promise(function (r) { setTimeout(r, Math.max(0, Number(ms) || 0)); }); };
+  var fire = function (el, type, x, y, buttons) {
+    var init = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, screenX: x, screenY: y,
+      button: 0, buttons: buttons, pointerId: 1, pointerType: 'mouse', isPrimary: true, width: 1, height: 1, pressure: buttons ? 0.5 : 0 };
+    var ev;
+    try { ev = (type.indexOf('pointer') === 0 && window.PointerEvent) ? new PointerEvent(type, init) : new MouseEvent(type, init); }
+    catch (e) { ev = new MouseEvent(type, init); }
+    el.dispatchEvent(ev);
+  };
+  try { Element.prototype.setPointerCapture = function () {}; Element.prototype.releasePointerCapture = function () {}; } catch (e) {}
+  var at = function (sel) { var el = typeof sel === 'string' ? document.querySelector(sel) : sel; if (!el) throw new Error('找不到元素：' + sel); return el; };
+  var hit = function (x, y) { return document.elementFromPoint(x, y) || document.body || document.documentElement; };
+  // 读像素走检查通道：页面里喊一声（window.__zqCall），宿主进程截一张当前画面、算好再回话（window.__zqDone）。
+  // 不在页面里直接读画布：WebGL 画布合成之后缓冲就空了，页面不是每帧都重绘的话读出来是全黑（第二百六十七轮真跑照出来的）。
+  var pending = new Map(); var pid = 0;
+  var call = function (op, args) {
+    return new Promise(function (resolve, reject) {
+      var id = ++pid; pending.set(id, { resolve: resolve, reject: reject });
+      window.__zqCall(JSON.stringify({ id: id, op: op, args: args || {} }));
+    });
+  };
+  window.__zqDone = function (id, text) {
+    var p = pending.get(id); if (!p) return; pending.delete(id);
+    var out; try { out = JSON.parse(text); } catch (e) { p.reject(new Error('检查通道的回包读不了')); return; }
+    if (out.error) p.reject(new Error(out.error)); else p.resolve(out.value);
+  };
+  var handle = function (v) {
+    return { kind: 'pixels', id: v.id, w: v.w, h: v.h,
+      toJSON: function () { return { kind: 'pixels', w: v.w, h: v.h, note: '像素留在宿主进程里，不随返回值带走；用 zq.luma / zq.diff(甲, 乙, 阈值) / zq.shimmer(...)' }; } };
+  };
+  window.zq = {
+    raf: raf,
+    wait: wait,
+    waitFor: async function (fn, timeoutMs, stepMs) {
+      var limit = timeoutMs == null ? 10000 : timeoutMs;
+      var end = Date.now() + limit;
+      for (;;) {
+        var v = false;
+        try { v = await fn(); } catch (e) { v = false; }
+        if (v) return v;
+        if (Date.now() >= end) throw new Error('waitFor 超时（' + limit + ' 毫秒）');
+        await wait(stepMs == null ? 50 : stepMs);
+      }
+    },
+    click: function (sel) {
+      var el = at(sel), r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      fire(el, 'pointerdown', x, y, 1); fire(el, 'mousedown', x, y, 1);
+      fire(el, 'pointerup', x, y, 0); fire(el, 'mouseup', x, y, 0);
+      fire(el, 'click', x, y, 0);
+      return true;
+    },
+    drag: async function (x1, y1, x2, y2, steps) {
+      var n = Math.max(1, Math.min(64, steps == null ? 8 : steps));
+      var el = hit(x1, y1);
+      fire(el, 'pointerdown', x1, y1, 1); fire(el, 'mousedown', x1, y1, 1);
+      for (var i = 1; i <= n; i++) {
+        await raf();
+        var x = x1 + (x2 - x1) * i / n, y = y1 + (y2 - y1) * i / n, t = hit(x, y);
+        fire(t, 'pointermove', x, y, 1); fire(t, 'mousemove', x, y, 1);
+      }
+      await raf();
+      var e2 = hit(x2, y2);
+      fire(e2, 'pointerup', x2, y2, 0); fire(e2, 'mouseup', x2, y2, 0);
+      return true;
+    },
+    rect: function (sel) { var r = at(sel).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; },
+    text: function (sel) { return at(sel).innerText; },
+    errors: function () { var p = window.__zhiquProbe || {}; return { errors: (p.errors || []).slice(), rejections: (p.rejections || []).slice(), console: (p.consoleErrors || []).slice() }; },
+    // 截当前画面这一块的像素（宿主进程截图，不依赖页面这一帧有没有重绘）。返回句柄，用 luma / diff / shimmer 看。
+    grab: async function (sel) {
+      var box = null;
+      if (sel) { var b = at(sel).getBoundingClientRect(); box = { x: b.left, y: b.top, w: b.width, h: b.height }; }
+      return handle(await call('grab', box || {}));
+    },
+    luma: function (h) { return call('luma', { id: h.id }); },
+    diff: function (a, b, threshold) { return call('diff', { a: a.id, b: b.id, threshold: threshold }); },
+    // 慢速变化下的「反复跳变」：每一步先让页面变一点（step），等一帧，截一张；宿主进程数亮度方向来回变 ≥ 3 次的像素
+    shimmer: async function (opts) {
+      opts = opts || {};
+      var n = Math.max(2, Math.min(64, opts.frames == null ? 12 : opts.frames)), ids = [];
+      for (var i = 0; i < n; i++) {
+        if (typeof opts.step === 'function') await opts.step(i);
+        await raf();
+        ids.push((await window.zq.grab(opts.canvas)).id);
+      }
+      return call('shimmer', { ids: ids, threshold: opts.threshold });
+    }
+  };
+})();`;
+
+/** 把模型给的函数体包成一段能丢给 Runtime.evaluate 的表达式：跑完在页面里就 JSON.stringify 并限长（CDP 单帧 12MB，超了连接会断）。 */
+export function checkExpression(script) {
+  return `(async () => {
+  let v;
+  try { v = await (async () => { ${script}
+  })(); }
+  catch (e) { return JSON.stringify({ __zqError: String((e && e.stack) || e).slice(0, 1500) }); }
+  if (v === undefined) return JSON.stringify({ __zqUndefined: true });
+  let text;
+  try { text = JSON.stringify(v); } catch (e) { return JSON.stringify({ __zqError: 'return 的值不能写成 JSON：' + String((e && e.message) || e) }); }
+  if (typeof text !== 'string') return JSON.stringify({ __zqUndefined: true });
+  if (text.length > 200000) text = text.slice(0, 200000) + '…（共 ' + text.length + ' 字，只给前面这些）';
+  return JSON.stringify({ __zqValue: text });
+})()`;
+}
+
+const PAGE_ERRORS_EXPR = "JSON.stringify((function(){var p=window.__zhiquProbe||{};return {errors:p.errors||[],rejections:p.rejections||[],console:p.consoleErrors||[]};})())";
 export class PreviewSession {
   constructor({ chrome, root, startBrowser, connect = connectCdp, fetchJson: fetchImpl = fetchJson, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), glOrder } = {}) {
     this.chrome = chrome;
@@ -601,10 +822,14 @@ export class PreviewSession {
     this.renderer = '';
     this.gl = null;
     this.opened = false;
+    this.viewport = null;        // 当前视口尺寸（第二百六十七轮：同一个会话里换尺寸原来不生效）
+    this.frames = new Map();    // check_page 期间截下的画面，页面里的 zq 拿句柄来比
+    this.frameSeq = 0;
+    this.deadline = 0;
   }
 
   async ensure(width, height) {
-    if (this.cdp) return;
+    if (this.cdp) { await this.applyViewport(width, height); return; }
     let last = null;
     for (const gl of this.glOrder) {
       try {
@@ -613,6 +838,7 @@ export class PreviewSession {
         if (ok || gl === 'swiftshader' || this.glOrder.length === 1) {
           this.gl = gl;
           this.renderer = rendererLabel(gl);
+          await this.applyViewport(width, height);
           return;
         }
         await this.killBrowser();
@@ -676,6 +902,8 @@ export class PreviewSession {
     }
     if (this.profile) { try { fs.rmSync(this.profile, { recursive: true, force: true }); } catch { /* 留着也没关系 */ } this.profile = null; }
     this.opened = false;
+    this.viewport = null;
+    this.frames.clear();
   }
 
   async pageUrl(rel) {
@@ -711,7 +939,15 @@ export class PreviewSession {
     }
   }
 
-  async show({ path: rel, url, actions = [], frames = 1, width = 1200, height = 900, timeoutMs = 15_000 }) {
+  async show(opts) {
+    try { return await this.showIn(opts); }
+    catch (e) {
+      if (await this.recover()) return { error: '和浏览器的连接断了（回包太大或浏览器崩了），这一次没有结果；下一次会重新起浏览器。' };
+      throw e;
+    }
+  }
+
+  async showIn({ path: rel, url, actions = [], frames = 1, width = 1200, height = 900, timeoutMs = 15_000 }) {
     const w = Math.min(2000, Math.max(320, Number(width) || 1200));
     const h = Math.min(2000, Math.max(240, Number(height) || 900));
     await this.ensure(w, h);
@@ -755,6 +991,129 @@ export class PreviewSession {
     };
   }
 
+  /** CDP 调用出错后：连接已经断了（回包太大、套接字出错）就把浏览器整个收掉，下次 ensure 重新起。返回是不是断了。 */
+  async recover() {
+    if (this.cdp && this.cdp.dead) { await this.killBrowser(); return true; }
+    return false;
+  }
+
+  /** 视口尺寸变了就告诉浏览器。同一个会话里换宽 / 窄窗口原来是不生效的（尺寸一直停在第一次那一档）。 */
+  async applyViewport(width, height) {
+    if (this.viewport && this.viewport.w === width && this.viewport.h === height) return;
+    await this.cdp.call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    this.viewport = { w: width, h: height };
+  }
+
+  /** 页面里的 zq 喊话（读像素）：截当前画面、算好，回话。 */
+  async onZqCall(payload) {
+    let req;
+    try { req = JSON.parse(payload); } catch { return; }
+    let out;
+    try { out = { value: await this.zqOp(req.op, req.args || {}) }; }
+    catch (e) { out = { error: String((e && e.message) || e) }; }
+    try { await this.cdp.call('Runtime.evaluate', { expression: `window.__zqDone(${Number(req.id) || 0}, ${JSON.stringify(JSON.stringify(out))})` }, 5000); }
+    catch { /* 页面已经跳走，或者脚本超时被停了 */ }
+  }
+
+  async zqOp(op, args) {
+    const left = () => Math.max(1000, this.deadline - Date.now());
+    if (op === 'grab') {
+      const shot = await this.cdp.call('Page.captureScreenshot', { format: 'png' }, left());
+      const img = decodePng(Buffer.from(String(shot.data || ''), 'base64'));
+      if (!img) throw new Error('截图认不了（只认 8 位 RGB / RGBA、不隔行的 PNG）');
+      const box = args && [args.x, args.y, args.w, args.h].every((n) => Number.isFinite(Number(n))) ? { x: Number(args.x), y: Number(args.y), w: Number(args.w), h: Number(args.h) } : null;
+      const part = box ? cropImage(img, box) : img;
+      const id = ++this.frameSeq;
+      this.frames.set(id, part);
+      if (this.frames.size > 96) this.frames.delete(this.frames.keys().next().value);
+      return { id, w: part.width, h: part.height };
+    }
+    const frame = (id) => { const img = this.frames.get(Number(id)); if (!img) throw new Error('这个像素句柄已经不在了（每次 check_page 重新取）'); return img; };
+    if (op === 'luma') return pixelLuma(frame(args.id));
+    if (op === 'diff') return pixelDiff(frame(args.a), frame(args.b), args.threshold);
+    if (op === 'shimmer') return pixelShimmer((args.ids || []).map(frame), args.threshold);
+    throw new Error(`不认识的检查操作 ${op}`);
+  }
+
+  /**
+   * 在页面里跑一段检查脚本（第二百六十七轮）。返回 { value, errors, renderer, width, height, shot } 或 { error }。
+   * 脚本在页面里跑（不是 Node 里）；返回值在页面里就序列化并限长，再带回来。
+   */
+  async check({ path: rel, url, script, width = 1200, height = 900, timeoutMs = 90_000, screenshot = true }) {
+    const body = String(script ?? '').trim();
+    if (!body) return { error: '没有给检查脚本（script）' };
+    const w = Math.min(2000, Math.max(320, Number(width) || 1200));
+    const h = Math.min(2000, Math.max(240, Number(height) || 900));
+    const deadline = Date.now() + timeoutMs;
+    const left = () => Math.max(1000, deadline - Date.now());
+    let off = () => {};
+    try {
+      await this.ensure(w, h);
+      let target = url;
+      if (!target) {
+        const page = await this.pageUrl(rel);
+        if (page.error) return page;
+        target = page.url;
+      }
+      const loaded = this.cdp.once('Page.loadEventFired', Math.min(timeoutMs, 15_000));
+      await this.cdp.call('Page.navigate', { url: target });
+      await loaded;
+      this.opened = true;
+      // 等页面启动完（探针在加载完 1.5 秒后回传）：脚本一上来就点按钮，页面还没接上事件就白点了
+      const bootEnd = Date.now() + Math.min(3000, timeoutMs);
+      for (;;) {
+        const done = await this.cdp.call('Runtime.evaluate', { expression: 'window.__zhiquProbeDone === true', returnByValue: true }, 2000).catch(() => null);
+        if (!done || (done.result && done.result.value === true) || Date.now() >= bootEnd) break;
+        await this.sleep(100);
+      }
+      // 读像素的检查通道：页面里喊一声（__zqCall），这边截当前画面算好回话（__zqDone）
+      this.frames = new Map(); this.frameSeq = 0; this.deadline = deadline;
+      await this.cdp.call('Runtime.addBinding', { name: '__zqCall' });
+      off = this.cdp.on('Runtime.bindingCalled', (p) => { if (p && p.name === '__zqCall') this.onZqCall(p.payload); });
+      try {
+        return await this.runScript(body, w, h, screenshot, left);
+      } finally {
+        // 脚本跑完、出错、没 return、超时，订阅和截下的画面都要收掉（顾问照出来的：原来只有成功和抛异常两条路收了）
+        off(); this.frames.clear();
+      }
+    } catch (e) {
+      if (await this.recover()) return { error: '和浏览器的连接断了（回包太大或浏览器崩了），这一次没有结果；下一次会重新起浏览器。' };
+      const msg = String((e && e.message) || e);
+      if (/超时/.test(msg)) {
+        try { await this.cdp.call('Runtime.terminateExecution', {}, 3000); } catch { /* 已经停了或连接断了 */ }
+        return { error: `检查脚本超时（${Math.round(timeoutMs / 1000)} 秒）已经停下。脚本里可能有死循环或等不到的条件；这个页面已经作废，下一次会重新加载。` };
+      }
+      return { error: `检查没做成：${msg}` };
+    }
+  }
+
+  /** 注入 zq、跑脚本、照实说各种情况、带页面报错和可选的截图。订阅与截下画面的收尾在 check 的 finally 里。 */
+  async runScript(body, w, h, screenshot, left) {
+    await this.cdp.call('Runtime.evaluate', { expression: ZQ_SCRIPT }, left());
+      const r = await this.cdp.call('Runtime.evaluate', { expression: checkExpression(body), awaitPromise: true, returnByValue: true }, left());
+      if (r.exceptionDetails) {
+        const d = r.exceptionDetails;
+        return { error: `检查脚本没跑起来：${String((d.exception && d.exception.description) || d.text || '未知错误').slice(0, 600)}` };
+      }
+      const text = r.result && r.result.value;
+      if (typeof text !== 'string') return { error: '检查脚本没有返回结果（页面可能已经跳走）' };
+      const out = JSON.parse(text);
+      if (out.__zqError) return { error: `检查脚本出错：${out.__zqError}` };
+      if (out.__zqUndefined) return { error: '检查脚本没有 return 任何值（要 return 一个能写成 JSON 的值）' };
+      const value = JSON.parse(out.__zqValue);
+      const raw = await this.cdp.call('Runtime.evaluate', { expression: PAGE_ERRORS_EXPR, returnByValue: true }, left());
+      let errors = { errors: [], rejections: [], console: [] };
+      try { errors = JSON.parse(raw.result && raw.result.value) || errors; } catch { /* 读不到就当没有 */ }
+      let shot = null;
+      if (screenshot) {
+        const png = await this.cdp.call('Page.captureScreenshot', { format: 'png' }, left());
+        const buf = Buffer.from(String(png.data || ''), 'base64');
+        if (!buf.length) return { error: '截图是空的' };
+        if (buf.length > MAX_PREVIEW_BYTES) return { error: `截图 ${Math.round(buf.length / 1024)}KB，太大（上限 ${Math.round(MAX_PREVIEW_BYTES / 1_000_000)}MB）；把 width / height 调小再试` };
+        shot = { mediaType: 'image/png', base64: buf.toString('base64'), bytes: buf.length, width: w, height: h };
+      }
+      return { value, errors, renderer: this.renderer, width: w, height: h, shot };
+  }
   async close() {
     await this.killBrowser();
     if (this.site) { await this.site.close().catch(() => {}); this.site = null; }

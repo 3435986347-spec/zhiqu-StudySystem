@@ -108,6 +108,8 @@ CI 可以加 `zhiqu exec "…" --timeout 30s --max-cost 0.5`（也认 `200ms`、
 - 工具名 `preview_page`。`path` 是工作区里的 .html，或这一轮后台命令拉起的 `http://127.0.0.1` / `localhost`。还能按顺序 `click` / `drag` / `key` / `wait`。`frames` 取 2–4 时只把帧差数字放进上下文，图仍是最后一张。
 - Chrome 这一轮留着同一个无头进程，回合结束才关，按真实时间画（没有 5 秒虚拟时间）。先试本机 GPU，WebGL 起不来再退回 SwiftShader，结果里按页面里实际读到的渲染器写明用了哪一种。没有 Chrome.app 时，macOS 用系统 WebKit：也能点、能连拍（动作是页面里合成的事件），不能打开本机端口。
 - 只读，不改文件；截图超过 8MB 会让它把窗口调小。
+- 工具名 `check_page`（可编程检查）：写一段 async JS 在页面里跑，把 `return` 的 JSON 带回来。页面里有 `zq`：`wait` / `waitFor` / `click` / `drag` / `rect` / `text` / `errors` / `raf` / `grab` / `luma` / `diff` / `shimmer`（异步的要 `await`）。读像素由宿主进程截当前画面来算 —— WebGL 画布在页面里读常常是全黑。需要 Chrome / Chromium，系统 WebKit 不支持脚本。
+- 截图会存进 `<工作区>/.zhiqu/shots/`（总量上限 40MB）；`view_shot` 按区域裁剪、放大后重看。
 - 默认等 90 秒（软件渲染的 3D 慢）；3D 更重就让模型加 `timeout_seconds`，最多 300 秒。
 - **3D / WebGL 页面也能截**。没设 `ZHIQU_PREVIEW_GL` 时先试硬件（macOS 是 `metal`，Linux 是 `gl`），失败再用 SwiftShader。想固定一种就设这个环境变量。
 - 找不到装好的浏览器时，先找 Playwright 缓存里的 Chromium（macOS 在 `~/Library/Caches/ms-playwright`），再退回系统 WebKit。

@@ -15,7 +15,7 @@ import zlib from 'node:zlib';
 import { hunks } from './render/diff.js';
 import { formatBytes, termSafe } from './render/term.js';
 import { outputTail } from './render/shell-view.js';
-import { localSchemas, previewSchema, READ_TOOLS, shellSchemas } from './tools/local.js';
+import { checkSchema, localSchemas, previewSchema, READ_TOOLS, shellSchemas, viewShotSchema } from './tools/local.js';
 import { rssMb } from './exitlog.js';
 import { evidencePlan } from './evidence.js';
 import { autorunNote, autorunReason } from './autorun.js';
@@ -187,6 +187,14 @@ function hasPastSessions(ctx) {
 /** 这一次下发的 shell 有没有 background（toolset 里同一个条件） */
 const offeredBackground = (ctx) => Boolean(ctx.local && ctx.local.sandbox && !ctx.local.hosted);
 
+/** 带图的 user 消息前面那句话：这次带的是哪种图（预览 / 检查跑完 / 回看的局部）。 */
+function shotNote(shots) {
+  const kinds = new Set(shots.map((s) => s.tool));
+  if (kinds.has('view_shot')) return '（这是你刚才用 view_shot 要看的那块区域。）';
+  if (kinds.has('check_page')) return '（下面的图是检查脚本跑完时的画面；要看更早截过的画面用 view_shot。）';
+  return '（下面的图就是刚才渲染的页面。先看上面工具结果里的报错和亮度格：格子跟上次一样、也没有新报错，就不要为了看再截。要看排版再看图。）';
+}
+
 export function toolset(ctx) {
   const plan = ctx.mode === 'plan';
   const out = [];
@@ -206,7 +214,11 @@ export function toolset(ctx) {
   if (sandboxed) for (const t of shellSchemas({ background: offeredBackground(ctx), preview: !plan && ctx.local && !ctx.local.hosted && ctx.local.chrome, direct: ctx.local.sandbox.kind === 'direct-windows' })) out.push({ schema: t, kind: 'local' });
   // 预览截图（第一百三十四轮）：只在宿主机这一份给 —— 服务器 / 桌面后端那份（hosted）跑不了浏览器。
   // plan 档不给：它要起浏览器，是「动手」不是「想一想」。
-  if (!plan && ctx.local && !ctx.local.hosted && ctx.local.chrome) out.push({ schema: previewSchema(), kind: 'local' });
+  if (!plan && ctx.local && !ctx.local.hosted && ctx.local.chrome) {
+    out.push({ schema: previewSchema(), kind: 'local' });
+    out.push({ schema: checkSchema(), kind: 'local' });
+    out.push({ schema: viewShotSchema(), kind: 'local' });
+  }
   for (const t of ctx.remoteTools || []) {
     if (!plan || REMOTE_READ_TOOLS.has(t.function.name)) out.push({ schema: t, kind: 'remote' });
   }
@@ -1302,12 +1314,12 @@ async function runTool(ctx, call, offered, signal) {
   }
   if (kind === 'local') {
     const local = ctx.local;
-    if (name === 'preview_page') {
-      const r = await local.previewPage(args);
+    if (name === 'preview_page' || name === 'check_page' || name === 'view_shot') {
+      const r = name === 'preview_page' ? await local.previewPage(args) : name === 'check_page' ? await local.checkPage(args) : local.viewShot(args);
       if (r.error) { ui.result(r.error, false); stepNote(ctx, { ok: false, summary: r.error }); return r.error; }
-      noteObserved(ctx, { preview: r.observed || { grid: /亮度格/.test(String(r.content || '')), frames: 1 } });
+      if (name !== 'view_shot') noteObserved(ctx, { preview: r.observed || { grid: /亮度格/.test(String(r.content || '')), frames: 1 } });
       ui.result(r.summary);
-      stepNote(ctx, { summary: r.summary, title: '预览' });
+      stepNote(ctx, { summary: r.summary, title: name === 'preview_page' ? '预览' : name === 'check_page' ? '检查' : '看截图' });
       return r.content;
     }
     if (name === 'list_files' || name === 'read_file' || name === 'search' || name === 'glob') {
@@ -2320,6 +2332,7 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
       const content = capToolOutput(await executeTool(ctx, call, offered, signal), window);
       if (ctx.emit) ctx.emit('completed', { ...item, output: content });
       const shot = ctx.local && ctx.local.takePendingImage ? ctx.local.takePendingImage() : null;
+      if (shot) shot.tool = call.function && call.function.name;
       return { content, shot };
     };
     let cursor = 0;
@@ -2341,7 +2354,7 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
       record(ctx, {
         role: 'user',
         content: [
-          { type: 'text', text: '（下面的图就是刚才渲染的页面。先看上面工具结果里的报错和亮度格：格子跟上次一样、也没有新报错，就不要为了看再截。要看排版再看图。）' },
+          { type: 'text', text: shotNote(shots) },
           ...shots.map((s) => ({ type: 'image_url', image_url: { url: `data:${s.mediaType};base64,${s.base64}` } })),
         ],
       }, 'system');

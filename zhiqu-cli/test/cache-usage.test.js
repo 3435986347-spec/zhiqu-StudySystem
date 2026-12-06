@@ -18,7 +18,8 @@ function makeCtx({ replies = [{ text: '好' }], window = 64_000, root = tmpdir()
   const store = new SessionStore(root);
   return {
     ui: fakeUi([]), api: answerTaskSwitch(fakeApi(replies)), root, mode, maxRounds: 40,
-    local: new LocalTools({ root }), store, session: store.create(), messages: [],
+    // 工具表不随机器上有没有浏览器变（第二百六十七轮：加了 check_page / view_shot 之后，带浏览器的机器上估算变大，这几条按阈值写的断言会越线）
+    local: Object.assign(new LocalTools({ root }), { chrome: null }), store, session: store.create(), messages: [],
     allow: { write: false, run: false, mcp: new Set() }, usage: { prompt: 0, completion: 0 }, changedFiles: new Set(),
     system: { text: '系统内容' }, instructionsText: '', skillsText: '', skills: [], remoteTools: [], todos: [],
     model: { id: 1, label: '假模型', effectiveContextWindow: window },

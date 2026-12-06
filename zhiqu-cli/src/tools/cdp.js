@@ -97,11 +97,14 @@ export function connectCdp(wsUrl, { timeoutMs = 15_000 } = {}) {
     const fail = (err) => {
       if (failed) return;
       failed = true;
-      for (const [, w] of waiters) w.reject(err);
+      // 定时器要清：不然连接断了以后还留着 15 秒的定时器，把进程吊住（第二百六十七轮的判据照出来的）
+      for (const [, w] of waiters) { clearTimeout(w.timer); w.reject(err); }
       waiters.clear();
       reject(err);
     };
     sock.on('error', (e) => fail(e));
+    // 对端把连接关了（浏览器崩了、被杀掉）也算断开：不然只能等每次调用超时
+    sock.on('close', () => fail(new Error('调试连接已关闭')));
     sock.on('data', (chunk) => {
       if (!upgraded) {
         buf = Buffer.concat([buf, chunk]);
@@ -146,6 +149,7 @@ export function connectCdp(wsUrl, { timeoutMs = 15_000 } = {}) {
     const api = {
       call(method, params = {}, ms = timeoutMs) {
         if (!upgraded) return Promise.reject(new Error('调试连接还没好'));
+        if (failed) return Promise.reject(new Error('调试连接已经断了'));
         const id = ++seq;
         return new Promise((res, rej) => {
           const timer = setTimeout(() => {
@@ -157,7 +161,20 @@ export function connectCdp(wsUrl, { timeoutMs = 15_000 } = {}) {
           catch (e) { clearTimeout(timer); waiters.delete(id); rej(e); }
         });
       },
+      /** 连接已经断了（帧太大、套接字出错）：之后的调用都会失败，调用方该重新连。 */
+      get dead() { return failed; },
+      /** 订阅事件；返回取消订阅的函数。 */
+      on(event, fn) {
+        const list = listeners.get(event) || [];
+        list.push(fn);
+        listeners.set(event, list);
+        return () => {
+          const left = (listeners.get(event) || []).filter((f) => f !== fn);
+          if (left.length) listeners.set(event, left); else listeners.delete(event);
+        };
+      },
       once(event, ms) {
+        if (failed) return Promise.resolve(null);
         return new Promise((res) => {
           const timer = setTimeout(() => {
             const list = listeners.get(event) || [];
