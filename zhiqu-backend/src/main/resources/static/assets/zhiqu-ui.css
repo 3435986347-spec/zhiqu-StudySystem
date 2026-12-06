@@ -50,6 +50,13 @@
   --zq-q4: #2F7A55;
   --zq-q4-bg: #EEF7F2;
   --zq-q4-border: #CBE3D6;
+  /* 上下文占用面板的长条（第二百六十五轮）：五类各一色 + 剩余空间；和命令行 /usage 的长条同一套色相 */
+  --zq-ctx-system: #6B6B74;
+  --zq-ctx-tools: #1D5BA8;
+  --zq-ctx-messages: #2F7A55;
+  --zq-ctx-toolcalls: #A15C07;
+  --zq-ctx-images: #8A3FC0;
+  --zq-ctx-free: #E4E4E7;
   /* 阴影两级：卡片几乎不用阴影（靠描边），弹出层用第二级 */
   --zq-sh1: 0 1px 2px rgba(0,0,0,0.04);
   --zq-sh2: 0 8px 24px rgba(0,0,0,0.08);
@@ -156,6 +163,12 @@ html[data-zq-mode="dark"]{
   --zq-q4: #5FB98A;
   --zq-q4-bg: rgba(95,185,138,0.12);
   --zq-q4-border: rgba(95,185,138,0.30);
+  --zq-ctx-system: #A1A1AA;
+  --zq-ctx-tools: #5B9BE8;
+  --zq-ctx-messages: #5FB98A;
+  --zq-ctx-toolcalls: #E0A24A;
+  --zq-ctx-images: #B583E6;
+  --zq-ctx-free: #2A2A2E;
   --zq-sh1: 0 1px 2px rgba(0,0,0,0.50);
   --zq-sh2: 0 10px 28px rgba(0,0,0,0.55);
   --zq-sb-bg: #0F0F11;
@@ -1830,6 +1843,37 @@ html.zq-desktop [data-zq-download]{display:none !important;}
 .zq-send-queue-del{border:none;background:transparent;color:var(--zq-text3);cursor:pointer;font:inherit;padding:0 2px;display:inline-flex;align-items:center;}
 .zq-send-queue-del svg{width:12px;height:12px;}
 .zq-send-queue-row[data-state="steer"]{border-style:dashed;color:var(--zq-text3);}
+
+/* ── 上下文占用（第二百六十五轮）：输入框下面一个按钮，点开向上拉起面板 —— 一条按类别分色的长条 + 每类的 token 数和占比 ── */
+.zq-composer{position:relative;}
+/* 圆圈：灰色那一段 = 上下文用了多少（从 12 点方向顺时针），底下一圈是还没用的 */
+.zq-ctx-ring{display:block;flex:none;}
+.zq-ctx-ring-track{fill:none;stroke:var(--zq-border);stroke-width:3;}
+.zq-ctx-ring-used{fill:none;stroke:var(--zq-text3);stroke-width:3;}
+.zq-ctx-panel{position:absolute;left:0;right:0;bottom:calc(100% + 8px);z-index:30;padding:12px 14px;border:1px solid var(--zq-border);border-radius:var(--zq-rl);background:var(--zq-card);box-shadow:var(--zq-sh2);animation:zqPullUp .14s ease-out;}
+.zq-ctx-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:8px;}
+.zq-ctx-title{font-size:var(--zq-fs-sm);font-weight:var(--zq-fw-medium);color:var(--zq-text);}
+.zq-ctx-sum{font-size:var(--zq-fs-xs);color:var(--zq-text2);font-variant-numeric:tabular-nums;}
+.zq-ctx-bar{display:block;width:100%;height:8px;border-radius:4px;overflow:hidden;}
+.zq-ctx-seg.is-system{fill:var(--zq-ctx-system);}
+.zq-ctx-seg.is-tools{fill:var(--zq-ctx-tools);}
+.zq-ctx-seg.is-messages{fill:var(--zq-ctx-messages);}
+.zq-ctx-seg.is-tool-calls{fill:var(--zq-ctx-toolcalls);}
+.zq-ctx-seg.is-images{fill:var(--zq-ctx-images);}
+.zq-ctx-seg.is-free{fill:var(--zq-ctx-free);}
+.zq-ctx-legend{list-style:none;margin:10px 0 0;padding:0;}
+.zq-ctx-row{display:grid;grid-template-columns:10px minmax(0,1fr) auto 44px;column-gap:8px;align-items:center;padding:3px 0;font-size:var(--zq-fs-xs);color:var(--zq-text);}
+.zq-ctx-swatch{width:10px;height:10px;border-radius:3px;background:var(--zq-ctx-system);}
+.zq-ctx-swatch.is-tools{background:var(--zq-ctx-tools);}
+.zq-ctx-swatch.is-messages{background:var(--zq-ctx-messages);}
+.zq-ctx-swatch.is-tool-calls{background:var(--zq-ctx-toolcalls);}
+.zq-ctx-swatch.is-images{background:var(--zq-ctx-images);}
+.zq-ctx-swatch.is-free{background:var(--zq-ctx-free);}
+.zq-ctx-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.zq-ctx-num,.zq-ctx-pct{color:var(--zq-text2);font-variant-numeric:tabular-nums;text-align:right;}
+.zq-ctx-note{margin:8px 0 0;font-size:var(--zq-fs-2xs);line-height:1.5;color:var(--zq-text3);}
+.zq-ctx-note:empty{display:none;}
+@media (prefers-reduced-motion:reduce){.zq-ctx-panel{animation:none;}}
 
 @media (max-width: 760px){
   /* 后台四页（第七十七轮）：六个数两个一排、两栏变一栏；账号一行叠成几行（不横着滚）；共享计划一列 */

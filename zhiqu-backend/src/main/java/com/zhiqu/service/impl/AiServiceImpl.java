@@ -39,6 +39,8 @@ import com.zhiqu.service.KnowledgeService;
 import org.springframework.context.annotation.Lazy;
 import com.zhiqu.entity.AiNotebook;
 import com.zhiqu.service.ai.ChatImageAttachments;
+import com.zhiqu.service.ai.ChatContextUsage;
+import com.zhiqu.service.harness.HarnessContext;
 import com.zhiqu.service.ai.ChatTitle;
 import com.zhiqu.service.ai.CodeContextPrompt;
 import com.zhiqu.service.ai.CodeWorkspaceAgent;
@@ -945,6 +947,15 @@ public class AiServiceImpl implements AiService {
             done.put("citations", state.allCitationRows);
             done.put("retrievalStatus", state.retrievalStatus);
             done.put("usage", state.usage);
+            // 代码模式的上下文占用（第二百六十五轮）：宿主交回的拆分，页面拿它画「上下文」面板
+            if (state.codeContextUsage != null) {
+                done.put("contextUsage", state.codeContextUsage);
+                // 按对话存一份：页面空闲时「工具」那一类要用它（第二百六十五轮）
+                Long conversationId = completion.assistantMessage() == null ? null : completion.assistantMessage().getConversationId();
+                if (conversationId != null) {
+                    saveLastContextUsage(conversationId, state.userId, state.codeContextUsage);
+                }
+            }
             done.put("suggestedTasks", state.suggestedPlan.get("tasks"));
             done.put("suggestedRoutines", state.suggestedPlan.get("routines"));
             if (hasText(state.finalReasoningSummary)) {
@@ -1027,6 +1038,8 @@ public class AiServiceImpl implements AiService {
         private AiAgentStep wikiToolStep;
         private AiAgentStep codeAgentStep;
         private String codeContext = "";
+        /** 宿主报的上下文占用（第二百六十五轮）：系统提示、工具表、历史各占多少；没走代码模式或老宿主没报就是 null */
+        private Object codeContextUsage;
         /** 代码 agent 自己写给用户的结论：有就是这一轮的回答（第一百二十一轮，见 FinalWriter#run） */
         private String codeConclusion = "";
         private List<Map<String, Object>> codeDrafts = List.of();
@@ -1776,6 +1789,7 @@ public class AiServiceImpl implements AiService {
                 s.closeCodePort(steer);
             }
             s.codeContext = codeResult.context();
+            s.codeContextUsage = codeResult.contextUsage();
             s.codeConclusion = codeResult.conclusion();
             s.codeDrafts = codeResult.drafts();
             s.codeWriteOffered = codeResult.writeOffered();
@@ -2620,11 +2634,19 @@ public class AiServiceImpl implements AiService {
      * 这里保持一致。
      */
     private void appendSummaryBlock(List<Map<String, Object>> messages, String summary) {
-        if (!hasText(summary)) {
+        String block = summaryBlockText(summary);
+        if (block == null) {
             return;
         }
-        messages.add(Map.of("role", "user", "content",
-                SUMMARY_BLOCK_HEADER + "\n" + summary + "\n【对话摘要结束】"));
+        messages.add(Map.of("role", "user", "content", block));
+    }
+
+    /** 摘要数据块的原文（预览上下文占用时也用它 —— 两处一字不差）。没有摘要返回 null。 */
+    private String summaryBlockText(String summary) {
+        if (!hasText(summary)) {
+            return null;
+        }
+        return SUMMARY_BLOCK_HEADER + "\n" + summary + "\n【对话摘要结束】";
     }
 
     /**
@@ -3500,6 +3522,82 @@ public class AiServiceImpl implements AiService {
                   4. 禁止使用制表符、空格对齐表格、半截管道行或把单元格内容换到下一行。
                   5. 单元格里需要多项内容时，用顿号、分号或 `<br>`，不要直接换行。
                 """.formatted(today, memoryBlock);
+    }
+
+    /**
+     * 上下文占用（第二百六十五轮）：这一轮会带多少上下文、各类占多少 —— 网页 / 桌面应用的「上下文」面板。
+     * <b>只读</b>：不写库、不调模型、不发 SSE。口径照真正发请求的那一套（见 chat() 与 FinalWriter）：
+     * 系统提示（长期记忆）+ 滚动摘要 + 预算内的聊天记录；普通聊天的请求<b>不带工具表</b>，所以「工具」那几类是 0。
+     */
+    @Override
+    public Map<String, Object> contextUsage(Long userId, Long notebookId, Long modelConfigId) {
+        requireOwnedNotebookIfPresent(userId, notebookId);
+        AiModelConfig config;
+        try {
+            config = requireModel(userId, modelConfigId);
+        } catch (BusinessException noModel) {
+            return Map.of("available", false, "reason", "还没有可用的模型");
+        }
+        ContextBudget budget = ContextBudget.forWindow(config.getContextWindowTokens());
+        AiConversation conversation = getConversation(userId, notebookId);
+        List<AiMessage> history = conversation == null ? List.of()
+                : historyWithin(getRecentMessages(userId, conversation.getId(), budget.historyMessages()), budget.historyChars());
+        List<String> texts = history.stream()
+                .filter(item -> isChatRole(item.getRole()) && hasText(item.getContent()))
+                .map(AiMessage::getContent)
+                .toList();
+        // 工具表：普通聊天在服务器上能操作工具（知识库、计划、代码工作区），所以这一类不是 0（用户 2026-12-06：应该也算进去）。
+        // 模型不支持工具调用时才是 0。有上一次宿主报的工具表就用它 —— 那里面已经带着知识库那几件（远程工具一直给），不要再加一遍。
+        int tools = 0;
+        String toolsFrom = "none";
+        if (provider.supportsToolCalling(config)) {
+            int stored = storedHostToolTokens(conversation, userId);
+            tools = stored > 0 ? stored : serverToolTableTokens();
+            toolsFrom = stored > 0 ? "lastRun" : "server";
+        }
+        Map<String, Object> usage = ChatContextUsage.of(buildChatSystemPrompt(getMemoryText(userId)),
+                conversation == null ? null : summaryBlockText(usableSummary(userId, conversation)),
+                texts, config.getContextWindowTokens(), tools, 0, 0);
+        // 页面照实说这个数从哪来：上一次运行里服务器实际下发的（lastRun）/ 服务器上能用的工具表（server）/ 没有（none）
+        usage.put("toolsFrom", toolsFrom);
+        return usage;
+    }
+
+    /** 服务器上这一段对话能用的工具表：知识库三件套 + 计划工具（它们各自是一次子调用，不在最终回答那一次里）。 */
+    private int serverToolTableTokens() {
+        return HarnessContext.estimateTokens(toJson(wikiToolAgent.buildWikiTools(true)) + toJson(studyPlanTool.tools()));
+    }
+
+    /**
+     * 代码工具表以上一次运行为准：宿主每次跑完就删掉自己的临时目录，下一次请求带不上工具调用，但工具表是稳定的。
+     * 没跑过、账号现在用不了工作区、记录坏了都算 0。
+     */
+    private int storedHostToolTokens(AiConversation conversation, Long userId) {
+        if (conversation == null || !hasText(conversation.getContextUsageJson()) || !codeWorkspaceAgent.readableBy(userId)) {
+            return 0;
+        }
+        try {
+            for (JsonNode c : objectMapper.readTree(conversation.getContextUsageJson()).path("usage").path("categories")) {
+                if ("tools".equals(c.path("key").asText())) {
+                    return Math.max(0, c.path("tokens").asInt(0));
+                }
+            }
+        } catch (Exception e) {
+            log.debug("上一次的工具表读不出来 conversationId={} err={}", conversation.getId(), e.toString());
+        }
+        return 0;
+    }
+
+    /** 代码工具循环收尾时把宿主报的占用按对话存一份（只改这一列）。存不上不影响回答。 */
+    private void saveLastContextUsage(Long conversationId, Long userId, Object usage) {
+        try {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("at", clock.now().toString());
+            row.put("usage", usage);
+            conversationMapper.saveContextUsage(conversationId, userId, toJson(row));
+        } catch (Exception e) {
+            log.warn("上下文占用没存上（不影响回答） conversationId={} err={}", conversationId, e.toString());
+        }
     }
 
     /** 锁内短事务产出的写入上下文（流式首批落库） */

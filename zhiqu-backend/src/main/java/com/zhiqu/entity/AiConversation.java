@@ -39,6 +39,12 @@ public class AiConversation {
     private Integer summaryLiveCount;
     private LocalDateTime summaryUpdatedAt;
 
+    /**
+     * 上一次代码工具循环结束时宿主报的上下文占用（第二百六十五轮）：{@code {"at": …, "usage": {…}}}。
+     * 页面空闲时「工具」那一类按它算（宿主每次跑完就删掉自己的临时目录，下一次请求带不上工具调用，但工具表是稳定的）。
+     */
+    private String contextUsageJson;
+
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createdAt;
 

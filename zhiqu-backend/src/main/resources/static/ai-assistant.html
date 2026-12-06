@@ -6,11 +6,11 @@
   <title>AI 助手 - 知趣·象限 AI 办公助手</title>
   <script>(function(){try{var h=document.documentElement,t=localStorage.getItem('zq.theme'),d=t==='dark'||(t!=='light'&&!!window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);h.setAttribute('data-zq-mode',d?'dark':'light');h.setAttribute('data-zq-accent',localStorage.getItem('zq.accent')==='gold'?'gold':'mono');}catch(e){}})();</script>
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="icon" type="image/png" href="assets/icons/icon-192.png?v=20261205-r271" sizes="192x192">
-  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=20261205-r271">
-  <link rel="manifest" href="manifest.json?v=20261205-r271">
+  <link rel="icon" type="image/png" href="assets/icons/icon-192.png?v=20261205-r272" sizes="192x192">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=20261205-r272">
+  <link rel="manifest" href="manifest.json?v=20261205-r272">
   <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0B0B0C" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="assets/zhiqu-ui.css?v=20261205-r271">
+  <link rel="stylesheet" href="assets/zhiqu-ui.css?v=20261205-r272">
 </head>
 <body>
   <div class="zq-app">
@@ -81,6 +81,8 @@
                 <section id="zq-decision" class="zq-decision" aria-label="需要你决定" hidden></section>
                 <div id="zq-composer" class="zq-composer">
                   <div id="zq-attachments" class="zq-ai-attachments" hidden></div>
+                  <!-- 上下文占用（第二百六十五轮）：点输入框下面那个按钮向上拉起；一条按类别分色的长条 + 每类的 token 数和占比 -->
+                  <div id="zq-ctx-panel" class="zq-ctx-panel" role="dialog" aria-label="上下文占用" hidden></div>
                   <!-- textarea 而不是 input：单独回车要能换行，而 input 装不下换行符。两行起，输入变长由 JS 自适应到 200px 封顶。 -->
                   <div class="zq-draft-wrap">
                     <!-- 命令面板只在桌面应用里打开（第一百三十一轮）。网页上打 / 就是一句话。上色靠后面这层。 -->
@@ -99,6 +101,10 @@
                     <div id="zq-effort-pick" class="zq-tier-pick">
                       <button id="zq-effort" type="button" class="zq-chip zq-tier" aria-haspopup="menu" aria-expanded="false" aria-label="思考档位"><span data-zq-icon="lightbulb"></span><span id="zq-effort-name">instant</span><span data-zq-icon="chevron-down"></span></button>
                       <div id="zq-effort-menu" class="zq-tier-menu" role="menu" aria-label="思考档位" hidden></div>
+                    </div>
+                    <!-- 上下文占用（第二百六十五轮）：按钮上写着占了多少，点开向上拉起面板 -->
+                    <div id="zq-ctx-pick" class="zq-tier-pick">
+                      <button id="zq-ctx" type="button" class="zq-chip zq-tier" aria-haspopup="dialog" aria-expanded="false" aria-label="上下文占用" title="上下文占用：这一轮会带多少上下文"><svg class="zq-ctx-ring" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle class="zq-ctx-ring-track" cx="10" cy="10" r="7"/><circle id="zq-ctx-ring" class="zq-ctx-ring-used" cx="10" cy="10" r="7" transform="rotate(-90 10 10)" stroke-dasharray="0 43.98"/></svg><span id="zq-ctx-name">上下文</span></button>
                     </div>
                     <select id="zq-model" class="zq-select zq-composer-model" aria-label="模型"><option value="">默认模型</option></select>
                     <button id="zq-send" type="button" class="zq-send" aria-label="发送（⌘/Ctrl + 回车）" title="发送（⌘/Ctrl + 回车）"><span data-zq-icon="arrow-up"></span></button>
@@ -126,7 +132,7 @@
     </main>
   </div>
 
-  <script src="assets/zhiqu-ui.js?v=20261205-r271"></script>
-  <script src="assets/zhiqu-api.js?v=20261205-r271"></script>
+  <script src="assets/zhiqu-ui.js?v=20261205-r272"></script>
+  <script src="assets/zhiqu-api.js?v=20261205-r272"></script>
 </body>
 </html>

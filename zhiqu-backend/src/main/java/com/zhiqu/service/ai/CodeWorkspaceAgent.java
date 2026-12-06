@@ -113,11 +113,20 @@ public class CodeWorkspaceAgent {
      */
     public record Result(String context, List<Map<String, Object>> drafts, Map<String, Object> milestonePlan,
                          boolean writeOffered, List<Long> wikiPendingPatchIds, boolean writeAttempted,
-                         List<ArtifactFiles.Generated> generatedFiles, String conclusion) {
+                         List<ArtifactFiles.Generated> generatedFiles, String conclusion, Object contextUsage) {
         public Result {
             wikiPendingPatchIds = wikiPendingPatchIds == null ? List.of() : List.copyOf(wikiPendingPatchIds);
             generatedFiles = generatedFiles == null ? List.of() : List.copyOf(generatedFiles);
             conclusion = conclusion == null ? "" : conclusion.strip();
+        }
+        /**
+         * {@code contextUsage}：宿主报的上下文占用（第二百六十五轮）—— 系统提示、工具表、历史各占多少 token。
+         * 宿主没报（老版本）是 null；原样是宿主的 JSON（JsonNode），done 事件里照它序列化。
+         */
+        public Result(String context, List<Map<String, Object>> drafts, Map<String, Object> milestonePlan,
+                      boolean writeOffered, List<Long> wikiPendingPatchIds, boolean writeAttempted,
+                      List<ArtifactFiles.Generated> generatedFiles, String conclusion) {
+            this(context, drafts, milestonePlan, writeOffered, wikiPendingPatchIds, writeAttempted, generatedFiles, conclusion, null);
         }
         public Result(String context, List<Map<String, Object>> drafts, Map<String, Object> milestonePlan,
                       boolean writeOffered, List<Long> wikiPendingPatchIds, boolean writeAttempted,
@@ -228,9 +237,10 @@ public class CodeWorkspaceAgent {
                     "代码模式要用 Node（≥ 18.17）：这台机器上找不到，这一轮没有读工作区。装好 Node，或者用 app.ai.code-agent.node 指过去"));
             return Result.EMPTY;
         }
+        // 上下文占用（第二百六十五轮）要跟着交出去：少了这一项，服务器上跑的宿主报的数字到不了 done 事件，也存不进会话
         return new Result(viaJs.context(), viaJs.drafts(), loop.milestonePlan, viaJs.writeOffered(),
                 loop.wiki.pendingPatchIdsByTitle.values().stream().distinct().toList(), viaJs.writeAttempted(), viaJs.generatedFiles(),
-                viaJs.conclusion());
+                viaJs.conclusion(), viaJs.contextUsage());
     }
 
     /**

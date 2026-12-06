@@ -21,6 +21,8 @@ async function bootAiAssistant() {
   restoreSendQueue();
   var effortBtn = $('#zq-effort'), sendBtn = $('#zq-send'), draft = $('#zq-draft');
   if (effortBtn) effortBtn.onclick = toggleEffortMenu;
+  var ctxBtn = $('#zq-ctx');
+  if (ctxBtn) ctxBtn.onclick = function () { toggleContextPanel(); };
   // 必须包一层：直接写 sendBtn.onclick = sendAiMessage 会把点击事件当成 queuedText，
   // 用户打的字变成 "[object PointerEvent]"（第一百三十四轮线上）
   if (sendBtn) sendBtn.onclick = function () { sendAiMessage(); };
@@ -435,6 +437,146 @@ function chooseEffort(effort) {
   closeWorkspaceMenu();
   paintEffort(effort);
   saveComposerPref('effort', effort);
+}
+// ── 上下文占用（第二百六十五轮）──────────────────────────────────────────
+// 输入框下面那个圆圈：灰色部分占多少，就是上下文用了多少（照 Claude Code 网页版的上下文指示器）；
+// 点一下向上拉起面板 —— 一条按类别分色的长条 + 每类的 token 数和占比。
+// 普通聊天问后端（它照真正发请求的那一套算：系统提示 + 滚动摘要 + 预算内的聊天记录，不带工具表）；
+// 代码模式用宿主跑完时交回来的那一份（系统提示、工具表、历史都在它那边）。
+var CTX_RING = 43.98;   // 圆圈那一圈的周长（r = 7）：灰色那一段画多长
+var ctxUsage = { chat: null, hostByNb: {}, error: '' };
+function ctxNbKey(nb) { return nb == null ? 'default' : String(nb); }
+function fmtCtxTokens(n) {
+  var v = Math.max(0, Math.round(Number(n) || 0));
+  if (v >= 1000000) return (v / 1000000).toFixed(1).replace(/\.0$/, '') + 'M';
+  if (v >= 1000) return (v / 1000).toFixed(1).replace(/\.0$/, '') + 'K';
+  return String(v);
+}
+function fmtCtxPercent(part, whole) {
+  if (!whole) return '0%';
+  var p = (Math.max(0, part) / whole) * 100;
+  if (p === 0) return '0%';
+  if (p >= 99.95) return '100%';
+  return p < 10 ? p.toFixed(1) + '%' : Math.round(p) + '%';
+}
+function ctxClass(key) { return 'is-' + String(key).replace(/[A-Z]/g, function (m) { return '-' + m.toLowerCase(); }); }
+
+/**
+ * 长条上每一类占多宽（千分之一）。填的总宽 = 占用比例；非零的类别至少一小段（千分之六，太窄了看不见），
+ * 用得很少、宽不够分时只给最大的几类 —— 和命令行 /usage 的长条同一个分法。
+ */
+function ctxSegments(usage) {
+  var W = 1000, MIN = 6;
+  var cats = (usage.categories || []).map(function (c, i) {
+    return { key: c.key, label: c.label, tokens: Math.max(0, Number(c.tokens) || 0), i: i };
+  });
+  var used = cats.reduce(function (n, c) { return n + c.tokens; }, 0);
+  var win = Math.max(1, Number(usage.window) || 1);
+  var filled = Math.min(W, Math.max(used > 0 ? 1 : 0, Math.round(used / win * W)));
+  var order = cats.filter(function (c) { return c.tokens > 0; }).sort(function (a, b) { return b.tokens - a.tokens || a.i - b.i; });
+  var width = {};
+  cats.forEach(function (c) { width[c.key] = 0; });
+  if (filled > 0 && order.length) {
+    if (order.length * MIN >= filled) {
+      order.slice(0, Math.max(1, Math.floor(filled / MIN))).forEach(function (c) { width[c.key] = MIN; });
+    } else {
+      var left = filled - order.length * MIN;
+      order.forEach(function (c) {
+        var add = Math.min(left, Math.max(0, Math.floor(c.tokens / win * W) - MIN));
+        width[c.key] = MIN + add;
+        left -= add;
+      });
+      var rest = order.map(function (c) { return { key: c.key, frac: (c.tokens / win * W) % 1 }; }).sort(function (a, b) { return b.frac - a.frac; });
+      for (var i = 0; left > 0; i = (i + 1) % rest.length) { width[rest[i].key] += 1; left -= 1; }
+    }
+  }
+  var sum = cats.reduce(function (n, c) { return n + width[c.key]; }, 0);
+  return cats.map(function (c) { return { key: c.key, label: c.label, tokens: c.tokens, width: width[c.key] }; })
+    .concat([{ key: 'free', label: '剩余空间', tokens: Math.max(0, win - used), width: Math.max(0, W - sum) }]);
+}
+
+/** 面板里的内容：标题 + 一条按类别分色的长条（svg，宽度是数据、颜色在样式表里）+ 每类一行。 */
+function contextPanelHtml(usage, note) {
+  var segs = ctxSegments(usage);
+  var known = !!usage.windowKnown, x = 0;
+  var rects = segs.map(function (s) {
+    var r = '<rect class="zq-ctx-seg ' + ctxClass(s.key) + '" x="' + x + '" width="' + s.width + '" height="8"/>';
+    x += s.width;
+    return r;
+  }).join('');
+  var sum = known
+    ? fmtCtxTokens(usage.used) + ' / ' + fmtCtxTokens(usage.window) + ' · ' + fmtCtxPercent(usage.used, usage.window)
+    : '约 ' + fmtCtxTokens(usage.used) + ' token';
+  var rows = segs.map(function (s) {
+    return '<li class="zq-ctx-row"><span class="zq-ctx-swatch ' + ctxClass(s.key) + '"></span><span class="zq-ctx-label">' + esc(s.label) + '</span>'
+      + '<span class="zq-ctx-num">' + fmtCtxTokens(s.tokens) + '</span><span class="zq-ctx-pct">' + (known ? fmtCtxPercent(s.tokens, usage.window) : '') + '</span></li>';
+  }).join('');
+  return '<div class="zq-ctx-head"><span class="zq-ctx-title">上下文占用</span><span class="zq-ctx-sum">' + sum + '</span></div>'
+    + '<svg class="zq-ctx-bar" viewBox="0 0 1000 8" preserveAspectRatio="none" role="img" aria-label="上下文占用：各类占比">' + rects + '</svg>'
+    + '<ul class="zq-ctx-legend">' + rows + '</ul>'
+    + '<p class="zq-ctx-note">' + esc(note || '') + '</p>';
+}
+
+/** 圆圈和按钮上的字跟着数据走；面板开着才重画里面的内容。 */
+function paintContextUsage() {
+  var panel = $('#zq-ctx-panel'), name = $('#zq-ctx-name'), ring = $('#zq-ctx-ring');
+  var host = ctxUsage.hostByNb[ctxNbKey(state.notebookId)];
+  var usage = host || ctxUsage.chat;
+  var ok = !!(usage && usage.available !== false);
+  var known = ok && !!usage.windowKnown;
+  if (name) name.textContent = ok ? (known ? fmtCtxPercent(usage.used, usage.window) : '约 ' + fmtCtxTokens(usage.used)) : '上下文';
+  if (ring) {
+    var used = ok && usage.window > 0 ? Math.min(1, Math.max(0, usage.used / usage.window)) : 0;
+    ring.setAttribute('stroke-dasharray', (used * CTX_RING).toFixed(1) + ' ' + CTX_RING);
+  }
+  if (!panel || panel.hidden) return;
+  var code = !!(wsStatus && wsStatus.selectedMode && wsStatus.selectedMode !== 'OFF');
+  var toolsRow = ok ? (usage.categories || []).find(function (c) { return c.key === 'tools'; }) : null;
+  var hasTools = !!(toolsRow && toolsRow.tokens > 0);
+  var note;
+  if (ctxUsage.error) note = ctxUsage.error;
+  else if (!ok) note = (usage && usage.reason) || '还没有可用的模型';
+  else if (host) note = '上一次运行里，服务器上的工具循环结束时的占用。';
+  else note = '按字数估算，不含这一轮临时检索的资料。'
+    + (hasTools ? (usage.toolsFrom === 'lastRun' ? '工具表按上一次运行里服务器实际下发的算。'
+      : '工具是这一段对话在服务器上能用的工具表；工具循环跑起来后，调用和结果还会往上涨。') : '')
+    + (known ? '' : '模型没填上下文窗口，按 64K 估；可以在设置里填。')
+    + (code && usage.toolsFrom !== 'lastRun' ? '代码工具表要跑过一轮才有数（现在只有知识库和计划工具）。' : '');
+  panel.innerHTML = ok && !ctxUsage.error ? contextPanelHtml(usage, note) : '<p class="zq-ctx-note">' + esc(note) + '</p>';
+}
+
+/** 问后端要这一轮会带多少上下文（只读）。切走了就不画。 */
+async function refreshContextUsage() {
+  var nb = state.notebookId, key = ctxNbKey(nb), modelSel = $('#zq-model');
+  var query = [];
+  if (nb != null) query.push('notebookId=' + encodeURIComponent(nb));
+  if (modelSel && modelSel.value) query.push('modelId=' + encodeURIComponent(modelSel.value));
+  try {
+    var data = await api.get('/ai/context' + (query.length ? '?' + query.join('&') : ''));
+    if (ctxNbKey(state.notebookId) !== key) return;
+    ctxUsage.chat = data || null;
+    ctxUsage.error = '';
+  } catch (e) {
+    ctxUsage.error = '算不出来：' + ((e && e.message) || '请求失败');
+  }
+  paintContextUsage();
+}
+
+/** 点圆圈：面板向上拉起（和档位、思考档位同一套开关：点别处、按 Esc 收起），顺便取一次数。 */
+async function toggleContextPanel() {
+  var panel = $('#zq-ctx-panel'), btn = $('#zq-ctx');
+  if (!panel || !btn) return;
+  if (wsMenuOpen && wsMenuOpen.menu === panel) { closeWorkspaceMenu(); return; }
+  panel.innerHTML = '<p class="zq-ctx-note">正在算…</p>';
+  openWorkspaceMenu(panel, btn, '.zq-ctx-none');
+  await refreshContextUsage();
+}
+
+/** 宿主（代码模式）跑完时交回的上下文占用：按对话记，别的对话的数不会画到这一段里。 */
+function rememberContextUsage(usage, nb) {
+  if (!usage || typeof usage !== 'object' || !Array.isArray(usage.categories)) return;
+  ctxUsage.hostByNb[ctxNbKey(nb)] = usage;
+  paintContextUsage();
 }
 async function loadAiModelSelect() {
   var sel = $('#zq-model'); if (!sel) return;
@@ -1756,6 +1898,8 @@ async function loadAiMessages() {
   // 上一轮还在服务端跑着的话，接上（第一百三十三轮）
   reattachRunningTurn().catch(function () { /* 接不上就算了，轮询还在 */ });
   pumpSendQueue();
+  // 圆圈上的灰段跟着这段对话走（第二百六十五轮）：打开、切换对话时取一次；取不到不影响聊天
+  refreshContextUsage().catch(function () { /* 圆圈不更新而已 */ });
 }
 
 /**
@@ -3046,6 +3190,8 @@ async function finishDesktopTurn(st, result) {
   assistant.status = result.type === 'fatal' ? 'ERROR' : 'DONE';
   if (result.type === 'fatal') assistant.errorMessage = result.message || '本机代码助手没有做完';
   info.result = result;
+  // 上下文占用（第二百六十五轮）：本机宿主跑完时交回的拆分（老外壳没有这一项就没有）
+  if (result && result.contextUsage) rememberContextUsage(result.contextUsage, st.nb);
   clearDecision(st);
   persistTurn(st, true); // 未存档成功的终态也保留，离页回来还能继续存档
   if (st.sameNb()) renderAiMessages();
@@ -3522,6 +3668,9 @@ function makeStreamApplier(st) {
         if (data && data.requestId) assistant.requestId = data.requestId;
         if (data && data.steps && data.steps.steps) assistant.steps = data.steps;
         if (data && data.notice) assistant.notice = data.notice;
+        // 上下文占用（第二百六十五轮）：代码模式用宿主交回的拆分，普通聊天这一轮完了重新问一次后端
+        if (data && data.contextUsage) rememberContextUsage(data.contextUsage, st.nb);
+        else refreshContextUsage();
         assistant.status = '';
         st.completed = true;
         if (st.sameNb()) renderAiMessages();

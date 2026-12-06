@@ -28,13 +28,18 @@ const store = (() => {
 const toasts = [];
 const state = { notebookId: 5, messages: [] };
 const noop = () => {};
+// 第二百六十五轮：done 里会用到上下文占用的两个函数（rememberContextUsage / refreshContextUsage），抠出来的这一段里没有它们 —— 桩上并记下调用
+const remembered = [];
+const refreshed = [];
 const factory = new Function(
   'state', 'toast', 'renderAiMessages', 'patchStreamingMessage',
   'mergeTraceStep', 'receiveAgentArtifact', 'isPlanDraft', 'planDraftItems', 'sessionStorage', 'requestError', '$',
+  'rememberContextUsage', 'refreshContextUsage',
   src.slice(a, b) + '\nreturn { makeStreamApplier, runningTurn, markRunningTurn, clearRunningTurn, runningStorageKey };');
 const { makeStreamApplier, runningTurn, markRunningTurn, clearRunningTurn, runningStorageKey } = factory(
   state, (m) => toasts.push(m), noop, () => true, noop, noop, noop, noop, store,
-  (msg, flags) => Object.assign(new Error(msg), flags), noop);
+  (msg, flags) => Object.assign(new Error(msg), flags), noop,
+  (usage, nb) => remembered.push([usage, nb]), () => refreshed.push(state.notebookId));
 
 function turn() {
   const assistant = { role: 'assistant', content: '', reasoningSummary: '', status: 'STREAMING' };
@@ -54,6 +59,19 @@ function turn() {
   t.apply('done', { status: 'DONE', assistantMessageId: 900 });
   assert.equal(t.st.completed, true, 'done 没被认出来');
   assert.equal(store.getItem(runningStorageKey(5)), null, 'done 之后记号还在 —— 下次进页面会去接一轮早就结束的回答');
+  // 第二百六十五轮：普通聊天这一轮结束，重新问一次后端这一轮会带多少上下文（圆圈上的灰段跟着走）
+  assert.deepEqual(refreshed, [5], '这一轮结束没有重新取一次上下文占用');
+  assert.deepEqual(remembered, [], '没有宿主交回的数时不该记一条');
+}
+
+// 1b) 代码模式：done 里带着宿主交回的上下文占用 —— 记到这一段对话上，不再走普通聊天那条路
+{
+  const t = turn();
+  t.apply('stream.start', { agentRunId: 80 });
+  const usage = { window: 1000, windowKnown: true, used: 100, free: 900, categories: [] };
+  t.apply('done', { status: 'DONE', contextUsage: usage });
+  assert.deepEqual(remembered, [[usage, 5]], '宿主交回的上下文占用没有记到这一段对话上');
+  assert.deepEqual(refreshed, [5], '已经有宿主的数了，不该再去问普通聊天那条路');
 }
 
 // 2) error：半截正文留着，原因另起一行；记号也清掉

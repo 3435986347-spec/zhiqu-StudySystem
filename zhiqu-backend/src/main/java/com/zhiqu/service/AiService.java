@@ -72,6 +72,9 @@ public interface AiService {
     /** 获取长期记忆与最近对话摘要 */
     Map<String, Object> getMemory(Long userId);
 
+    /** 上下文占用（第二百六十五轮）：这一轮会带多少上下文、各类占多少。只读，不调模型。 */
+    Map<String, Object> contextUsage(Long userId, Long notebookId, Long modelConfigId);
+
     /** 获取最近聊天记录（会话按 notebook 隔离，notebookId 为空时读历史默认会话） */
     default List<Map<String, Object>> getRecentChatMessages(Long userId, Long notebookId, int limit) {
         return getRecentChatMessages(userId, notebookId, limit, null);

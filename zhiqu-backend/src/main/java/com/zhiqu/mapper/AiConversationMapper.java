@@ -20,4 +20,10 @@ public interface AiConversationMapper extends BaseMapper<AiConversation> {
     int upsertActive(@Param("userId") Long userId,
                      @Param("conversationKey") String conversationKey,
                      @Param("title") String title);
+
+    /** 只改上下文占用这一列（第二百六十五轮），不动滚动摘要那几列。 */
+    @org.apache.ibatis.annotations.Update("UPDATE ai_conversation SET context_usage_json = #{json} WHERE id = #{id} AND user_id = #{userId}")
+    int saveContextUsage(@Param("id") Long id,
+                         @Param("userId") Long userId,
+                         @Param("json") String json);
 }

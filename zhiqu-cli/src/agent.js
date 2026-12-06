@@ -38,6 +38,7 @@ import { projectMemory, topDirs, userMemoryBlock } from './memory.js';
 import { otherSessions, readSession, recentBlock, searchSessions, sessionSchemas } from './recall.js';
 import { firstChangedLine, listFiles, NOTE_TOOL, noteSchema, statePath, WorkState } from './state.js';
 import { estimateMessages, estimateTokens } from './compact.js';
+import { contextUsage, DEFAULT_WINDOW } from './context-usage.js';
 import { applyGoalUpdate, DEFAULT_MAX_GOAL_TURNS, GOAL_TOOL, goalBlock, goalSchema, lastScreenshot, MAX_VERIFY_FAILURES, parseVerdict, canClaimAchieved, harnessSaw, observableQuestion, applyObservableAnswer, verificationMaterial, VERIFY_INSTRUCTIONS } from './goal.js';
 import { monotonic } from './clock.js';
 import { AGENT_TOOLS, agentSchemas, describeAgentCall, sharedSchemas } from './subagents.js';
@@ -662,6 +663,24 @@ export function usedTokens(ctx) {
  */
 export function estimatedPrompt(ctx) {
   return estimateTokens(systemText(ctx)) + toolTableTokens(ctx) + estimateMessages(ctx.messages);
+}
+
+/**
+ * 上下文占用按类别拆开（第二百六十五轮）：/usage 的长条、网页和桌面应用的面板、宿主给页面的回包都用它。
+ * 口径 = estimatedPrompt（系统提示 + 工具表 + 历史），只是把历史再拆成消息 / 工具调用与结果 / 图片。
+ * windowKnown：模型没填上下文窗口（直连模式则是用户自己在配置里定的）就是 false —— 界面上要照实说「按默认算」。
+ */
+export function contextUsageOf(ctx) {
+  const model = ctx.model || {};
+  const window = model.effectiveContextWindow || model.contextWindowTokens || DEFAULT_WINDOW;
+  const direct = Boolean(ctx.settings && ctx.settings.direct);
+  return contextUsage({
+    system: estimateTokens(systemText(ctx)),
+    tools: toolTableTokens(ctx),
+    messages: ctx.messages || [],
+    window,
+    windowKnown: Boolean(model.contextWindowTokens) || direct,
+  });
 }
 
 /** 工具表占多少 token：按这一刻会下发的那份算；同一份（名字一样）只序列化一次 */

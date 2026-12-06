@@ -309,6 +309,8 @@ public class JsCodeAgent {
         model.put("label", config.getDisplayName() == null || config.getDisplayName().isBlank() ? config.getModelName() : config.getDisplayName());
         model.put("modelName", config.getModelName());
         model.put("effectiveContextWindow", HarnessContext.effectiveWindow(config.getContextWindowTokens()));
+        // 填没填窗口也告诉宿主（第二百六十五轮）：它报的上下文占用要照实说「按默认算」还是按填的算
+        model.put("contextWindowTokens", config.getContextWindowTokens());
         Map<String, Object> run = new LinkedHashMap<>();
         run.put("type", "run");
         run.put("root", root.toString());
@@ -486,7 +488,9 @@ public class JsCodeAgent {
                 drafts(workspace, result.path("drafts"), canWrite), null, canWrite, List.of(), result.path("writeCalls").asInt(0) > 0,
                 target.artifact() ? ArtifactFiles.changes(root, before) : List.of(),
                 // 宿主只给这一次新说的、没出错没被打断的结论（code-host.js）；最终回答原样用它
-                Texts.limitRaw(result.path("conclusion").asText(""), limits.codeContextChars()));
+                Texts.limitRaw(result.path("conclusion").asText(""), limits.codeContextChars()),
+                // 上下文占用（第二百六十五轮）：宿主报了才带，老版本没有这一项
+                result.get("contextUsage"));
     }
 
     /** 等宿主回 say_ack 最多这么久。它读 stdin 是事件循环里的一件小事，正常是毫秒级；等不到当没收下（话留在页面的队列里，不丢） */

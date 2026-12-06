@@ -21,7 +21,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { PassThrough, Writable } from 'node:stream';
 import { Api, ApiError } from '../api.js';
-import { recordExchange, REMOTE_READ_TOOLS, runTurn } from '../agent.js';
+import { contextUsageOf, recordExchange, REMOTE_READ_TOOLS, runTurn } from '../agent.js';
 import { initPrompt } from '../instructions.js';
 import { StepLog } from '../steps.js';
 import { SessionStore } from '../session.js';
@@ -450,8 +450,10 @@ export async function runHosted(bridge, run, { detectBox = detectSandbox } = {})
   const writeCalls = ctx.messages.reduce((n, m) => n + (m.role === 'assistant' ? (m.tool_calls || []).filter((c) => ['write_file', 'edit_file', 'apply_patch'].includes(c.function.name)).length : 0), 0);
   // 没读到的补充（/review、/init 不跑循环的那几种、最后一刻才到的、被停下的）：原话交回，对面当下一句
   const leftover = inbox.close();
+  // 上下文占用（第二百六十五轮）：系统提示、工具表、历史各占多少 —— 页面上的「上下文」面板拿它画长条
+  const contextUsage = contextUsageOf(ctx);
   return { type: 'result', text, conclusion, context, drafts: local.draftList(), writeCalls, usage: ctx.usage,
-    rounds, leftover,
+    contextUsage, rounds, leftover,
     aborted: controller.signal.aborted, error, ...(stopped ? { stopped: true } : {}) };
 }
 

@@ -16,7 +16,9 @@ import { Api, ApiError } from './api.js';
 import { DirectModel } from './direct.js';
 import { followedModels, followedSummary, legacyModelId } from './local-gateway.js';
 import { StepLog } from './steps.js';
-import { archiveStep, archiveTurn, cacheNote, compactNow, flushArchive, hostName, recordGoal, runGoal, runTurn, setMode, statsNote, TurnBusyError, usageNote, workOf } from './agent.js';
+import { archiveStep, archiveTurn, cacheNote, compactNow, contextUsageOf, flushArchive, hostName, recordGoal, runGoal, runTurn, setMode, statsNote, TurnBusyError, usageNote, workOf } from './agent.js';
+import { contextNotes } from './context-usage.js';
+import { contextBarLines } from './render/context-bar.js';
 import { Inbox } from './steer.js';
 import { appFolders, openAppSession } from './handoff.js';
 import { SubAgents } from './subagents.js';
@@ -1237,6 +1239,12 @@ export async function slash(ctx, text) {
       return null;
     }
     case '/usage': {
+      // 上下文占用（第二百六十五轮）：先弹一个框 —— 一个长条矩形，填了多少就是上下文占了多少，下面逐类说明。
+      // 画的是「现在背着多少」（contextUsageOf），不是 ctx.usage.prompt（那是整段会话累计的输入）。
+      const context = contextUsageOf(ctx);
+      ui.write(`${contextBarLines(context, { cols: ui.cols(), color: ui.color }).join('\n')}\n`);
+      if (!context.windowKnown) ui.note('· 这个模型没填上下文窗口，按默认算的；它实际更大的话用 /window 设，比如 /window 1m');
+      for (const note of contextNotes(context, { serverBudget: ctx.serverBudget })) ui.note(note);
       ui.line(`这次会话：输入约 ${ctx.usage.prompt} token${cacheNote(ctx.usage.prompt, ctx.usage.cached)}，输出约 ${ctx.usage.completion} token`);
       if (!ctx.api) { ui.note('（直连模式：用量只在本地算，服务器上没有记录）'); return null; }
       try {
