@@ -163,6 +163,12 @@ dmg 一百多 MB，超过 GitHub 单个文件的上限，也不能进 `static/`�
   另有一条：**这次导航是被取消的 / 被新导航顶掉的，不算「连不上」** —— 外壳自己取消的（点站外链接）、被顶掉的、用户自己停的，都不盖「连不上」那一层。
   原来 Windows 不分这两种，点一下站外链接窗口上就闪一句「连不上：操作已取消」（macOS 那边把这一种滤掉了）。
   交给系统做成可替换的钩子（`ShellForm.OpenExternal`），判据换成桩，不真弹用户的浏览器。
+- **macOS 侧的账在第二百七十三轮结清**（内置 skill）：第二百七十一轮把 `zhiqu-cli/skills` 打进两个桌面应用的包，但只重打了 Windows ——
+  macOS 那边只改了脚本，没在 Mac 上重打包，于是线上 1.9.17 的包里**没有** `Contents/Resources/zhiqu-cli/skills`（只有 `package.json` + `src`），
+  桌面上一个内置 skill 都没有（`scan()` 对不存在的目录返回空，不报错），命令行（npm 包）是有的。
+  现在打包 1.9.18 已带上了，并有产物级判据 `DesktopPackageSkillsTest`：对着**交付的 .app** 量 ——
+  skill 名单与仓库一致、**用包里的 node 跑包里的 `code-host.js`**（`hostSkills` → `skillsBlock`）真认得那 8 个、包里的 `src` 与仓库逐文件同哈希（防拿旧包上传）。
+  打完包要在 Mac 上真跑一遍 `package-macos-native.sh`，Windows 那边同理（真机上跑的才有数）。
 - **内置 skill 要跟着进包**（第二百七十一轮）：桌面本机一轮靠 `zhiqu-cli/src/host/code-host.js` 的 `hostSkills` 读**包根下的 `skills/`**
   （`zhiqu-cli/src/skills.js` 的 `BUILTIN_SKILLS_DIR = new URL('../skills', import.meta.url)`）。两个打包脚本原来只拷 `package.json` + `src`，
   包里没有 `skills/` → `scan()` 对不存在的目录返回空（**不报错**）→ 桌面上一个内置 skill 都没有，模型也不知道自己会什么，
