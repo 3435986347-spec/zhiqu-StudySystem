@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -93,7 +94,7 @@ class HarnessSessionBindTest {
     @DisplayName("app-default（应用的默认对话，第一百四十六轮）：存档写进默认对话，不建「命令行 · …」、不落 harness_session")
     void 默认对话() {
         java.util.List<Map<String, Object>> msgs = java.util.List.of(Map.of("role", "user", "content", "x"));
-        when(ai.appendArchivedMessages(1L, null, msgs)).thenReturn(java.util.List.of(9L));
+        when(ai.appendArchivedMessages(eq(1L), isNull(), eq(msgs), isNull())).thenReturn(java.util.List.of(9L));
         Map<String, Object> out = service.append(1L, "app-default", "t", "game", msgs);
         assertNull(out.get("notebookId"));
         assertEquals(java.util.List.of(9L), out.get("messageIds"));

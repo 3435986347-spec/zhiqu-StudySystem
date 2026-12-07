@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { archiveTurn, cacheNote, runTurn, toolset } from '../src/agent.js';
+import { archiveTurn, cacheNote, contextUsageOf, runTurn, toolset } from '../src/agent.js';
 import { SessionStore } from '../src/session.js';
 import { LocalTools } from '../src/tools/local.js';
 import { fakeApi, fakeUi, tmpdir, write } from './helpers.js';
@@ -177,6 +177,35 @@ test('远程工具带上这段会话的 id；网页存档一个请求写消息�
   assert.equal(last.body.title, '排个计划');
   assert.equal(last.body.workspace, path.basename(ctx.root));
   assert.doesNotMatch(last.body.messages[1].content, /过程：/, '正文后面又拼了一行过程（网页上渲染成乱码）');
+  // 第二百六十九轮：上下文占用随存档一起交上去，应用里那段对话才数得到工具调用与结果
+  assert.deepEqual(last.body.contextUsage, contextUsageOf(ctx), '存档带的占用和 /usage 不是同一份');
+});
+
+test('存档带的上下文占用：和 /usage 同一个口径（工具结果算进去）；ctx 不全算不出来就不带、不挡存档；直连模式不发存档', async () => {
+  const ctx = makeCtx({ replies: [{ calls: [{ name: 'read_file', args: { path: 'a.txt' } }] }, { text: '读完了' }] });
+  write(ctx.root, 'a.txt', '内容\n'.repeat(500));
+  const r = await runTurn(ctx, '读一下 a.txt');
+  await archiveTurn(ctx, '读一下 a.txt', r);
+  const last = ctx.api.posts.at(-1);
+  assert.equal(last.pathname, `/api/harness/sessions/${ctx.session.id}/messages`);
+  const usage = last.body.contextUsage;
+  assert.ok(usage && Array.isArray(usage.categories), '存档里没有上下文占用');
+  assert.deepEqual(usage.categories.map((c) => c.key), ['system', 'tools', 'messages', 'toolCalls', 'images']);
+  assert.equal(usage.categories.reduce((n, c) => n + c.tokens, 0), usage.used);
+  assert.ok(usage.categories.find((c) => c.key === 'toolCalls').tokens > 0, '读过文件：工具结果要算进去');
+  assert.equal(usage.window, 64_000);
+
+  // 最小 ctx（没有 system / messages / model）：算不出来就不带这一项，存档照发
+  const posts = [];
+  const tiny = { api: { post: async (p, body) => { posts.push(body); return {}; } }, ui: fakeUi(), local: { root: tmpdir() }, session: { id: 's', title: 't' }, archiveSteps: [] };
+  await archiveTurn(tiny, '你好', { finalText: '在' });
+  assert.equal(posts.length, 1, '算不出占用就不该挡存档');
+  assert.ok(!('contextUsage' in posts[0]), '算不出来还塞了一份进去');
+
+  // 直连模式：没有服务器，不发存档
+  const direct = makeCtx();
+  direct.api = null;
+  await archiveTurn(direct, '你好', { finalText: '在' });
 });
 
 test('每一轮开始清掉上一轮留下的存档步骤；子 agent 不清父 agent 正在攒的那一份', async () => {

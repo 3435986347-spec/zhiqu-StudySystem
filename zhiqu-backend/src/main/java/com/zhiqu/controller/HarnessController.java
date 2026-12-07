@@ -311,7 +311,9 @@ public class HarnessController {
             throw new BusinessException("一次最多存档 50 条");
         }
         // 可以顺带给标题和工作区名：会话不存在时就用它们建 —— 命令行一轮只需要一个请求（原来先开会话再写，两个）
-        return Result.success(sessions.append(userId, sessionId, str(body.get("title")), str(body.get("workspace")), messages));
+        // 上下文占用（第二百六十九轮）：命令行随存档报来的那一份；认不出来当没有
+        return Result.success(sessions.append(userId, sessionId, str(body.get("title")), str(body.get("workspace")), messages,
+                body.get("contextUsage")));
     }
 
     @GetMapping("/usage")

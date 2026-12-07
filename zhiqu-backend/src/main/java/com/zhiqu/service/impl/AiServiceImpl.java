@@ -953,7 +953,8 @@ public class AiServiceImpl implements AiService {
                 // 按对话存一份：页面空闲时「工具」那一类要用它（第二百六十五轮）
                 Long conversationId = completion.assistantMessage() == null ? null : completion.assistantMessage().getConversationId();
                 if (conversationId != null) {
-                    saveLastContextUsage(conversationId, state.userId, state.codeContextUsage);
+                    saveLastContextUsage(conversationId, state.userId, ChatContextUsage.sanitize(state.codeContextUsage), "host",
+                            completion.assistantMessage().getId());
                 }
             }
             done.put("suggestedTasks", state.suggestedPlan.get("tasks"));
@@ -3025,6 +3026,14 @@ public class AiServiceImpl implements AiService {
 
     @Override
     public List<Long> appendArchivedMessages(Long userId, Long notebookId, List<Map<String, Object>> messages) {
+        return appendArchivedMessages(userId, notebookId, messages, null);
+    }
+
+    /**
+     * 同上；{@code contextUsage} 是这一轮结束时命令行 / 宿主报的上下文占用（第二百六十九轮）—— 认不出来就当没有，不影响存档。
+     */
+    @Override
+    public List<Long> appendArchivedMessages(Long userId, Long notebookId, List<Map<String, Object>> messages, Object contextUsage) {
         if (messages == null || messages.isEmpty()) {
             return List.of();
         }
@@ -3062,6 +3071,11 @@ public class AiServiceImpl implements AiService {
                         messageMapper.saveSteps(saved.getId(), userId, toJson(steps.snapshot()));
                     }
                 }
+            }
+            // 上下文占用（第二百六十九轮）：命令行随存档报来的那一份，按对话存一份；认不出来不影响存档。
+            Map<String, Object> usage = ChatContextUsage.sanitize(contextUsage);
+            if (usage != null && !ids.isEmpty()) {
+                saveLastContextUsage(conversation.getId(), userId, usage, "cli", ids.get(ids.size() - 1));
             }
             return ids;
         }));
@@ -3542,6 +3556,13 @@ public class AiServiceImpl implements AiService {
         AiConversation conversation = getConversation(userId, notebookId);
         List<AiMessage> history = conversation == null ? List.of()
                 : historyWithin(getRecentMessages(userId, conversation.getId(), budget.historyMessages()), budget.historyChars());
+        // 宿主 / 命令行报的那一份（第二百六十九轮）：对这段对话还成立就直接给它 —— 存档里的聊天记录只有文字，
+        // 工具调用与结果没存，照聊天记录估会比命令行 /usage 小一大截。之后又在普通聊天里说过话就照旧估算。
+        AiMessage newest = history.isEmpty() ? null : history.get(history.size() - 1);
+        Map<String, Object> reported = reportedContextUsage(conversation, newest);
+        if (reported != null) {
+            return reported;
+        }
         List<String> texts = history.stream()
                 .filter(item -> isChatRole(item.getRole()) && hasText(item.getContent()))
                 .map(AiMessage::getContent)
@@ -3588,15 +3609,33 @@ public class AiServiceImpl implements AiService {
         return 0;
     }
 
-    /** 代码工具循环收尾时把宿主报的占用按对话存一份（只改这一列）。存不上不影响回答。 */
-    private void saveLastContextUsage(Long conversationId, Long userId, Object usage) {
+    /** 代码工具循环收尾、命令行存档、桌面本机一轮：把报来的占用按对话存一份（只改这一列）。存不上不影响回答。 */
+    private void saveLastContextUsage(Long conversationId, Long userId, Map<String, Object> usage, String source, Long uptoMessageId) {
+        if (usage == null) {
+            return;
+        }
         try {
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put("at", clock.now().toString());
-            row.put("usage", usage);
+            Map<String, Object> row = ChatContextUsage.envelope(usage, source, uptoMessageId, clock.now().toString());
             conversationMapper.saveContextUsage(conversationId, userId, toJson(row));
         } catch (Exception e) {
             log.warn("上下文占用没存上（不影响回答） conversationId={} err={}", conversationId, e.toString());
+        }
+    }
+
+    /**
+     * 存着的那份上下文占用（第二百六十九轮）对这段对话还成立吗？成立就照它给页面，带上谁报的、什么时候报的；
+     * 没有、读不出来、或者之后又说过话，返回 null —— 页面照旧拿估算。
+     */
+    private Map<String, Object> reportedContextUsage(AiConversation conversation, AiMessage newest) {
+        if (conversation == null || !hasText(conversation.getContextUsageJson())) {
+            return null;
+        }
+        try {
+            Map<String, Object> row = objectMapper.convertValue(objectMapper.readTree(conversation.getContextUsageJson()), Map.class);
+            return ChatContextUsage.reported(row, newest == null ? null : newest.getId(), newest == null ? null : newest.getCreatedAt());
+        } catch (Exception e) {
+            log.debug("存着的上下文占用读不出来 conversationId={} err={}", conversation.getId(), e.toString());
+            return null;
         }
     }
 

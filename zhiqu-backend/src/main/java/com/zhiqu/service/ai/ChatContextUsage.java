@@ -2,6 +2,7 @@ package com.zhiqu.service.ai;
 
 import com.zhiqu.service.harness.HarnessContext;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -81,5 +82,166 @@ public final class ChatContextUsage {
         row.put("label", label);
         row.put("tokens", tokens);
         return row;
+    }
+
+    /** 五个类别的键和名字，顺序固定：清洗外面报来的那份时也照这个顺序重排。 */
+    private static final String[][] CATEGORIES = {
+            {"system", "系统提示"}, {"tools", "工具"}, {"messages", "消息"},
+            {"toolCalls", "工具调用与结果"}, {"images", "图片"}
+    };
+
+    /** 报来的窗口夹住的上限：比任何真实模型的上下文窗口都大，报得离谱的不至于把界面撑坏。 */
+    private static final int MAX_REPORTED_WINDOW = 4_000_000;
+
+    /**
+     * 认一份外面报来的上下文占用（第二百六十九轮：命令行随存档带来的、宿主收尾交回的）。形状不对返回 null —— 不存、也不给页面。
+     *
+     * <p>只认那五类（认不出的类别丢掉，认不出的条目跳过）；token 必须是非负数；已用和剩余照五类重算，不信报来的合计；
+     * 窗口夹在 [1, 400 万]。少报一项、报了个负数、窗口不是正数 —— 都当没有。
+     */
+    public static Map<String, Object> sanitize(Object reported) {
+        if (!(reported instanceof Map<?, ?> raw) || !(raw.get("categories") instanceof List<?> list) || list.isEmpty()) {
+            return null;
+        }
+        int[] tokens = new int[CATEGORIES.length];
+        boolean any = false;
+        for (Object item : list) {
+            if (!(item instanceof Map<?, ?> row)) {
+                continue;
+            }
+            int index = indexOfCategory(row.get("key"));
+            if (index < 0) {
+                continue;
+            }
+            Integer value = nonNegativeInt(row.get("tokens"));
+            if (value == null) {
+                return null;
+            }
+            tokens[index] = value;
+            any = true;
+        }
+        if (!any) {
+            return null;
+        }
+        Integer window = reportedWindow(raw.get("window"));
+        if (window == null) {
+            return null;
+        }
+        return fromTokens(tokens, window, Boolean.TRUE.equals(raw.get("windowKnown")));
+    }
+
+    /** 存进 {@code ai_conversation.context_usage_json} 的那一层：占用 + 谁报的 + 到哪条消息为止 + 时间。 */
+    public static Map<String, Object> envelope(Map<String, Object> usage, String source, Long uptoMessageId, String at) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("at", at);
+        row.put("usage", usage);
+        row.put("source", source);
+        row.put("uptoMessageId", uptoMessageId);
+        return row;
+    }
+
+    /**
+     * 那份报告对这段对话还成立吗（第二百六十九轮）。报了「到哪条消息为止」就比消息号：之后又说过话就不成立；
+     * 老数据（第二百六十五轮那版）没有消息号，比时间；两边都比不了（对话里没有消息、或报告没时间）当作还成立。
+     */
+    public static boolean isCurrent(Long reportedUpto, LocalDateTime reportedAt, Long newestId, LocalDateTime newestAt) {
+        if (reportedUpto != null && newestId != null) {
+            return newestId <= reportedUpto;
+        }
+        if (reportedAt != null && newestAt != null) {
+            return !newestAt.isAfter(reportedAt);
+        }
+        return true;
+    }
+
+    /**
+     * 存着的那一行（{@code context_usage_json} 解析出来的）对这段对话还成立吗？成立就返回给页面的那份，带上谁报的、什么时候报的；
+     * 洗不出占用、已经过期（之后又说过话）、不是对象 —— 都返回 null，调用方照旧估算。
+     *
+     * @param newestId  这段对话最新一条消息的 id（没有消息传 null）
+     * @param newestAt  这段对话最新一条消息的时间
+     */
+    public static Map<String, Object> reported(Map<String, Object> row, Long newestId, LocalDateTime newestAt) {
+        if (row == null) {
+            return null;
+        }
+        Map<String, Object> usage = sanitize(row.get("usage"));
+        if (usage == null) {
+            return null;
+        }
+        Long upto = row.get("uptoMessageId") instanceof Number number ? number.longValue() : null;
+        LocalDateTime at = parseAt(row.get("at"));
+        if (!isCurrent(upto, at, newestId, newestAt)) {
+            return null;
+        }
+        String source = row.get("source") instanceof String text && !text.isBlank() ? text : "host";
+        Map<String, Object> out = new LinkedHashMap<>(usage);
+        out.put("available", true);
+        out.put("mode", "reported");
+        out.put("toolsFrom", "lastRun");
+        out.put("reportedBy", source);
+        out.put("reportedAt", row.get("at"));
+        return out;
+    }
+
+    /** 报告里的时间（ISO 本地时间）；读不出来当没有。 */
+    private static LocalDateTime parseAt(Object value) {
+        if (!(value instanceof String text) || text.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDateTime.parse(text);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static Map<String, Object> fromTokens(int[] tokens, int window, boolean windowKnown) {
+        long used = 0;
+        List<Map<String, Object>> categories = new ArrayList<>();
+        for (int i = 0; i < CATEGORIES.length; i++) {
+            used += tokens[i];
+            categories.add(category(CATEGORIES[i][0], CATEGORIES[i][1], tokens[i]));
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("window", window);
+        out.put("windowKnown", windowKnown);
+        out.put("used", (int) Math.min(Integer.MAX_VALUE, used));
+        out.put("free", (int) Math.max(0L, window - used));
+        out.put("categories", categories);
+        return out;
+    }
+
+    private static int indexOfCategory(Object key) {
+        for (int i = 0; i < CATEGORIES.length; i++) {
+            if (CATEGORIES[i][0].equals(key)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** token：非负、不能超过 int；小数四舍五入。不是数字、负数、离谱的大数都返回 null。 */
+    private static Integer nonNegativeInt(Object value) {
+        if (!(value instanceof Number number)) {
+            return null;
+        }
+        double d = number.doubleValue();
+        if (Double.isNaN(d) || d < 0 || d > Integer.MAX_VALUE) {
+            return null;
+        }
+        return (int) Math.round(d);
+    }
+
+    /** 窗口：至少 1，超过上限就夹住。不是数字、不是正数返回 null。 */
+    private static Integer reportedWindow(Object value) {
+        if (!(value instanceof Number number)) {
+            return null;
+        }
+        double d = number.doubleValue();
+        if (Double.isNaN(d) || d < 1) {
+            return null;
+        }
+        return (int) Math.min(MAX_REPORTED_WINDOW, Math.round(d));
     }
 }

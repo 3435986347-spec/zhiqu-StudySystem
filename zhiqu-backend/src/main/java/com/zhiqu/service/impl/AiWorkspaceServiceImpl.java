@@ -26,6 +26,7 @@ import com.zhiqu.service.ContextOptionKeys;
 import com.zhiqu.service.AgentBlackboardService;
 import com.zhiqu.service.AgentTaskGraphService;
 import com.zhiqu.service.AiWorkspaceService;
+import com.zhiqu.service.ai.ChatContextUsage;
 import com.zhiqu.service.ai.ChatImageAttachments;
 import com.zhiqu.service.ai.DesktopTurnFiles;
 import com.zhiqu.service.ai.PrivateUploadPathGuard;
@@ -1481,11 +1482,13 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
     @Override
     public Map<String, Object> archiveDesktopTurn(Long userId, Map<String, Object> body) {
         DesktopTurnFiles.Parsed turn = DesktopTurnFiles.parse(body);
-        return conversationLocks.withUserLock(userId, () -> writeTx.execute(status -> insertDesktopTurn(userId, turn)));
+        // 上下文占用（第二百六十九轮）：本机宿主跑完交回的那份，按对话存一份；认不出来当没有
+        Map<String, Object> usage = ChatContextUsage.sanitize(body.get("contextUsage"));
+        return conversationLocks.withUserLock(userId, () -> writeTx.execute(status -> insertDesktopTurn(userId, turn, usage)));
     }
 
     /** 用户消息、回答、步骤，有草稿再挂一轮和一份只在桌面里确认的 CODE_DRAFT */
-    private Map<String, Object> insertDesktopTurn(Long userId, DesktopTurnFiles.Parsed turn) {
+    private Map<String, Object> insertDesktopTurn(Long userId, DesktopTurnFiles.Parsed turn, Map<String, Object> usage) {
         if (turn.notebookId() != null) {
             ownedNotebook(userId, turn.notebookId());
         }
@@ -1502,6 +1505,14 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
         String conclusion = turn.conclusion().isBlank() ? "（没有结论）" : turn.conclusion();
         AiMessage assistant = doneMessage(userId, conversation.getId(), "assistant", conclusion);
         messageMapper.saveSteps(assistant.getId(), userId, toJson(turn.steps()));
+        if (usage != null) {
+            try {
+                conversationMapper.saveContextUsage(conversation.getId(), userId,
+                        toJson(ChatContextUsage.envelope(usage, "desktop", assistant.getId(), LocalDateTime.now().toString())));
+            } catch (Exception e) {
+                log.warn("上下文占用没存上（不影响回答） conversationId={} err={}", conversation.getId(), e.toString());
+            }
+        }
         Long artifactId = null;
         if (!turn.files().isEmpty()) {
             Map<String, Object> options = new LinkedHashMap<>();

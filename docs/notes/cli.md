@@ -194,6 +194,7 @@ npm 版 `zhiqu` 的循环和本地工具跑在用户电脑上；服务器只管�
   HTTP(S) URL 格式校验在发请求那一层，模型地址允许本机和内网；用量记进 `harness_usage`，供应商不报就估算并标 `estimated`。
   缓存命中数（第九十三轮，V46 的 `cached_tokens`）：DeepSeek 的 `prompt_cache_hit_tokens`、OpenAI 的 `prompt_tokens_details.cached_tokens`、Anthropic 的 `cache_read_input_tokens`（Anthropic 的输入总数另加上缓存读写）；供应商不报是 NULL、`done` 里不给 `cachedTokens` —— 「没报」不是「没命中」。命令行 `/usage` 说「输入 X（缓存命中 Y，Z%）」。真模型上一轮对话里命中约九成。
 - **上下文占用**（第二百六十五轮）：`/usage` 先弹一个框 —— 一条按类别分色的长条（系统提示 / 工具 / 消息 / 工具调用与结果 / 图片 / 剩余空间），下面逐类说明。拆分在 `src/context-usage.js`（`contextUsage` / `contextUsageFromTokens` / `splitMessages`，和 `compact.js` 的 `estimateMessages` 逐条对得上），画框在 `src/render/context-bar.js`；`agent.js` 的 `contextUsageOf(ctx)` 按「现在背着多少」算，不是 `ctx.usage.prompt`（那是整段会话累计的输入）。代码模式宿主收尾时把同一份拆分放进 `result.contextUsage`，网页 / 桌面应用输入框下面那个圆圈和向上拉起的面板用它。
+  第二百六十九轮：`archiveTurn` 把同一份（`archivedContextUsage(ctx)`，算不出来就不带、不挡存档）放进存档请求 `POST /api/harness/sessions/{id}/messages`；服务器按对话存进 `ai_conversation.context_usage_json`（带来源和「到哪条消息为止」），`GET /api/ai/context` 在那份报告还成立时直接返回它（`reportedBy: cli`），之后又在普通聊天里说过话就照旧估算。
 - **远程工具**（Wiki / 计划 / 记忆）写类一律是草稿：计划、记忆挂在这段会话自己的那一轮 `ai_agent_run` 上，
   网页打开这段会话的 Notebook 就能确认。Wiki 的「这一轮读过什么」按「用户 + 会话」存在进程里（服务重启丢失 =
   要求重读，是安全的方向）。

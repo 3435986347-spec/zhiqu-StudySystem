@@ -94,12 +94,24 @@ class AiContextUsageTest {
     void 数据接上() throws Exception {
         String js = SourceText.pageModule("ai-assistant.js");
         assertTrue(js.contains("ctxBtn.onclick = function () { toggleContextPanel(); };"), "圆圈按钮没接上面板");
-        assertTrue(js.contains("api.get('/ai/context'"), "面板没有问后端要占用");
+        assertTrue(js.contains("query: '/ai/context' + (query.length ? '?' + query.join('&') : '')") && js.contains("api.get(target.query)"),
+                "面板没有问后端要占用");
         assertTrue(SourceText.functionBody(js, "async function loadAiMessages").contains("refreshContextUsage()"),
                 "打开 / 切换对话时没有取一次占用（圆圈会是空的）");
-        assertTrue(js.contains("if (data && data.contextUsage) rememberContextUsage(data.contextUsage, st.nb);"), "服务端 done 里的上下文占用没接上");
-        assertTrue(js.contains("if (result && result.contextUsage) rememberContextUsage(result.contextUsage, st.nb);"), "桌面本机宿主交回的上下文占用没接上");
+        assertTrue(js.contains("if (data && data.contextUsage) rememberContextUsage(data.contextUsage, st.ctxKey, 'host');"), "服务端 done 里的上下文占用没接上");
+        assertTrue(js.contains("if (result && result.contextUsage) rememberContextUsage(result.contextUsage, st.ctxKey, 'desktop');"), "桌面本机宿主交回的上下文占用没接上");
+        // 第二百六十九轮：按对话分槽；本机对话切换时也要取；桌面本机一轮把宿主那份存回服务器
+        assertTrue(js.contains("function ctxKey()") && js.contains("ctxUsage.byKey[key]"), "页面没有按对话分槽存占用（会串到别的对话上）");
+        assertTrue(SourceText.functionBody(js, "function openLocalChat").contains("refreshContextUsage()"),
+                "切到本机对话时没有取它的占用（圆圈上还留着上一段的数）");
+        assertTrue(SourceText.functionBody(js, "async function finishDesktopTurn").contains("contextUsage: result.contextUsage"),
+                "桌面本机一轮没有把宿主交的占用存回服务器（重开应用就丢了）");
 
+        String cliAgent = Files.readString(Path.of("../zhiqu-cli/src/agent.js"));
+        assertTrue(cliAgent.contains("const contextUsage = archivedContextUsage(ctx);")
+                        && cliAgent.contains("...(contextUsage ? { contextUsage } : {})")
+                        && cliAgent.contains("...(item.contextUsage ? { contextUsage: item.contextUsage } : {})"),
+                "命令行存档没有把上下文占用一起交上去");
         String host = Files.readString(Path.of("../zhiqu-cli/src/host/code-host.js"));
         assertTrue(host.contains("contextUsageOf(ctx)") && host.contains("contextUsage, rounds"), "宿主收尾没有交回上下文占用");
         String agent = Files.readString(Path.of("src/main/java/com/zhiqu/service/ai/JsCodeAgent.java"));
@@ -117,5 +129,22 @@ class AiContextUsageTest {
         String mapper = Files.readString(Path.of("src/main/java/com/zhiqu/mapper/AiConversationMapper.java"));
         assertTrue(mapper.contains("saveContextUsage") && mapper.contains("context_usage_json"), "会话表没有只改这一列的写法");
         assertTrue(Files.exists(Path.of("src/main/resources/db/migration/V53__conversation_context_usage.sql")), "缺 V53 迁移");
+
+        // 第二百六十九轮：命令行随存档报来的那份要收下、存下、还成立时直接给页面
+        String harnessController = Files.readString(Path.of("src/main/java/com/zhiqu/controller/HarnessController.java"));
+        assertTrue(harnessController.contains("body.get(\"contextUsage\")"), "存档接口没有收命令行报来的上下文占用");
+        String harnessSessions = Files.readString(Path.of("src/main/java/com/zhiqu/service/harness/HarnessSessionService.java"));
+        assertTrue(harnessSessions.contains("aiService.appendArchivedMessages(userId, session.getNotebookId(), messages, contextUsage)"),
+                "存档没有把上下文占用交给写消息的那一层");
+        assertTrue(impl.contains("Map<String, Object> usage = ChatContextUsage.sanitize(contextUsage);"), "存档里那份占用没有洗过就存");
+        assertTrue(impl.contains("saveLastContextUsage(conversation.getId(), userId, usage, \"cli\", ids.get(ids.size() - 1))"),
+                "命令行那份没有带来源和「到哪条消息为止」");
+        assertTrue(impl.contains("Map<String, Object> reported = reportedContextUsage(conversation, newest);")
+                        && impl.contains("ChatContextUsage.reported(row, newest == null ? null : newest.getId(), newest == null ? null : newest.getCreatedAt())"),
+                "还成立的那份报告没有直接给页面");
+        String workspaceImpl = Files.readString(Path.of("src/main/java/com/zhiqu/service/impl/AiWorkspaceServiceImpl.java"));
+        assertTrue(workspaceImpl.contains("ChatContextUsage.sanitize(body.get(\"contextUsage\"))")
+                        && workspaceImpl.contains("ChatContextUsage.envelope(usage, \"desktop\", assistant.getId(),"),
+                "桌面本机一轮没有把宿主交的占用按对话存下来");
     }
 }

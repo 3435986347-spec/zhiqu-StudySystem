@@ -141,15 +141,23 @@ public class HarnessSessionService {
     }
 
     public Map<String, Object> append(Long userId, String clientSessionId, List<Map<String, Object>> messages) {
-        return append(userId, clientSessionId, null, null, messages);
+        return append(userId, clientSessionId, null, null, messages, null);
     }
 
     /** 同上；会话还不存在时用给的标题和工作区名建。 */
     public Map<String, Object> append(Long userId, String clientSessionId, String title, String workspaceName,
                                       List<Map<String, Object>> messages) {
+        return append(userId, clientSessionId, title, workspaceName, messages, null);
+    }
+
+    /**
+     * 同上；{@code contextUsage} 是命令行这一轮结束时报的上下文占用（第二百六十九轮），跟着存档一起交给写消息的那一层按对话存。
+     */
+    public Map<String, Object> append(Long userId, String clientSessionId, String title, String workspaceName,
+                                      List<Map<String, Object>> messages, Object contextUsage) {
         HarnessSession session = open(userId, clientSessionId, title, workspaceName);
         // 默认对话（app-default）的 notebookId 是 null：写进默认对话；它没有 harness_session 那一行，不写库
-        List<Long> ids = aiService.appendArchivedMessages(userId, session.getNotebookId(), messages);
+        List<Long> ids = aiService.appendArchivedMessages(userId, session.getNotebookId(), messages, contextUsage);
         session.setUpdatedAt(LocalDateTime.now());
         if (session.getId() != null) {
             mapper.updateById(session);

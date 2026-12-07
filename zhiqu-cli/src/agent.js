@@ -2536,6 +2536,19 @@ export function resetArchive(ctx) {
   ctx.archiveOverflow = null;
 }
 
+/**
+ * 存档里带的那份上下文占用（第二百六十九轮）：和 /usage 同一个口径。应用里那段对话的「上下文占用」用它 ——
+ * 存档进服务器的只有人说的和最后回的文字，工具调用与结果不在里面，应用照聊天记录估会比 /usage 小一大截。
+ * ctx 不全（测试里的最小 ctx）时算不出来：就不带这一项，不挡存档。
+ */
+function archivedContextUsage(ctx) {
+  try {
+    return contextUsageOf(ctx);
+  } catch {
+    return null;
+  }
+}
+
 export function archiveTurn(ctx, userText, result) {
   if (!ctx.api || !ctx.session || ctx.archiveDisabled) return Promise.resolve();
   // 每一步单独给（第一百二十八轮）：原来拼成一行「> 过程：列出 . · 运行 … 共 32 步」接在回答正文后面，
@@ -2543,11 +2556,13 @@ export function archiveTurn(ctx, userText, result) {
   const steps = Array.isArray(ctx.archiveSteps) ? ctx.archiveSteps.slice(0, ARCHIVE_STEPS) : [];
   // 截断要说出来：满了以后没存的步数一起交上去（原来一声不响地只存前 200 步）
   const dropped = (ctx.archiveOverflow ? ctx.archiveOverflow.size : 0) + (Array.isArray(ctx.archiveSteps) ? ctx.archiveSteps.length - steps.length : 0);
+  const contextUsage = archivedContextUsage(ctx);
   ctx.archivePending = ctx.archivePending || [];
   ctx.archivePending.push({
     sessionId: ctx.session.id, title: ctx.session.title || userText.slice(0, 40),
     messages: [{ role: 'user', content: userText }, { role: 'assistant', content: result.finalText || '（没有文字回答）',
       ...(steps.length ? { steps } : {}), ...(dropped > 0 ? { stepsDropped: dropped } : {}) }],
+    ...(contextUsage ? { contextUsage } : {}),
   });
   resetArchive(ctx);
   ctx.archiveChain = (ctx.archiveChain || Promise.resolve()).then(() => sendPending(ctx));
@@ -2561,6 +2576,7 @@ async function sendPending(ctx) {
       // 一个请求：会话不存在时服务器用 title / workspace 建（原来先开会话再写消息，两个请求）
       await ctx.api.post(`/api/harness/sessions/${item.sessionId}/messages`, {
         title: item.title, workspace: path.basename(ctx.local.root), messages: item.messages,
+        ...(item.contextUsage ? { contextUsage: item.contextUsage } : {}),
       // 回应丢了（服务器其实收到了）之后下一轮补发：内容不变，Api 沿用没弄清的那个键 —— 网页上不会多出一份（第二十二轮）。
       // 原来这里另给每条存档一个键，扰动照出它和那条规矩重复：删掉哪一道都不红，留一道
       }, { timeoutMs: 10_000 });

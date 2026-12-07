@@ -56,7 +56,12 @@ public interface AiService {
      *
      * @return 新写入的消息 id
      */
-    List<Long> appendArchivedMessages(Long userId, Long notebookId, List<Map<String, Object>> messages);
+    List<Long> appendArchivedMessages(Long userId, Long notebookId, List<Map<String, Object>> messages, Object contextUsage);
+
+    /** 同上，不带上下文占用（老的调用方）。 */
+    default List<Long> appendArchivedMessages(Long userId, Long notebookId, List<Map<String, Object>> messages) {
+        return appendArchivedMessages(userId, notebookId, messages, null);
+    }
 
     /** 新增或更新个人模型 */
     Map<String, Object> saveModel(Long userId, Long id, Map<String, Object> body);

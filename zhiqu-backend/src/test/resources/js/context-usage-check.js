@@ -1,7 +1,8 @@
 // 第二百六十五轮：输入框下面那个圆圈（灰色 = 上下文用了多少）+ 点开向上拉起的面板。
+// 第二百六十九轮：按对话分槽（本机对话、命令行存档来的那份、空白新对话各算各的），后端是唯一出处。
 //
 // 直接加载发布的那份 assets/pages/ai-assistant.js，只把外壳（请求、localStorage）和 DOM 换成桩，
-// 真的点圆圈，看圆圈上的灰段、面板里的长条与图例、开关（点别处 / Esc）、以及宿主交回的数会不会画到别的对话里。
+// 真的点圆圈，看圆圈上的灰段、面板里的长条与图例、开关（点别处 / Esc）、以及各段对话的数会不会串。
 //
 //   node context-usage-check.js <static 目录>
 const fs = require('fs');
@@ -11,17 +12,17 @@ const assert = require('node:assert/strict');
 (async () => {
   const staticRoot = path.resolve(process.argv[2]);
   const source = fs.readFileSync(path.join(staticRoot, 'assets/pages/ai-assistant.js'), 'utf8');
-  for (const mark of ['function ctxSegments', 'function contextPanelHtml', 'function toggleContextPanel', 'function rememberContextUsage', 'function paintContextUsage']) {
+  for (const mark of ['function ctxSegments', 'function contextPanelHtml', 'function toggleContextPanel', 'function rememberContextUsage', 'function paintContextUsage', 'function ctxKey']) {
     if (!source.includes(mark)) throw new Error('发布版页面里找不到 ' + mark + ' —— 判据要盯的实现搬走了？');
   }
   // 模块顶层只声明；这几行只在这个判据里追加，不进仓库的发布文件。
   const expose = [
     'export const __ctx = {',
-    '  ctxSegments, contextPanelHtml, fmtCtxTokens, fmtCtxPercent, toggleContextPanel, rememberContextUsage, refreshContextUsage, paintContextUsage,',
+    '  ctxSegments, contextPanelHtml, fmtCtxTokens, fmtCtxPercent, toggleContextPanel, rememberContextUsage, refreshContextUsage, paintContextUsage, ctxKey,',
     '  get state() { return state; },',
     '  get ctxUsage() { return ctxUsage; },',
     '  get wsStatus() { return wsStatus; },',
-    '  setWsStatus(v) { wsStatus = v; }',
+    '  setWsStatus(v) { wsStatus = v; },',
     '};'
   ].join('\n');
   const mod = await import('data:text/javascript;base64,' + Buffer.from(source + expose).toString('base64'));
@@ -31,6 +32,14 @@ const assert = require('node:assert/strict');
       { key: 'system', label: '系统提示', tokens: 2000 },
       { key: 'tools', label: '工具', tokens: 9600 },
       { key: 'messages', label: '消息', tokens: 318 },
+      { key: 'toolCalls', label: '工具调用与结果', tokens: 0 },
+      { key: 'images', label: '图片', tokens: 0 }
+    ] };
+  const other = { ...fixture, used: 30000, free: 70000,
+    categories: [
+      { key: 'system', label: '系统提示', tokens: 2000 },
+      { key: 'tools', label: '工具', tokens: 9600 },
+      { key: 'messages', label: '消息', tokens: 18400 },
       { key: 'toolCalls', label: '工具调用与结果', tokens: 0 },
       { key: 'images', label: '图片', tokens: 0 }
     ] };
@@ -72,7 +81,7 @@ const assert = require('node:assert/strict');
     querySelector: () => null, querySelectorAll: () => []
   };
   const sh = {
-    state: { notebookId: 7, messages: [] },
+    state: { notebookId: 7, messages: [], notebooks: [], transcriptOnly: false, localChatId: '', localChatFolder: '', freshChat: false },
     esc: (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
     icon: () => '',
     $: (sel) => (typeof sel === 'string' && sel[0] === '#' ? el(sel) : null),
@@ -92,6 +101,7 @@ const assert = require('node:assert/strict');
   mod.__ctx.setWsStatus({ selectedMode: 'OFF' });
   const C = mod.__ctx;
   const panel = el('#zq-ctx-panel'), btn = el('#zq-ctx'), ring = el('#zq-ctx-ring'), name = el('#zq-ctx-name');
+  const ringOf = () => ring.getAttribute('stroke-dasharray');
 
   // 1. 长条：按占用比例分宽；非零的类别至少一小段；加起来正好一千
   const segs = C.ctxSegments(fixture);
@@ -114,13 +124,14 @@ const assert = require('node:assert/strict');
   assert.ok(html.includes('11.9K / 100K'), html.slice(0, 200));
 
   // 3. 圆圈：打开对话时取一次数（面板没开也更新灰段和按钮上的字，但不画面板内容）
+  assert.equal(C.ctxKey(), 'nb:7');
   await C.refreshContextUsage();
   assert.deepEqual(gets, ['/ai/context?notebookId=7']);
-  assert.equal(ring.getAttribute('stroke-dasharray'), '5.2 43.98', '圆圈灰段不是按占用比例画的');
+  assert.equal(ringOf(), '5.2 43.98', '圆圈灰段不是按占用比例画的');
   assert.equal(name.textContent, '12%');
   assert.equal(panel.innerHTML, '', '面板没开也画了内容');
   C.paintContextUsage();
-  assert.equal(ring.getAttribute('stroke-dasharray'), '5.2 43.98', '圆圈灰段不是按占用比例画的');
+  assert.equal(ringOf(), '5.2 43.98', '圆圈灰段不是按占用比例画的');
   assert.equal(name.textContent, '12%');
   assert.equal(panel.innerHTML, '', '面板没开也画了内容');
 
@@ -145,29 +156,73 @@ const assert = require('node:assert/strict');
   assert.equal(panel.hidden, true, 'Esc 没有收起');
   assert.equal(btn.focused, true, 'Esc 之后焦点没回到圆圈上');
 
-  // 6. 宿主交回的数（代码模式）：画的是这一段对话的；别的对话的数不会画进来
+  // 6. 宿主交回的数（代码模式）：画的是这一段对话的；别的对话的数不会画进来；后端下一次取数就盖掉（不粘住）
   await C.toggleContextPanel();
-  C.rememberContextUsage(hostFixture, 7);
-  assert.ok(panel.innerHTML.includes('工具循环'), panel.innerHTML.slice(-200));
-  assert.equal(ring.getAttribute('stroke-dasharray'), '22.0 43.98', '宿主报了一半，圆圈灰段要是半圈');
+  C.rememberContextUsage(hostFixture, 'nb:7', 'host');
+  assert.ok(panel.innerHTML.includes('工具循环结束时的占用'), panel.innerHTML.slice(-200));
+  assert.equal(ringOf(), '22.0 43.98', '宿主报了一半，圆圈灰段要是半圈');
   assert.equal(name.textContent, '50%');
-  C.rememberContextUsage({ ...hostFixture, used: 190000, window: 200000, free: 10000 }, 8);
-  assert.equal(ring.getAttribute('stroke-dasharray'), '22.0 43.98', '别的对话的数画到这一段里了');
-  C.rememberContextUsage(null, 7);
-  C.rememberContextUsage({ nope: true }, 7);
-  assert.equal(ring.getAttribute('stroke-dasharray'), '22.0 43.98', '认不出的数不该把面板清掉');
+  C.rememberContextUsage({ ...hostFixture, used: 190000, window: 200000, free: 10000 }, 'nb:8', 'host');
+  assert.equal(ringOf(), '22.0 43.98', '别的对话的数画到这一段里了');
+  C.rememberContextUsage(null, 'nb:7', 'host');
+  C.rememberContextUsage({ nope: true }, 'nb:7', 'host');
+  assert.equal(ringOf(), '22.0 43.98', '认不出的数不该把面板清掉');
+  await C.refreshContextUsage();
+  assert.equal(name.textContent, '12%', '后端说这段对话现在是 12%，宿主那份不该一直压着');
+  assert.equal(ringOf(), '5.2 43.98');
+  assert.ok(!panel.innerHTML.includes('工具循环结束时的占用'), panel.innerHTML.slice(-200));
 
-  // 7. 模型没填上下文窗口：不给假的百分比，照实说「按默认估」
-  C.ctxUsage.hostByNb = {};
-  C.ctxUsage.chat = unknownWindow;
+  // 7. 换一段对话：各取各的、各画各的
+  C.state.notebookId = 8;
+  assert.equal(C.ctxKey(), 'nb:8');
+  reply = (url) => Promise.resolve(url.includes('notebookId=8') ? other : fixture);
+  await C.refreshContextUsage();
+  assert.equal(gets.at(-1), '/ai/context?notebookId=8');
+  assert.equal(name.textContent, '30%');
+  C.state.notebookId = 7;
   C.paintContextUsage();
+  assert.equal(name.textContent, '12%', '切回第一段对话，画的不是第一段的数');
+  assert.equal(C.ctxUsage.byKey['nb:8'].used, 30000, '第二段对话的数要留着');
+
+  // 8. 后端说这份是命令行报的：说明照实写来源
+  reply = () => Promise.resolve({ ...fixture, reportedBy: 'cli', reportedAt: '2026-12-07T10:00:00', toolsFrom: 'lastRun' });
+  await C.refreshContextUsage();
+  assert.ok(panel.innerHTML.includes('命令行'), panel.innerHTML.slice(-200));
+
+  // 9. 本机对话：按会话 id 找到它绑定的服务器对话再问；没绑定的不问、也不画别的对话的数
+  C.state.transcriptOnly = true; C.state.localChatId = '20261207-101010-abcd'; C.state.localChatFolder = '/tmp/proj';
+  C.state.notebooks = [{ id: 9, clientSessionId: '20261207-101010-abcd' }];
+  assert.equal(C.ctxKey(), 'local:/tmp/proj\n20261207-101010-abcd');
+  await C.refreshContextUsage();
+  assert.equal(gets.at(-1), '/ai/context?notebookId=9', '本机对话没有问到它绑定的那段服务器对话');
+  assert.ok(panel.innerHTML.includes('命令行'), panel.innerHTML.slice(-200));
+  const asked = gets.length;
+  C.state.localChatId = '20261207-111111-beef';
+  await C.refreshContextUsage();
+  assert.equal(gets.length, asked, '服务器上没有这段对话，不该拿别的对话的号去问');
+  assert.ok(panel.innerHTML.includes('只在这台电脑'), panel.innerHTML.slice(-200));
+  assert.equal(name.textContent, '上下文');
+  assert.equal(ringOf(), '0.0 43.98', '算不出来时圆圈不该画着别的对话的数');
+
+  // 10. 空白新对话：不取数
+  C.state.transcriptOnly = false; C.state.localChatId = ''; C.state.localChatFolder = ''; C.state.notebookId = null; C.state.freshChat = true;
+  const asked2 = gets.length;
+  await C.refreshContextUsage();
+  assert.equal(gets.length, asked2, '新对话不该去问默认对话的占用');
+  assert.ok(panel.innerHTML.includes('新对话'), panel.innerHTML.slice(-200));
+
+  // 11. 模型没填上下文窗口：不给假的百分比，照实说「按默认估」
+  C.state.freshChat = false; C.state.notebookId = 7;
+  reply = () => Promise.resolve(unknownWindow);
+  await C.refreshContextUsage();
   assert.equal(name.textContent, '约 6K');
   assert.ok(panel.innerHTML.includes('按 64K 估'), panel.innerHTML.slice(-200));
   assert.ok(!panel.innerHTML.includes('服务器上能用的工具表'), '这份数据里工具是 0，不该说「工具是能用的工具表」');
   assert.ok(!/zq-ctx-pct">\d/.test(panel.innerHTML), '没填窗口还画了百分比');
 
-  // 7b. 说明要照实说：普通聊天不含这一轮临时检索的资料；代码模式跑过一轮前只是聊天记录
-  C.ctxUsage.chat = fixture;
+  // 11b. 说明要照实说：普通聊天不含这一轮临时检索的资料；代码模式跑过一轮前只是聊天记录
+  reply = () => Promise.resolve(fixture);
+  await C.refreshContextUsage();
   C.setWsStatus({ selectedMode: 'OFF' });
   C.paintContextUsage();
   assert.ok(panel.innerHTML.includes('不含这一轮临时检索的资料'), panel.innerHTML.slice(-200));
@@ -178,17 +233,26 @@ const assert = require('node:assert/strict');
   assert.ok(panel.innerHTML.includes('代码工具表要跑过一轮才有数'), panel.innerHTML.slice(-260));
   C.setWsStatus({ selectedMode: 'OFF' });
 
-  // 7c. 工具表来自上一次运行（后端按对话存的那份）时：说明按「上一次运行」算，不再提「要跑过一轮」
-  C.ctxUsage.chat = Object.assign({}, fixture, { toolsFrom: 'lastRun' });
+  // 11c. 工具表来自上一次运行（后端按对话存的那份）时：说明按「上一次运行」算，不再提「要跑过一轮」
+  reply = () => Promise.resolve(Object.assign({}, fixture, { toolsFrom: 'lastRun' }));
+  await C.refreshContextUsage();
   C.setWsStatus({ selectedMode: 'EXEC' });
   C.paintContextUsage();
   assert.ok(panel.innerHTML.includes('按上一次运行里服务器实际下发的算'), panel.innerHTML.slice(-260));
   assert.ok(!panel.innerHTML.includes('代码工具表要跑过一轮'), '已经有上一次的工具表了，不该再说要跑过一轮');
   C.setWsStatus({ selectedMode: 'OFF' });
 
-  // 8. 取不到数：面板里说人话，不是一块空白
+  // 11d. 命令行存档来的对话、后端还没有报告：页面自己认「命令行会话 …」的描述，照实说这个数偏小
+  C.state.notebooks = [{ id: 7, description: '命令行会话 20261207-101010-abcd 的存档（完整记录在工作区的 .zhiqu/sessions/ 里）' }];
+  reply = () => Promise.resolve(fixture);
+  await C.refreshContextUsage();
+  assert.ok(panel.innerHTML.includes('只有文字'), panel.innerHTML.slice(-260));
+  C.state.notebooks = [];
+
+  // 12. 取不到数：面板里说人话，不是一块空白；圆圈上还是这段对话上一次的数
   reply = () => Promise.reject(new Error('服务器不在'));
-  await C.refreshContextUsage();   // 面板这时候是开着的（第七步刚画过），直接重新取一次
+  await C.refreshContextUsage();
   assert.ok(panel.innerHTML.includes('算不出来：服务器不在'), panel.innerHTML);
+  assert.equal(name.textContent, '12%', '取数失败不该把这段对话的数清掉');
   console.log('ALL-GREEN');
 })().catch((error) => { console.error(error); process.exitCode = 1; });

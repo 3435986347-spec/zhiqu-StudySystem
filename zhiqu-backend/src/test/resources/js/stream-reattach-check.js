@@ -29,17 +29,19 @@ const toasts = [];
 const state = { notebookId: 5, messages: [] };
 const noop = () => {};
 // 第二百六十五轮：done 里会用到上下文占用的两个函数（rememberContextUsage / refreshContextUsage），抠出来的这一段里没有它们 —— 桩上并记下调用
+// 第二百六十九轮：makeStreamApplier 还会补 st.ctxKey（ctxKey 也在抠的范围之外）—— 桩上
 const remembered = [];
 const refreshed = [];
 const factory = new Function(
   'state', 'toast', 'renderAiMessages', 'patchStreamingMessage',
   'mergeTraceStep', 'receiveAgentArtifact', 'isPlanDraft', 'planDraftItems', 'sessionStorage', 'requestError', '$',
-  'rememberContextUsage', 'refreshContextUsage',
+  'rememberContextUsage', 'refreshContextUsage', 'ctxKey',
   src.slice(a, b) + '\nreturn { makeStreamApplier, runningTurn, markRunningTurn, clearRunningTurn, runningStorageKey };');
 const { makeStreamApplier, runningTurn, markRunningTurn, clearRunningTurn, runningStorageKey } = factory(
   state, (m) => toasts.push(m), noop, () => true, noop, noop, noop, noop, store,
   (msg, flags) => Object.assign(new Error(msg), flags), noop,
-  (usage, nb) => remembered.push([usage, nb]), () => refreshed.push(state.notebookId));
+  (usage, key, source) => remembered.push([usage, key, source]), () => refreshed.push(state.notebookId),
+  () => 'nb:' + state.notebookId);
 
 function turn() {
   const assistant = { role: 'assistant', content: '', reasoningSummary: '', status: 'STREAMING' };
@@ -70,7 +72,7 @@ function turn() {
   t.apply('stream.start', { agentRunId: 80 });
   const usage = { window: 1000, windowKnown: true, used: 100, free: 900, categories: [] };
   t.apply('done', { status: 'DONE', contextUsage: usage });
-  assert.deepEqual(remembered, [[usage, 5]], '宿主交回的上下文占用没有记到这一段对话上');
+  assert.deepEqual(remembered, [[usage, 'nb:5', 'host']], '宿主交回的上下文占用没有记到这一段对话上');
   assert.deepEqual(refreshed, [5], '已经有宿主的数了，不该再去问普通聊天那条路');
 }
 

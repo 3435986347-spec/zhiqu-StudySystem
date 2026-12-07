@@ -438,14 +438,43 @@ function chooseEffort(effort) {
   paintEffort(effort);
   saveComposerPref('effort', effort);
 }
-// ── 上下文占用（第二百六十五轮）──────────────────────────────────────────
+// ── 上下文占用（第二百六十五轮；第二百六十九轮：按对话各存一份）──────────────
 // 输入框下面那个圆圈：灰色部分占多少，就是上下文用了多少（照 Claude Code 网页版的上下文指示器）；
 // 点一下向上拉起面板 —— 一条按类别分色的长条 + 每类的 token 数和占比。
-// 普通聊天问后端（它照真正发请求的那一套算：系统提示 + 滚动摘要 + 预算内的聊天记录，不带工具表）；
-// 代码模式用宿主跑完时交回来的那一份（系统提示、工具表、历史都在它那边）。
+// 数从后端来（GET /ai/context）：普通聊天它照真正发请求的那一套估；命令行 / 宿主报过的那份还成立时直接给那份。
+// 每段对话一份，切到哪段取哪段；宿主刚交回的那份只做即时显示，下一次取数就被后端那份盖掉。
 var CTX_RING = 43.98;   // 圆圈那一圈的周长（r = 7）：灰色那一段画多长
-var ctxUsage = { chat: null, hostByNb: {}, error: '' };
-function ctxNbKey(nb) { return nb == null ? 'default' : String(nb); }
+var ctxUsage = { byKey: {}, errorByKey: {} };
+/**
+ * 现在看的是哪一段对话：服务器上的对话按号；本机对话（记录只在这台电脑的文件夹里）按文件夹 + 会话 id；
+ * 空白新对话还没有对话。
+ */
+function ctxKey() {
+  if (state.transcriptOnly && state.localChatId) return 'local:' + folderKey(state.localChatFolder) + '\n' + state.localChatId;
+  if (state.notebookId != null) return 'nb:' + state.notebookId;
+  return 'default';
+}
+/**
+ * 这段对话对应服务器上的哪一段（row，没有就是 null）和问它的哪一句；null = 没有可问的（照实说原因，不拿别的对话的号去问）。
+ * 本机对话：这段会话 id 在服务器上绑着哪段对话（命令行存档来的），就问那一段。
+ */
+function ctxTarget(key) {
+  var query = [], row = null;
+  if (key.indexOf('nb:') === 0) {
+    var id = key.slice(3);
+    row = (state.notebooks || []).find(function (nb) { return String(nb.id) === id; }) || null;
+    query.push('notebookId=' + encodeURIComponent(id));
+  } else if (key.indexOf('local:') === 0) {
+    row = (state.notebooks || []).find(function (nb) { return String(nb.clientSessionId || '') === String(state.localChatId); }) || null;
+    if (!row) return null;
+    query.push('notebookId=' + encodeURIComponent(row.id));
+  } else if (state.freshChat) {
+    return null;
+  }
+  var modelSel = $('#zq-model');
+  if (modelSel && modelSel.value) query.push('modelId=' + encodeURIComponent(modelSel.value));
+  return { row: row, query: '/ai/context' + (query.length ? '?' + query.join('&') : '') };
+}
 function fmtCtxTokens(n) {
   var v = Math.max(0, Math.round(Number(n) || 0));
   if (v >= 1000000) return (v / 1000000).toFixed(1).replace(/\.0$/, '') + 'M';
@@ -517,11 +546,10 @@ function contextPanelHtml(usage, note) {
     + '<p class="zq-ctx-note">' + esc(note || '') + '</p>';
 }
 
-/** 圆圈和按钮上的字跟着数据走；面板开着才重画里面的内容。 */
+/** 圆圈和按钮上的字跟着现在这段对话的数据走；面板开着才重画里面的内容。 */
 function paintContextUsage() {
   var panel = $('#zq-ctx-panel'), name = $('#zq-ctx-name'), ring = $('#zq-ctx-ring');
-  var host = ctxUsage.hostByNb[ctxNbKey(state.notebookId)];
-  var usage = host || ctxUsage.chat;
+  var key = ctxKey(), usage = ctxUsage.byKey[key], error = ctxUsage.errorByKey[key] || '';
   var ok = !!(usage && usage.available !== false);
   var known = ok && !!usage.windowKnown;
   if (name) name.textContent = ok ? (known ? fmtCtxPercent(usage.used, usage.window) : '约 ' + fmtCtxTokens(usage.used)) : '上下文';
@@ -534,31 +562,36 @@ function paintContextUsage() {
   var toolsRow = ok ? (usage.categories || []).find(function (c) { return c.key === 'tools'; }) : null;
   var hasTools = !!(toolsRow && toolsRow.tokens > 0);
   var note;
-  if (ctxUsage.error) note = ctxUsage.error;
+  if (error) note = error;
   else if (!ok) note = (usage && usage.reason) || '还没有可用的模型';
-  else if (host) note = '上一次运行里，服务器上的工具循环结束时的占用。';
+  else if (usage.reportedBy === 'cli') note = '这是命令行上一次跑完时背着的上下文（带工具调用与结果）。';
+  else if (usage.reportedBy === 'host') note = '上一次运行里，服务器上的工具循环结束时的占用。';
+  else if (usage.reportedBy === 'desktop') note = '本机代码助手上一次运行结束时的占用。';
   else note = '按字数估算，不含这一轮临时检索的资料。'
     + (hasTools ? (usage.toolsFrom === 'lastRun' ? '工具表按上一次运行里服务器实际下发的算。'
       : '工具是这一段对话在服务器上能用的工具表；工具循环跑起来后，调用和结果还会往上涨。') : '')
+    + (usage.fromCli ? '这段对话是从命令行存档来的：存档里只有文字、没有工具内容，这个数偏小；命令行再跑一轮会把真实占用带过来。' : '')
     + (known ? '' : '模型没填上下文窗口，按 64K 估；可以在设置里填。')
     + (code && usage.toolsFrom !== 'lastRun' ? '代码工具表要跑过一轮才有数（现在只有知识库和计划工具）。' : '');
-  panel.innerHTML = ok && !ctxUsage.error ? contextPanelHtml(usage, note) : '<p class="zq-ctx-note">' + esc(note) + '</p>';
+  panel.innerHTML = ok && !error ? contextPanelHtml(usage, note) : '<p class="zq-ctx-note">' + esc(note) + '</p>';
 }
 
-/** 问后端要这一轮会带多少上下文（只读）。切走了就不画。 */
+/** 问后端要这段对话现在会带多少上下文（只读）。切走了就不画；取不到时留着这段对话上一次的数。 */
 async function refreshContextUsage() {
-  var nb = state.notebookId, key = ctxNbKey(nb), modelSel = $('#zq-model');
-  var query = [];
-  if (nb != null) query.push('notebookId=' + encodeURIComponent(nb));
-  if (modelSel && modelSel.value) query.push('modelId=' + encodeURIComponent(modelSel.value));
-  try {
-    var data = await api.get('/ai/context' + (query.length ? '?' + query.join('&') : ''));
-    if (ctxNbKey(state.notebookId) !== key) return;
-    ctxUsage.chat = data || null;
-    ctxUsage.error = '';
-  } catch (e) {
-    ctxUsage.error = '算不出来：' + ((e && e.message) || '请求失败');
+  var key = ctxKey(), target = ctxTarget(key), data = null, error = '';
+  if (target) {
+    try { data = await api.get(target.query); }
+    catch (e) { error = '算不出来：' + ((e && e.message) || '请求失败'); }
+  } else {
+    data = { available: false, reason: key.indexOf('local:') === 0
+      ? '这段对话的记录只在这台电脑的项目文件夹里，服务器上没有它的存档。'
+      : '新对话：发出第一句之后才有上下文。' };
   }
+  if (ctxKey() !== key) return;
+  // 命令行存档来的对话、后端还没有报告：照实说这个数偏小（存档里只有文字，没有工具内容）
+  if (data && !data.reportedBy && target && target.row && isCliArchive(target.row)) data.fromCli = true;
+  if (error) ctxUsage.errorByKey[key] = error;
+  else { ctxUsage.byKey[key] = data || null; delete ctxUsage.errorByKey[key]; }
   paintContextUsage();
 }
 
@@ -572,10 +605,11 @@ async function toggleContextPanel() {
   await refreshContextUsage();
 }
 
-/** 宿主（代码模式）跑完时交回的上下文占用：按对话记，别的对话的数不会画到这一段里。 */
-function rememberContextUsage(usage, nb) {
+/** 宿主（代码模式）跑完时交回的上下文占用：按对话记，别的对话的数不会画到这一段里；下一次取数后端会给权威的那份。 */
+function rememberContextUsage(usage, key, source) {
   if (!usage || typeof usage !== 'object' || !Array.isArray(usage.categories)) return;
-  ctxUsage.hostByNb[ctxNbKey(nb)] = usage;
+  ctxUsage.byKey[key] = Object.assign({}, usage, { reportedBy: source || 'host' });
+  delete ctxUsage.errorByKey[key];
   paintContextUsage();
 }
 async function loadAiModelSelect() {
@@ -3112,7 +3146,7 @@ async function sendDesktopTurn(txt, codeCommand) {
   var user = { role: 'user', content: txt, _clientKey: clientKey + '-user' };
   var assistant = { role: 'assistant', content: '', status: 'STREAMING', _clientKey: clientKey,
     requestId: clientKey, _startedAt: nowMs(), steps: { steps: [] } };
-  var st = { nb: sentNb, assistant: assistant, user: user, sameNb: function () { return sentNb === state.notebookId; },
+  var st = { nb: sentNb, ctxKey: ctxKey(), assistant: assistant, user: user, sameNb: function () { return sentNb === state.notebookId; },
     desktopInfo: { folder: folder, message: txt, command: codeCommand || '', draftKey: draftKey, timeoutMs: 0 } };
   inp.value = ''; setDraftHeight(inp, DRAFT_BASE_HEIGHT); paintSlash();
   state.messages.push(user, assistant);
@@ -3191,13 +3225,14 @@ async function finishDesktopTurn(st, result) {
   if (result.type === 'fatal') assistant.errorMessage = result.message || '本机代码助手没有做完';
   info.result = result;
   // 上下文占用（第二百六十五轮）：本机宿主跑完时交回的拆分（老外壳没有这一项就没有）
-  if (result && result.contextUsage) rememberContextUsage(result.contextUsage, st.nb);
+  if (result && result.contextUsage) rememberContextUsage(result.contextUsage, st.ctxKey, 'desktop');
   clearDecision(st);
   persistTurn(st, true); // 未存档成功的终态也保留，离页回来还能继续存档
   if (st.sameNb()) renderAiMessages();
   var saved = await api.post('/ai/desktop-turn', {
     notebookId: st.nb || null, message: info.message, conclusion: assistant.content,
-    steps: assistant.steps || { steps: [] }, drafts: result.drafts || [], folder: info.folder, command: info.command
+    steps: assistant.steps || { steps: [] }, drafts: result.drafts || [], folder: info.folder, command: info.command,
+    contextUsage: result.contextUsage
   }, { 'Idempotency-Key': 'desktop-turn-' + st.runId });
   if (!saved || !saved.userMessageId) throw requestError('结果已保留，聊天存档未确认，请稍后回来同步');
   clearSentDesktopDraft(st);
@@ -3213,7 +3248,7 @@ async function resumeDesktopTurn(info) {
     return m.role === 'assistant' && m._clientKey === (info.assistant && info.assistant._clientKey);
   }) || info.assistant;
   if (!assistant) return;
-  var st = { nb: info.nb, runId: info.runId, assistant: assistant, user: info.user,
+  var st = { nb: info.nb, ctxKey: info.ctxKey || ctxKey(), runId: info.runId, assistant: assistant, user: info.user,
     desktopInfo: { folder: info.folder, message: info.message, command: info.command || '', draftKey: info.draftKey,
       timeoutMs: info.timeoutMs, result: info.result }, sameNb: function () { return info.nb === state.notebookId; } };
   beginTurn(st);
@@ -3538,6 +3573,7 @@ async function submitDecision(view) {
 function makeStreamApplier(st) {
   var assistant = st.assistant;
   if (st.nb === undefined) st.nb = state.notebookId;
+  if (st.ctxKey === undefined) st.ctxKey = ctxKey();
   return function (event, data) {
     data = data || {};
     st.gotEvent = true;
@@ -3669,7 +3705,7 @@ function makeStreamApplier(st) {
         if (data && data.steps && data.steps.steps) assistant.steps = data.steps;
         if (data && data.notice) assistant.notice = data.notice;
         // 上下文占用（第二百六十五轮）：代码模式用宿主交回的拆分，普通聊天这一轮完了重新问一次后端
-        if (data && data.contextUsage) rememberContextUsage(data.contextUsage, st.nb);
+        if (data && data.contextUsage) rememberContextUsage(data.contextUsage, st.ctxKey, 'host');
         else refreshContextUsage();
         assistant.status = '';
         st.completed = true;
@@ -3713,7 +3749,7 @@ async function reattachRunningTurn() {
   }
   if (reattachTried[info.runId]) return;   // 每个运行在此文档只接一次；失败后由快照轮询跟进
   reattachTried[info.runId] = true;
-  var st = { nb: info.nb, runId: info.runId, assistant: assistant,
+  var st = { nb: info.nb, ctxKey: ctxKey(), runId: info.runId, assistant: assistant,
     sameNb: function () { return info.nb === state.notebookId; }, replay: true,
     stored: true, dropped: false, completed: false, failed: false, marked: true };
   beginTurn(st);
@@ -3922,7 +3958,7 @@ async function sendAiMessage(queuedText) {
   var disconnected = false;
   // 一个字都没收到就连不上（断着网点了发送）：多半根本没发出去
   var notSent = false;
-  var st = { nb: sentNb, assistant: assistant, user: state.messages[state.messages.length - 2], sameNb: sameNb,
+  var st = { nb: sentNb, ctxKey: ctxKey(), assistant: assistant, user: state.messages[state.messages.length - 2], sameNb: sameNb,
     stored: false, dropped: false, completed: false, failed: false,
     onStored: function () { clearPendingSend(sentNb); if (draftKeyAtSend) drafts.clearIf(draftKeyAtSend, txt); } };
   beginTurn(st);
@@ -4683,6 +4719,7 @@ async function openNewFolderChat(folder) {
   state.messages = [];
   messageLoadRevision++;
   state.historyOf = { notebookId: nb.id };
+  refreshContextUsage().catch(function () { /* 圆圈不更新而已 */ });
   renderCurrentNotebookLabel();
   renderAiMessages();
   renderArtifacts([]);
@@ -4738,6 +4775,7 @@ function openBlankChat() {
   if (state.notebookId != null) setAiNotebookId(null);
   state.notebookId = null;
   rememberNotebook(null);
+  refreshContextUsage().catch(function () { /* 圆圈不更新而已 */ });
   state.historyOf = { notebookId: null };
   clearPendingSources();
   renderNotebooks();
@@ -5289,6 +5327,8 @@ function openLocalChat(id, folderHint) {
     return;
   }
   state.transcriptOnly = true;
+  // 这段记录只在本机：圆圈上要的是它的数，不是上一段对话的（第二百六十九轮）
+  refreshContextUsage().catch(function () { /* 圆圈不更新而已 */ });
   state.transcriptMissing = false;
   state.transcriptEarlier = false;
   state.messages = [];
