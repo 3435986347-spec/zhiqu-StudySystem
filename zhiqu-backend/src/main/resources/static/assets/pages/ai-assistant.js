@@ -455,25 +455,23 @@ function ctxKey() {
   return 'default';
 }
 /**
- * 这段对话对应服务器上的哪一段（row，没有就是 null）和问它的哪一句；null = 没有可问的（照实说原因，不拿别的对话的号去问）。
+ * 这段对话该问后端哪一句；null = 没有可问的（照实说原因，不拿别的对话的号去问）。
  * 本机对话：这段会话 id 在服务器上绑着哪段对话（命令行存档来的），就问那一段。
  */
-function ctxTarget(key) {
-  var query = [], row = null;
+function ctxQuery(key) {
+  var query = [];
   if (key.indexOf('nb:') === 0) {
-    var id = key.slice(3);
-    row = (state.notebooks || []).find(function (nb) { return String(nb.id) === id; }) || null;
-    query.push('notebookId=' + encodeURIComponent(id));
+    query.push('notebookId=' + encodeURIComponent(key.slice(3)));
   } else if (key.indexOf('local:') === 0) {
-    row = (state.notebooks || []).find(function (nb) { return String(nb.clientSessionId || '') === String(state.localChatId); }) || null;
-    if (!row) return null;
-    query.push('notebookId=' + encodeURIComponent(row.id));
+    var bound = (state.notebooks || []).find(function (nb) { return String(nb.clientSessionId || '') === String(state.localChatId); });
+    if (!bound) return null;
+    query.push('notebookId=' + encodeURIComponent(bound.id));
   } else if (state.freshChat) {
     return null;
   }
   var modelSel = $('#zq-model');
   if (modelSel && modelSel.value) query.push('modelId=' + encodeURIComponent(modelSel.value));
-  return { row: row, query: '/ai/context' + (query.length ? '?' + query.join('&') : '') };
+  return '/ai/context' + (query.length ? '?' + query.join('&') : '');
 }
 function fmtCtxTokens(n) {
   var v = Math.max(0, Math.round(Number(n) || 0));
@@ -524,7 +522,7 @@ function ctxSegments(usage) {
     .concat([{ key: 'free', label: '剩余空间', tokens: Math.max(0, win - used), width: Math.max(0, W - sum) }]);
 }
 
-/** 面板里的内容：标题 + 一条按类别分色的长条（svg，宽度是数据、颜色在样式表里）+ 每类一行。 */
+/** 面板里的内容：标题 + 一条按类别分色的长条（svg，宽度是数据、颜色在样式表里）+ 每类一行；说明那一句没有就不画。 */
 function contextPanelHtml(usage, note) {
   var segs = ctxSegments(usage);
   var known = !!usage.windowKnown, x = 0;
@@ -543,7 +541,7 @@ function contextPanelHtml(usage, note) {
   return '<div class="zq-ctx-head"><span class="zq-ctx-title">上下文占用</span><span class="zq-ctx-sum">' + sum + '</span></div>'
     + '<svg class="zq-ctx-bar" viewBox="0 0 1000 8" preserveAspectRatio="none" role="img" aria-label="上下文占用：各类占比">' + rects + '</svg>'
     + '<ul class="zq-ctx-legend">' + rows + '</ul>'
-    + '<p class="zq-ctx-note">' + esc(note || '') + '</p>';
+    + (note ? '<p class="zq-ctx-note">' + esc(note) + '</p>' : '');
 }
 
 /** 圆圈和按钮上的字跟着现在这段对话的数据走；面板开着才重画里面的内容。 */
@@ -558,29 +556,17 @@ function paintContextUsage() {
     ring.setAttribute('stroke-dasharray', (used * CTX_RING).toFixed(1) + ' ' + CTX_RING);
   }
   if (!panel || panel.hidden) return;
-  var code = !!(wsStatus && wsStatus.selectedMode && wsStatus.selectedMode !== 'OFF');
-  var toolsRow = ok ? (usage.categories || []).find(function (c) { return c.key === 'tools'; }) : null;
-  var hasTools = !!(toolsRow && toolsRow.tokens > 0);
-  var note;
-  if (error) note = error;
-  else if (!ok) note = (usage && usage.reason) || '还没有可用的模型';
-  else if (usage.reportedBy === 'cli') note = '这是命令行上一次跑完时背着的上下文（带工具调用与结果）。';
-  else if (usage.reportedBy === 'host') note = '上一次运行里，服务器上的工具循环结束时的占用。';
-  else if (usage.reportedBy === 'desktop') note = '本机代码助手上一次运行结束时的占用。';
-  else note = '按字数估算，不含这一轮临时检索的资料。'
-    + (hasTools ? (usage.toolsFrom === 'lastRun' ? '工具表按上一次运行里服务器实际下发的算。'
-      : '工具是这一段对话在服务器上能用的工具表；工具循环跑起来后，调用和结果还会往上涨。') : '')
-    + (usage.fromCli ? '这段对话是从命令行存档来的：存档里只有文字、没有工具内容，这个数偏小；命令行再跑一轮会把真实占用带过来。' : '')
-    + (known ? '' : '模型没填上下文窗口，按 64K 估；可以在设置里填。')
-    + (code && usage.toolsFrom !== 'lastRun' ? '代码工具表要跑过一轮才有数（现在只有知识库和计划工具）。' : '');
+  // 面板里只有长条和图例（用户 2026-12-07：下面那一行说明全部去掉 —— 估算的、命令行存档的、谁报的，都不要）。
+  // 取不到数、算不出来时照实说一句：那种情况下没有长条和图例，不说就是面板里一个空框。
+  var note = error || (!ok ? ((usage && usage.reason) || '还没有可用的模型') : '');
   panel.innerHTML = ok && !error ? contextPanelHtml(usage, note) : '<p class="zq-ctx-note">' + esc(note) + '</p>';
 }
 
 /** 问后端要这段对话现在会带多少上下文（只读）。切走了就不画；取不到时留着这段对话上一次的数。 */
 async function refreshContextUsage() {
-  var key = ctxKey(), target = ctxTarget(key), data = null, error = '';
-  if (target) {
-    try { data = await api.get(target.query); }
+  var key = ctxKey(), query = ctxQuery(key), data = null, error = '';
+  if (query) {
+    try { data = await api.get(query); }
     catch (e) { error = '算不出来：' + ((e && e.message) || '请求失败'); }
   } else {
     data = { available: false, reason: key.indexOf('local:') === 0
@@ -588,8 +574,6 @@ async function refreshContextUsage() {
       : '新对话：发出第一句之后才有上下文。' };
   }
   if (ctxKey() !== key) return;
-  // 命令行存档来的对话、后端还没有报告：照实说这个数偏小（存档里只有文字，没有工具内容）
-  if (data && !data.reportedBy && target && target.row && isCliArchive(target.row)) data.fromCli = true;
   if (error) ctxUsage.errorByKey[key] = error;
   else { ctxUsage.byKey[key] = data || null; delete ctxUsage.errorByKey[key]; }
   paintContextUsage();

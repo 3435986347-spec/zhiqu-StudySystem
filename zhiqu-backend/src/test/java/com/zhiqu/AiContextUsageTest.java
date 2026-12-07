@@ -94,7 +94,7 @@ class AiContextUsageTest {
     void 数据接上() throws Exception {
         String js = SourceText.pageModule("ai-assistant.js");
         assertTrue(js.contains("ctxBtn.onclick = function () { toggleContextPanel(); };"), "圆圈按钮没接上面板");
-        assertTrue(js.contains("query: '/ai/context' + (query.length ? '?' + query.join('&') : '')") && js.contains("api.get(target.query)"),
+        assertTrue(js.contains("return '/ai/context' + (query.length ? '?' + query.join('&') : '');") && js.contains("api.get(query)"),
                 "面板没有问后端要占用");
         assertTrue(SourceText.functionBody(js, "async function loadAiMessages").contains("refreshContextUsage()"),
                 "打开 / 切换对话时没有取一次占用（圆圈会是空的）");

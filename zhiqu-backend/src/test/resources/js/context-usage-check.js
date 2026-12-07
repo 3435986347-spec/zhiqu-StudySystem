@@ -159,7 +159,6 @@ const assert = require('node:assert/strict');
   // 6. 宿主交回的数（代码模式）：画的是这一段对话的；别的对话的数不会画进来；后端下一次取数就盖掉（不粘住）
   await C.toggleContextPanel();
   C.rememberContextUsage(hostFixture, 'nb:7', 'host');
-  assert.ok(panel.innerHTML.includes('工具循环结束时的占用'), panel.innerHTML.slice(-200));
   assert.equal(ringOf(), '22.0 43.98', '宿主报了一半，圆圈灰段要是半圈');
   assert.equal(name.textContent, '50%');
   C.rememberContextUsage({ ...hostFixture, used: 190000, window: 200000, free: 10000 }, 'nb:8', 'host');
@@ -170,7 +169,8 @@ const assert = require('node:assert/strict');
   await C.refreshContextUsage();
   assert.equal(name.textContent, '12%', '后端说这段对话现在是 12%，宿主那份不该一直压着');
   assert.equal(ringOf(), '5.2 43.98');
-  assert.ok(!panel.innerHTML.includes('工具循环结束时的占用'), panel.innerHTML.slice(-200));
+  assert.ok(!panel.innerHTML.includes('zq-ctx-note'), '有数的时候面板里不该有说明那一行');
+  assert.ok(panel.innerHTML.includes('zq-ctx-legend'), '长条和图例要照旧');
 
   // 7. 换一段对话：各取各的、各画各的
   C.state.notebookId = 8;
@@ -184,10 +184,12 @@ const assert = require('node:assert/strict');
   assert.equal(name.textContent, '12%', '切回第一段对话，画的不是第一段的数');
   assert.equal(C.ctxUsage.byKey['nb:8'].used, 30000, '第二段对话的数要留着');
 
-  // 8. 后端说这份是命令行报的：说明照实写来源
+  // 8. 后端说这份是命令行报的：数照画，说明那一行已经全去掉了
   reply = () => Promise.resolve({ ...fixture, reportedBy: 'cli', reportedAt: '2026-12-07T10:00:00', toolsFrom: 'lastRun' });
   await C.refreshContextUsage();
-  assert.ok(panel.innerHTML.includes('命令行'), panel.innerHTML.slice(-200));
+  assert.equal(name.textContent, '12%');
+  assert.ok(!panel.innerHTML.includes('zq-ctx-note') && !panel.innerHTML.includes('命令行'), panel.innerHTML.slice(-200));
+  assert.ok(panel.innerHTML.includes('zq-ctx-legend'), '长条和图例要照旧');
 
   // 9. 本机对话：按会话 id 找到它绑定的服务器对话再问；没绑定的不问、也不画别的对话的数
   C.state.transcriptOnly = true; C.state.localChatId = '20261207-101010-abcd'; C.state.localChatFolder = '/tmp/proj';
@@ -195,7 +197,7 @@ const assert = require('node:assert/strict');
   assert.equal(C.ctxKey(), 'local:/tmp/proj\n20261207-101010-abcd');
   await C.refreshContextUsage();
   assert.equal(gets.at(-1), '/ai/context?notebookId=9', '本机对话没有问到它绑定的那段服务器对话');
-  assert.ok(panel.innerHTML.includes('命令行'), panel.innerHTML.slice(-200));
+  assert.ok(!panel.innerHTML.includes('zq-ctx-note'), '有数的时候面板里不该有说明那一行');
   const asked = gets.length;
   C.state.localChatId = '20261207-111111-beef';
   await C.refreshContextUsage();
@@ -216,37 +218,37 @@ const assert = require('node:assert/strict');
   reply = () => Promise.resolve(unknownWindow);
   await C.refreshContextUsage();
   assert.equal(name.textContent, '约 6K');
-  assert.ok(panel.innerHTML.includes('按 64K 估'), panel.innerHTML.slice(-200));
-  assert.ok(!panel.innerHTML.includes('服务器上能用的工具表'), '这份数据里工具是 0，不该说「工具是能用的工具表」');
+  assert.ok(!panel.innerHTML.includes('zq-ctx-note'), '没填窗口时也不带说明那一行');
+  assert.ok(panel.innerHTML.includes('zq-ctx-legend'), '长条和图例要照旧');
   assert.ok(!/zq-ctx-pct">\d/.test(panel.innerHTML), '没填窗口还画了百分比');
 
-  // 11b. 说明要照实说：普通聊天不含这一轮临时检索的资料；代码模式跑过一轮前只是聊天记录
+  // 11b. 估算时不再带那一行说明（用户 2026-12-07）：面板里只有长条和图例，没有空着的那一段
   reply = () => Promise.resolve(fixture);
   await C.refreshContextUsage();
   C.setWsStatus({ selectedMode: 'OFF' });
   C.paintContextUsage();
-  assert.ok(panel.innerHTML.includes('不含这一轮临时检索的资料'), panel.innerHTML.slice(-200));
-  assert.ok(panel.innerHTML.includes('服务器上能用的工具表'), '有工具表时要说明「工具」是什么');
-  assert.ok(!panel.innerHTML.includes('代码工具表要跑过一轮'), '普通聊天不该提代码工具表');
+  assert.ok(!panel.innerHTML.includes('zq-ctx-note'), '估算时不该再画那一行说明');
+  assert.ok(panel.innerHTML.includes('zq-ctx-legend') && panel.innerHTML.includes('剩余空间'), '长条和图例要照旧');
   C.setWsStatus({ selectedMode: 'EXEC' });
   C.paintContextUsage();
-  assert.ok(panel.innerHTML.includes('代码工具表要跑过一轮才有数'), panel.innerHTML.slice(-260));
+  assert.ok(!panel.innerHTML.includes('zq-ctx-note'), '代码模式下也不该有那一行');
   C.setWsStatus({ selectedMode: 'OFF' });
 
-  // 11c. 工具表来自上一次运行（后端按对话存的那份）时：说明按「上一次运行」算，不再提「要跑过一轮」
+  // 11c. 工具表来自上一次运行（后端按对话存的那份）时：同样不带说明
   reply = () => Promise.resolve(Object.assign({}, fixture, { toolsFrom: 'lastRun' }));
   await C.refreshContextUsage();
   C.setWsStatus({ selectedMode: 'EXEC' });
   C.paintContextUsage();
-  assert.ok(panel.innerHTML.includes('按上一次运行里服务器实际下发的算'), panel.innerHTML.slice(-260));
-  assert.ok(!panel.innerHTML.includes('代码工具表要跑过一轮'), '已经有上一次的工具表了，不该再说要跑过一轮');
+  assert.ok(!panel.innerHTML.includes('zq-ctx-note') && !panel.innerHTML.includes('按上一次运行'), panel.innerHTML.slice(-260));
+  assert.ok(panel.innerHTML.includes('zq-ctx-legend'), '长条和图例要照旧');
   C.setWsStatus({ selectedMode: 'OFF' });
 
-  // 11d. 命令行存档来的对话、后端还没有报告：页面自己认「命令行会话 …」的描述，照实说这个数偏小
+  // 11d. 命令行存档来的对话、后端还没有报告：也不带那一行
   C.state.notebooks = [{ id: 7, description: '命令行会话 20261207-101010-abcd 的存档（完整记录在工作区的 .zhiqu/sessions/ 里）' }];
   reply = () => Promise.resolve(fixture);
   await C.refreshContextUsage();
-  assert.ok(panel.innerHTML.includes('只有文字'), panel.innerHTML.slice(-260));
+  assert.ok(!panel.innerHTML.includes('zq-ctx-note'), '命令行存档那句说明不该再出现');
+  assert.ok(panel.innerHTML.includes('zq-ctx-legend'), '长条和图例要照旧');
   C.state.notebooks = [];
 
   // 12. 取不到数：面板里说人话，不是一块空白；圆圈上还是这段对话上一次的数
