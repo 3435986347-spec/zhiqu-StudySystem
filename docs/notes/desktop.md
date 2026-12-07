@@ -158,6 +158,11 @@ dmg 一百多 MB，超过 GitHub 单个文件的上限，也不能进 `static/`�
   平台自己那层：迷你胶囊用**同一份发布版 `mini.html`**（实机截图：一样的深色胶囊、一样的 25:00 / 开始专注 / 展开）；系统通知分别是
   `UNUserNotificationCenter` 与 `NotifyIcon`（托盘图标一直挂着，点它回主窗 —— 对应 macOS 的 Dock 图标）；选文件夹 / 选文件都走系统面板；
   站外链接都交给系统浏览器。剩下的差别是三处平台习惯：无边框窗口 vs 系统标题栏、下载走保存面板 vs WebView2 默认下载条、胶囊的实现。
+- **站外链接按 macOS 那条规则来**（第二百七十二轮）：交给系统的只有 **http / https / mailto**（`mailto:` 原来被吞掉，用户点了没反应），
+  `file://` 不交（会在资源管理器里打开，`.app` 就是运行它）；站外链接不在这一个窗口里导航过去。
+  另有一条：**这次导航是被取消的 / 被新导航顶掉的，不算「连不上」** —— 外壳自己取消的（点站外链接）、被顶掉的、用户自己停的，都不盖「连不上」那一层。
+  原来 Windows 不分这两种，点一下站外链接窗口上就闪一句「连不上：操作已取消」（macOS 那边把这一种滤掉了）。
+  交给系统做成可替换的钩子（`ShellForm.OpenExternal`），判据换成桩，不真弹用户的浏览器。
 - **内置 skill 要跟着进包**（第二百七十一轮）：桌面本机一轮靠 `zhiqu-cli/src/host/code-host.js` 的 `hostSkills` 读**包根下的 `skills/`**
   （`zhiqu-cli/src/skills.js` 的 `BUILTIN_SKILLS_DIR = new URL('../skills', import.meta.url)`）。两个打包脚本原来只拷 `package.json` + `src`，
   包里没有 `skills/` → `scan()` 对不存在的目录返回空（**不报错**）→ 桌面上一个内置 skill 都没有，模型也不知道自己会什么，

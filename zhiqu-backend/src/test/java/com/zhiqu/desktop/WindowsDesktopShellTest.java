@@ -74,6 +74,14 @@ class WindowsDesktopShellTest {
     }
 
     @Test
+    @DisplayName("站外链接按 macOS 那条规则：mailto 交给系统、file:// 不交、站内留窗口；被取消 / 顶掉时不说「连不上」")
+    void links() throws Exception {
+        Path directory = work.resolve("links");
+        Result result = check("links", directory, windowsPackage().toString());
+        assertEquals("true", result.values.get("links.ok"), result.text);
+    }
+
+    @Test
     @DisplayName("自更新坏 SHA 不安装；好包等主进程退出、替换、重启并清理旧 exe")
     void updateAndRestart() throws Exception {
         Path directory = work.resolve("update");
@@ -107,9 +115,9 @@ class WindowsDesktopShellTest {
 
     private static Path windowsPackage() {
         String configured = System.getProperty("zhiqu.windowsPackage");
-        Path path = configured != null ? Path.of(configured) : ROOT.resolve("build/desktop-windows-native/知趣象限-1.7.0-win-x64.exe");
+        Path path = configured != null ? Path.of(configured) : ROOT.resolve("build/desktop-windows-native/知趣象限-1.7.1-win-x64.exe");
         if (!Files.isRegularFile(path)) {
-            fail("找不到 Windows 打包产物 " + path + "。先运行 deploy/desktop/package-windows-native.ps1 1.7.0，"
+            fail("找不到 Windows 打包产物 " + path + "。先运行 deploy/desktop/package-windows-native.ps1 1.7.1，"
                     + "或用 -Dzhiqu.windowsPackage=<绝对路径> 指定；不能把没跑当真通过。");
         }
         return path.toAbsolutePath();

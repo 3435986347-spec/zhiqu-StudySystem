@@ -73,7 +73,7 @@ Node 官方 ZIP 首次从 nodejs.org 下载；离线时 `-NodeZip C:\路径\node
 
 ```powershell
 $env:DOTNET_EXE='C:\development\dotnet\dotnet.exe'
-.\package-windows-native.ps1 1.7.0
+.\package-windows-native.ps1 1.7.1
 # 已有打包产物后跑真 C# / Node / WebView2 / 更新检查（Maven 要能找到 JDK）：
 mvn -Dtest=WindowsDesktopShellTest test
 ```

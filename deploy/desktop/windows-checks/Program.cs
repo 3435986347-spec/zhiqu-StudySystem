@@ -38,6 +38,7 @@ namespace Zhiqu.Desktop
                     case "agent": Agent(args[2], args[1]).GetAwaiter().GetResult(); break;
                     case "update": Update(args[2], args[1]).GetAwaiter().GetResult(); break;
                     case "web": Web(args[2], args[1]); break;
+                    case "links": Links(args[2], args[1]); break;
                     default: throw new InvalidOperationException("unknown check " + args[0]);
                 }
                 Log("done", "true");

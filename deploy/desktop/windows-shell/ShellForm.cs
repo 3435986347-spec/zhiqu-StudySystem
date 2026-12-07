@@ -455,10 +455,10 @@ namespace Zhiqu.Desktop
             {
                 return;
             }
-            // 不是自己的网站：这一页不在应用里开。http(s) 交给系统浏览器，
+            // 不是自己的网站：这一页不在应用里开。http(s) / mailto 交给系统，
             // file:// 之类的直接丢掉（macOS 外壳也不把它交给系统 —— 那是本地文件，不该被网页点名打开）
             e.Cancel = true;
-            if (target.Scheme == Uri.UriSchemeHttp || target.Scheme == Uri.UriSchemeHttps)
+            if (GoesToSystem(target))
             {
                 OpenExternal(target);
             }
@@ -478,16 +478,33 @@ namespace Zhiqu.Desktop
                 Navigate(target);
                 return;
             }
-            if (target.Scheme == Uri.UriSchemeHttp || target.Scheme == Uri.UriSchemeHttps)
+            if (GoesToSystem(target))
             {
                 OpenExternal(target);
             }
+        }
+
+        /// <summary>
+        /// 交给系统的只有网页和邮件（照 macOS 外壳那条规则）：
+        /// <c>file://</c> 会在资源管理器里打开（.app 就是运行它），别的协议会叫起别的应用 ——
+        /// 页面从服务器上来、里面有 AI 写的和导入的内容，链接不能都信。
+        /// </summary>
+        private static bool GoesToSystem(Uri target)
+        {
+            return target.Scheme == Uri.UriSchemeHttp || target.Scheme == Uri.UriSchemeHttps || target.Scheme == "mailto";
         }
 
         private void OnNavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
         {
             if (!e.IsSuccess)
             {
+                // 这一种不是「连不上」：外壳自己取消的（点站外链接）、被新导航顶掉的、用户自己停的。
+                // macOS 那边专门把这一个滤掉（-999）；不滤的话，点一下站外链接窗口上就闪一句「连不上：操作已取消」。
+                if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled)
+                {
+                    ShowPage();
+                    return;
+                }
                 Fail("连不上 " + _host + "：" + Describe(e.WebErrorStatus) + Environment.NewLine + Environment.NewLine
                      + "数据都在服务器上，断网时看不了。联网后按 Ctrl+R 重新载入。");
                 return;
@@ -520,7 +537,14 @@ namespace Zhiqu.Desktop
                    && string.Equals(target.Scheme, _scheme, StringComparison.OrdinalIgnoreCase);
         }
 
-        private static void OpenExternal(Uri target)
+        /// <summary>
+        /// 把站外的地址交给系统（浏览器 / 邮件程序）。
+        /// 做成一个可以换掉的钩子：检查程序换成桩 —— 免得判据真的把用户的浏览器弹出来
+        /// （macOS 那边的 <c>openExternally</c> 就是这么换的）。
+        /// </summary>
+        internal Action<Uri> OpenExternal = OpenWithSystem;
+
+        private static void OpenWithSystem(Uri target)
         {
             try
             {
