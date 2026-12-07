@@ -17,7 +17,8 @@
 
 1. **判据**（新增 `DesktopPackageSkillsTest`）：对着**交付的 .app** 量，不看脚本里那一行：
    - 包里 `Contents/Resources/zhiqu-cli/skills` 的 skill 名单与仓库 `zhiqu-cli/skills` **一致**（多一个少一个都红），每个都有 `SKILL.md`；
-   - 用**包里的 node** 跑**包里的** `src/skills.js`：`discoverSkills` 认得那 8 个（`source=builtin`），`skillsBlock` 里出现 `## Skills` 和 8 个名字；
+   - 用**包里的 node** 跑**包里的** `src/host/code-host.js` 的 `hostSkills`（桌面本机那条真实路径，它读的是包根下的 `skills/`），
+     再看 `skillsBlock` 里出现 `## Skills` 和那 8 个名字；
    - 包里的 `src` 与仓库 `zhiqu-cli/src` 逐文件 sha256 相同 —— 防「拿旧包上传」。
    - 没打过包时跳过（说清楚跳过原因），不假装绿。
 2. **打包**：`bash deploy/desktop/package-macos-native.sh 1.9.18`（线上现在是 1.9.17，内容变了要抬一版）。
@@ -47,6 +48,8 @@
   包里量到的：`Contents/Resources/zhiqu-cli/` = `package.json` + `src` + `skills`；
   `skills/` 下 8 个（`code-audit` / `codebase-tour` / `commit` / `debug` / `perf` / `refactor` / `security-review` / `test-first`，每个都有 `SKILL.md`）；
   `diff -rq zhiqu-cli/src <包>/…/src` 完全一致；包里的 node 是 v22.23.2。
+  **dmg 本身也验过**（挂上去看的，不是只看旁边的 .app）：`知趣象限.app/Contents/Resources/zhiqu-cli/` = `package.json` + `src` + `skills`，
+  `skills/` 下 8 个齐，`Info.plist` 里是 1.9.18。
 - **上传**：`scp` 到服务器的 `~/incoming/.zhiqu-1.9.18.dmg.part`（拷完再改名，拷到一半不会被当成最新的发出去），
   再 `sudo mv` 进 `data/downloads/`（`zhiqu:zhiqu`、`644`）。
   服务器上量的 SHA-256 与本地一致；公网清单 `/api/desktop/downloads` 的 macos 那一项：
@@ -68,7 +71,10 @@
   **如果这一轮你的意思是「继续往 Windows 上补 macOS 已有的那些场景」**（第二百七十一轮列的那几组：载入结果告诉外壳 / 文件选择 / 下载 / 原生编辑菜单），
   得先把那台 Windows 机器接上，我这边没法自己走到那一步。
 - 服务器上那份命令行副本（`deploy/zhiqu-cli`）**仍然没有** `skills/`（部署脚本只 rsync `src` / `test` / `package.json`）：
-  它是给网页代码模式当宿主用的，按设计不加载 skill（`hostSkills` 只在桌面本机生效），所以没动；网页上让用户装命令行走的是 npm，npm 包是带 `skills` 的。
+  查过了，**不影响** —— 网页代码模式的宿主用的是 **JAR 里带的那一份**（生产配置 `app.ai.code-agent.cli-dir` 留空，
+  工作目录 `/home/ubuntu/zhiqu-StudySystem` 下没有 `zhiqu-cli`，落到 JAR 里那份 `bundle-zhiqu-cli`），
+  而 `hostSkills` 只在桌面本机生效（`desktop=false` 直接返回空）—— 服务器上本来就不加载 skill，所以没动它。
+  网页上让用户装命令行走的是 npm，npm 包是带 `skills` 的（`files` 里有 `"skills"`）。
 - 没发 npm（这一轮命令行源码一个字没动，版本仍是 1.2.0）。
 - 前端没动，缓存令牌仍是 `20261205-r277`。
 - 没推送（这一轮用户只说了提交）。
@@ -81,4 +87,8 @@
 
 ## 要你定
 
-- 无：打包、上传、部署、提交用户这一轮都点了头。
+- 打包、上传、部署、提交用户这一轮都点了头，不用再问。
+- **但「补充 macOS 的」有两种读法**（开工时按前者做的，理由见上面「这一轮补的是哪一笔账」）：
+  - (a) 给 **macOS 这一侧**补齐并把它发出去（这一轮做的：包里补上内置 skill、重打包、上传、部署）；
+  - (b) 继续往 **Windows** 上补 macOS 已有的那些场景（第二百七十一轮列的：载入结果告诉外壳 / 文件选择 / 下载 / 原生编辑菜单）。
+  这一轮这台桌面**连不上那台 Windows 机器**（Remote Control 无设备、SSH 无项目），(b) 做不了 —— 要做的话得先把机器接上。
