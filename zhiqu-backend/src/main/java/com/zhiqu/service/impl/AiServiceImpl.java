@@ -497,6 +497,8 @@ public class AiServiceImpl implements AiService {
                 : List.of();
         Map<String, Object> retrievalStatus = RetrievalPresentation.retrievalStatus(citations);
         messages.add(Map.of("role", "user", "content", RetrievalPresentation.withWebSearchContext(limitedMessage, citations)));
+        // 上下文占用（第二百六十九轮修正）：这一次实际发出去的请求带了多少
+        Map<String, Object> chatUsage = ChatContextUsage.ofMessages(messages, config.getContextWindowTokens(), 0);
 
         AiCallResult aiCallResult = callAiApiDetailed(config, messages, normalizedReasoningMode);
         String reply = aiCallResult.content();
@@ -561,6 +563,7 @@ public class AiServiceImpl implements AiService {
         }));
         AiMessage userMessage = saved.userMessage();
         AiMessage assistantMessage = saved.assistantMessage();
+        saveLastContextUsage(assistantMessage.getConversationId(), userId, chatUsage, "chat", assistantMessage.getId());
         Map<String, Object> wikiRevision = saved.wikiRevision();
         String finalReply = saved.finalReply();
         Map<String, Object> result = new HashMap<>();
@@ -956,6 +959,13 @@ public class AiServiceImpl implements AiService {
                     saveLastContextUsage(conversationId, state.userId, ChatContextUsage.sanitize(state.codeContextUsage), "host",
                             completion.assistantMessage().getId());
                 }
+            } else if (state.chatContextUsage != null) {
+                // 普通聊天这一轮：最终回答那次请求实际带了多少（检索资料、数据块、图片都算进去了）
+                Long conversationId = completion.assistantMessage() == null ? null : completion.assistantMessage().getConversationId();
+                if (conversationId != null) {
+                    saveLastContextUsage(conversationId, state.userId, state.chatContextUsage, "chat",
+                            completion.assistantMessage().getId());
+                }
             }
             done.put("suggestedTasks", state.suggestedPlan.get("tasks"));
             done.put("suggestedRoutines", state.suggestedPlan.get("routines"));
@@ -1041,6 +1051,8 @@ public class AiServiceImpl implements AiService {
         private String codeContext = "";
         /** 宿主报的上下文占用（第二百六十五轮）：系统提示、工具表、历史各占多少；没走代码模式或老宿主没报就是 null */
         private Object codeContextUsage;
+        /** 这一轮最终回答那次请求实际带了多少（第二百六十九轮修正）：没真发请求（代码模式直接用宿主结论）就是 null */
+        private Map<String, Object> chatContextUsage;
         /** 代码 agent 自己写给用户的结论：有就是这一轮的回答（第一百二十一轮，见 FinalWriter#run） */
         private String codeConclusion = "";
         private List<Map<String, Object>> codeDrafts = List.of();
@@ -2049,6 +2061,9 @@ public class AiServiceImpl implements AiService {
                 messages.add(Map.of("role", "user", "content",
                         userText + ChatImageAttachments.noVisionNotice(s.attachedImages.size())));
             }
+
+            // 上下文占用（第二百六十九轮修正）：这一次实际发出去的请求带了多少 —— 收尾时按对话存一份，面板空闲时显示它
+            s.chatContextUsage = ChatContextUsage.ofMessages(messages, s.config.getContextWindowTokens(), 0);
 
             StringBuilder reply = s.streamedReply;
             StringBuilder reasoning = new StringBuilder();
@@ -3554,59 +3569,24 @@ public class AiServiceImpl implements AiService {
         }
         ContextBudget budget = ContextBudget.forWindow(config.getContextWindowTokens());
         AiConversation conversation = getConversation(userId, notebookId);
-        List<AiMessage> history = conversation == null ? List.of()
-                : historyWithin(getRecentMessages(userId, conversation.getId(), budget.historyMessages()), budget.historyChars());
-        // 宿主 / 命令行报的那一份（第二百六十九轮）：对这段对话还成立就直接给它 —— 存档里的聊天记录只有文字，
-        // 工具调用与结果没存，照聊天记录估会比命令行 /usage 小一大截。之后又在普通聊天里说过话就照旧估算。
-        AiMessage newest = history.isEmpty() ? null : history.get(history.size() - 1);
+        // 先只取最新一条消息（用户 2026-12-07：点一下要快）—— 存着的那份报告还成立就直接给它，不必把整段历史读出来。
+        AiMessage newest = conversation == null ? null : newestMessage(userId, conversation.getId());
+        // 宿主 / 命令行 / 这一轮实际请求报的那一份（第二百六十九轮）：对这段对话还成立就直接给它。之后又在普通聊天里说过话就照旧估算。
         Map<String, Object> reported = reportedContextUsage(conversation, newest);
         if (reported != null) {
             return reported;
         }
+        List<AiMessage> history = conversation == null ? List.of()
+                : historyWithin(getRecentMessages(userId, conversation.getId(), budget.historyMessages()), budget.historyChars());
         List<String> texts = history.stream()
                 .filter(item -> isChatRole(item.getRole()) && hasText(item.getContent()))
                 .map(AiMessage::getContent)
                 .toList();
-        // 工具表：普通聊天在服务器上能操作工具（知识库、计划、代码工作区），所以这一类不是 0（用户 2026-12-06：应该也算进去）。
-        // 模型不支持工具调用时才是 0。有上一次宿主报的工具表就用它 —— 那里面已经带着知识库那几件（远程工具一直给），不要再加一遍。
-        int tools = 0;
-        String toolsFrom = "none";
-        if (provider.supportsToolCalling(config)) {
-            int stored = storedHostToolTokens(conversation, userId);
-            tools = stored > 0 ? stored : serverToolTableTokens();
-            toolsFrom = stored > 0 ? "lastRun" : "server";
-        }
-        Map<String, Object> usage = ChatContextUsage.of(buildChatSystemPrompt(getMemoryText(userId)),
+        // 工具表不算（用户 2026-12-07：总数照实际请求算）—— 最终回答那次请求不带工具表，工具只在知识库 / 计划等子调用里用。
+        // 这一轮临时带的东西（检索资料、数据块、图片……）估算不出来：每一轮收尾时按实际请求存一份（source = chat），上面那条 reported 分支会用到。
+        return ChatContextUsage.of(buildChatSystemPrompt(getMemoryText(userId)),
                 conversation == null ? null : summaryBlockText(usableSummary(userId, conversation)),
-                texts, config.getContextWindowTokens(), tools, 0, 0);
-        // 页面照实说这个数从哪来：上一次运行里服务器实际下发的（lastRun）/ 服务器上能用的工具表（server）/ 没有（none）
-        usage.put("toolsFrom", toolsFrom);
-        return usage;
-    }
-
-    /** 服务器上这一段对话能用的工具表：知识库三件套 + 计划工具（它们各自是一次子调用，不在最终回答那一次里）。 */
-    private int serverToolTableTokens() {
-        return HarnessContext.estimateTokens(toJson(wikiToolAgent.buildWikiTools(true)) + toJson(studyPlanTool.tools()));
-    }
-
-    /**
-     * 代码工具表以上一次运行为准：宿主每次跑完就删掉自己的临时目录，下一次请求带不上工具调用，但工具表是稳定的。
-     * 没跑过、账号现在用不了工作区、记录坏了都算 0。
-     */
-    private int storedHostToolTokens(AiConversation conversation, Long userId) {
-        if (conversation == null || !hasText(conversation.getContextUsageJson()) || !codeWorkspaceAgent.readableBy(userId)) {
-            return 0;
-        }
-        try {
-            for (JsonNode c : objectMapper.readTree(conversation.getContextUsageJson()).path("usage").path("categories")) {
-                if ("tools".equals(c.path("key").asText())) {
-                    return Math.max(0, c.path("tokens").asInt(0));
-                }
-            }
-        } catch (Exception e) {
-            log.debug("上一次的工具表读不出来 conversationId={} err={}", conversation.getId(), e.toString());
-        }
-        return 0;
+                texts, config.getContextWindowTokens(), 0, 0, 0);
     }
 
     /** 代码工具循环收尾、命令行存档、桌面本机一轮：把报来的占用按对话存一份（只改这一列）。存不上不影响回答。 */
@@ -3620,6 +3600,12 @@ public class AiServiceImpl implements AiService {
         } catch (Exception e) {
             log.warn("上下文占用没存上（不影响回答） conversationId={} err={}", conversationId, e.toString());
         }
+    }
+
+    /** 这段对话最新的一条消息（没有就是 null）：只取一条，不把整段历史读出来。 */
+    private AiMessage newestMessage(Long userId, Long conversationId) {
+        List<AiMessage> recent = getRecentMessages(userId, conversationId, 1);
+        return recent.isEmpty() ? null : recent.get(recent.size() - 1);
     }
 
     /**

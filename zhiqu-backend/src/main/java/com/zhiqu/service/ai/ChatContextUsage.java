@@ -84,6 +84,60 @@ public final class ChatContextUsage {
         return row;
     }
 
+    /**
+     * 一次真正发出去的请求带了多少（第二百六十九轮修正）：按角色拆成五类，和命令行 {@code splitMessages} 同一个口径 ——
+     * system 归「系统提示」，tool 消息和 tool_calls 归「工具调用与结果」，图按张归「图片」，其余文字归「消息」。
+     * 工具表由调用方给（最终回答那次请求不带，是 0）。
+     *
+     * <p>每一轮收尾时按对话存一份（source = chat），面板空闲时显示它 —— 估算只数得到系统提示、摘要和历史，
+     * 少了这一轮临时检索的资料、Wiki / 工作区 / 任务数据块、核对结论、计划提示、补充的话和图片。
+     */
+    public static Map<String, Object> ofMessages(List<Map<String, Object>> messages, Integer windowTokens, int tools) {
+        int[] tokens = new int[CATEGORIES.length];
+        for (Map<String, Object> m : messages == null ? List.<Map<String, Object>>of() : messages) {
+            String role = String.valueOf(m.get("role"));
+            int[] parts = contentParts(m.get("content"));
+            if ("tool".equals(role)) tokens[3] += MESSAGE_OVERHEAD + parts[0];
+            else if ("system".equals(role)) tokens[0] += MESSAGE_OVERHEAD + parts[0];
+            else tokens[2] += MESSAGE_OVERHEAD + parts[0];
+            tokens[4] += parts[1];
+            if (m.get("tool_calls") != null) tokens[3] += HarnessContext.estimateTokens(String.valueOf(m.get("tool_calls")));
+            if (m.get("reasoning_content") != null) tokens[2] += HarnessContext.estimateTokens(String.valueOf(m.get("reasoning_content")));
+        }
+        tokens[1] = Math.max(0, tools);
+        return fromTokens(tokens, HarnessContext.effectiveWindow(windowTokens), windowTokens != null && windowTokens > 0);
+    }
+
+    /** 一条消息的内容按「文字 / 图」拆开：图按张算（不按 base64 的字数），内容块里的文字照字数估。 */
+    private static int[] contentParts(Object content) {
+        if (content == null) {
+            return new int[]{0, 0};
+        }
+        if (content instanceof String text) {
+            return new int[]{HarnessContext.estimateTokens(text), 0};
+        }
+        if (content instanceof List<?> parts) {
+            int text = 0;
+            int images = 0;
+            for (Object p : parts) {
+                if (p instanceof Map<?, ?> part) {
+                    String type = String.valueOf(part.get("type"));
+                    if ("image_url".equals(type) || "image".equals(type)) {
+                        images += HarnessContext.IMAGE_TOKENS;
+                    } else if (part.get("text") != null) {
+                        text += HarnessContext.estimateTokens(String.valueOf(part.get("text")));
+                    } else {
+                        text += HarnessContext.estimateTokens(String.valueOf(part));
+                    }
+                } else if (p != null) {
+                    text += HarnessContext.estimateTokens(String.valueOf(p));
+                }
+            }
+            return new int[]{text, images};
+        }
+        return new int[]{HarnessContext.estimateTokens(String.valueOf(content)), 0};
+    }
+
     /** 五个类别的键和名字，顺序固定：清洗外面报来的那份时也照这个顺序重排。 */
     private static final String[][] CATEGORIES = {
             {"system", "系统提示"}, {"tools", "工具"}, {"messages", "消息"},

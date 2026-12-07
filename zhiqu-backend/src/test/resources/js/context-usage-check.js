@@ -18,7 +18,7 @@ const assert = require('node:assert/strict');
   // 模块顶层只声明；这几行只在这个判据里追加，不进仓库的发布文件。
   const expose = [
     'export const __ctx = {',
-    '  ctxSegments, contextPanelHtml, fmtCtxTokens, fmtCtxPercent, toggleContextPanel, rememberContextUsage, refreshContextUsage, paintContextUsage, ctxKey,',
+    '  ctxSegments, contextPanelHtml, fmtCtxTokens, fmtCtxPercent, toggleContextPanel, rememberContextUsage, refreshContextUsage, paintContextUsage, ctxKey, setAiNotebookId,',
     '  get state() { return state; },',
     '  get ctxUsage() { return ctxUsage; },',
     '  get wsStatus() { return wsStatus; },',
@@ -135,17 +135,54 @@ const assert = require('node:assert/strict');
   assert.equal(name.textContent, '12%');
   assert.equal(panel.innerHTML, '', '面板没开也画了内容');
 
-  // 4. 点圆圈：面板向上拉起、取一次数、画出来；再点一次收起
-  await C.toggleContextPanel();
-  assert.deepEqual(gets, ['/ai/context?notebookId=7', '/ai/context?notebookId=7'], '点开面板要再取一次（这中间历史可能变了）');
+  // 4. 点圆圈（用户 2026-12-07：50ms 内要有内容）：面板立刻拉起并画出手里已有的数，不等网络；随后在后台再取一次
+  const settle = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+  let release;
+  reply = () => new Promise((r) => { release = r; });
+  const opening = C.toggleContextPanel();
   assert.equal(panel.hidden, false, '点圆圈没有拉起面板');
   assert.equal(btn.getAttribute('aria-expanded'), 'true');
-  assert.ok(panel.innerHTML.includes('zq-ctx-bar') && panel.innerHTML.includes('上下文占用'), panel.innerHTML.slice(0, 200));
+  assert.ok(panel.innerHTML.includes('zq-ctx-bar') && panel.innerHTML.includes('上下文占用'), '手里有数时没有立刻画出来：' + panel.innerHTML.slice(0, 200));
+  assert.ok(!panel.innerHTML.includes('正在算'), '手里有数时不该先显示「正在算…」');
+  await settle();
+  assert.equal(gets.length, 2, '点开面板后台要再取一次（这中间历史可能变了）');
+  release(fixture);
+  await opening; await settle();
+  assert.ok(panel.innerHTML.includes('11.9K / 100K'), panel.innerHTML.slice(0, 200));
   assert.equal((docListeners.mousedown || []).length, 1, '点别处关闭没接上');
   await C.toggleContextPanel();
   assert.equal(panel.hidden, true, '再点一次没收起');
   assert.equal(btn.getAttribute('aria-expanded'), 'false');
   assert.equal((docListeners.mousedown || []).length, 0, '收起后监听没摘掉');
+
+  // 4b. 手里没有这段对话的数：先说「正在算…」，数回来再画；切换对话时圆圈立刻换成那一段的，不留着上一段的
+  C.state.notebookId = 8;
+  const switching = C.refreshContextUsage();
+  assert.equal(name.textContent, '上下文', '切到没有数的对话：圆圈上不该留着上一段的数');
+  assert.equal(ringOf(), '0.0 43.98');
+  await settle();
+  release(other);
+  await switching; await settle();
+  assert.equal(name.textContent, '30%');
+  C.state.notebookId = 77;
+  const opening2 = C.toggleContextPanel();
+  assert.ok(panel.innerHTML.includes('正在算'), '手里没有数时要先说正在算：' + panel.innerHTML.slice(0, 120));
+  await settle();
+  release(fixture);
+  await opening2; await settle();
+  assert.ok(panel.innerHTML.includes('zq-ctx-bar') && !panel.innerHTML.includes('正在算'), panel.innerHTML.slice(0, 200));
+  await C.toggleContextPanel();
+  C.state.notebookId = 7;
+  reply = () => Promise.resolve(fixture);
+
+  // 4c. 换对话的那一下（setAiNotebookId）：圆圈立刻换成那一段的，不留着上一段的
+  C.setAiNotebookId(8);
+  assert.equal(name.textContent, '30%', '切到有数的对话：圆圈没有立刻换成那一段的');
+  C.setAiNotebookId(78);
+  assert.equal(name.textContent, '上下文', '切到没有数的对话：圆圈上还留着上一段的数');
+  assert.equal(ringOf(), '0.0 43.98');
+  C.setAiNotebookId(7);
+  assert.equal(name.textContent, '12%');
 
   // 5. 点别处、按 Esc 都收起，Esc 之后焦点回到圆圈上
   await C.toggleContextPanel();
@@ -157,7 +194,8 @@ const assert = require('node:assert/strict');
   assert.equal(btn.focused, true, 'Esc 之后焦点没回到圆圈上');
 
   // 6. 宿主交回的数（代码模式）：画的是这一段对话的；别的对话的数不会画进来；后端下一次取数就盖掉（不粘住）
-  await C.toggleContextPanel();
+  C.toggleContextPanel();
+  await settle();   // 点开面板那次后台取数先落定，再记宿主的数（否则两边抢着画）
   C.rememberContextUsage(hostFixture, 'nb:7', 'host');
   assert.equal(ringOf(), '22.0 43.98', '宿主报了一半，圆圈灰段要是半圈');
   assert.equal(name.textContent, '50%');
@@ -198,10 +236,40 @@ const assert = require('node:assert/strict');
   await C.refreshContextUsage();
   assert.equal(gets.at(-1), '/ai/context?notebookId=9', '本机对话没有问到它绑定的那段服务器对话');
   assert.ok(!panel.innerHTML.includes('zq-ctx-note'), '有数的时候面板里不该有说明那一行');
-  const asked = gets.length;
-  C.state.localChatId = '20261207-111111-beef';
+  // 9b. 应用里发起的会话（app-<号>）：对话列表里那一行没有 clientSessionId，直接按号问
+  C.state.localChatId = 'app-12';
+  const askedB = gets.length;
   await C.refreshContextUsage();
-  assert.equal(gets.length, asked, '服务器上没有这段对话，不该拿别的对话的号去问');
+  assert.deepEqual(gets.slice(askedB), ['/ai/context?notebookId=12'], 'app-<号> 的本机对话没有按号去问服务器上的那段');
+
+  // 9c. 命令行刚存档的会话：已加载的对话列表里还没有它，问 /api/harness/sessions 找出它绑定的对话
+  C.state.localChatId = '20261207-121212-cafe';
+  reply = (url) => url.indexOf('/harness/sessions') === 0
+    ? Promise.resolve([{ clientSessionId: '20261207-121212-cafe', notebookId: 31 }])
+    : Promise.resolve(fixture);
+  const askedC = gets.length;
+  await C.refreshContextUsage();
+  assert.deepEqual(gets.slice(askedC), ['/harness/sessions', '/ai/context?notebookId=31'], '没去问存档列表 / 没问到它绑定的那段');
+
+  // 9d. 默认对话（app-default）：不带号
+  C.state.localChatId = 'app-default';
+  reply = () => Promise.resolve(fixture);
+  const askedD = gets.length;
+  await C.refreshContextUsage();
+  assert.deepEqual(gets.slice(askedD), ['/ai/context'], '默认对话不该带对话号');
+
+  // 9e. 服务器上那段已经不在了（删了 / 不是这个账号的）：照实说只在本机，不报「算不出来」
+  C.state.localChatId = 'app-99';
+  reply = () => Promise.reject(new Error('Notebook 不存在或无权限访问'));
+  await C.refreshContextUsage();
+  assert.ok(panel.innerHTML.includes('只在这台电脑'), panel.innerHTML.slice(-200));
+
+  // 9f. 哪都找不到：不问、也不画别的对话的数
+  C.state.localChatId = '20261207-111111-beef';
+  reply = (url) => url.indexOf('/harness/sessions') === 0 ? Promise.resolve([]) : Promise.resolve(fixture);
+  const asked = gets.length;
+  await C.refreshContextUsage();
+  assert.deepEqual(gets.slice(asked), ['/harness/sessions'], '服务器上没有这段对话，不该拿别的对话的号去问');
   assert.ok(panel.innerHTML.includes('只在这台电脑'), panel.innerHTML.slice(-200));
   assert.equal(name.textContent, '上下文');
   assert.equal(ringOf(), '0.0 43.98', '算不出来时圆圈不该画着别的对话的数');

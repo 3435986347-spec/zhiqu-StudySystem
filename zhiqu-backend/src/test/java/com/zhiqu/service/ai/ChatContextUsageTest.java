@@ -134,6 +134,49 @@ class ChatContextUsageTest {
     }
 
     @Test
+    @DisplayName("一次真正发出去的请求（第二百六十九轮修正）：按角色拆成五类；图按张、工具消息和 tool_calls 进「工具调用与结果」；没填窗口照默认")
+    void 实际请求() {
+        String summary = "【对话摘要】\n更早的对话\n【对话摘要结束】";
+        String data = "这一轮检索到的资料：" + "字".repeat(100);
+        List<Map<String, Object>> messages = List.of(
+                Map.of("role", "system", "content", "你是助手。"),
+                Map.of("role", "system", "content", "计划提示"),
+                Map.of("role", "user", "content", summary),
+                Map.of("role", "user", "content", "你好"),
+                Map.of("role", "assistant", "content", "在"),
+                Map.of("role", "user", "content", data),
+                Map.of("role", "user", "content", List.of(
+                        Map.of("type", "text", "text", "看这张"),
+                        Map.of("type", "image_url", "image_url", Map.of("url", "data:image/png;base64,AAA")))),
+                Map.of("role", "assistant", "content", "", "tool_calls",
+                        List.of(Map.of("id", "1", "type", "function", "function", Map.of("name", "read_file", "arguments", "{}")))),
+                Map.of("role", "tool", "tool_call_id", "1", "content", "内".repeat(300)));
+        Map<String, Object> usage = ChatContextUsage.ofMessages(messages, 64_000, 0);
+        int per = 4 + HarnessContext.estimateTokens("你是助手。");
+        int system = per + 4 + HarnessContext.estimateTokens("计划提示");
+        int text = 4 + HarnessContext.estimateTokens(summary) + 4 + HarnessContext.estimateTokens("你好")
+                + 4 + HarnessContext.estimateTokens("在") + 4 + HarnessContext.estimateTokens(data)
+                + 4 + HarnessContext.estimateTokens("看这张") + 4;   // 带 tool_calls 的那条助手消息：正文是空的，只剩角色与分隔符
+        int calls = HarnessContext.estimateTokens(String.valueOf(messages.get(7).get("tool_calls")))
+                + 4 + HarnessContext.estimateTokens("内".repeat(300));
+        assertEquals(List.of("system", "tools", "messages", "toolCalls", "images"),
+                categories(usage).stream().map((c) -> c.get("key")).toList());
+        assertEquals(List.of(system, 0, text, calls, HarnessContext.IMAGE_TOKENS),
+                categories(usage).stream().map((c) -> c.get("tokens")).toList());
+        assertEquals(system + text + calls + HarnessContext.IMAGE_TOKENS, usage.get("used"));
+        assertEquals(64_000 - (system + text + calls + HarnessContext.IMAGE_TOKENS), usage.get("free"));
+        assertEquals(Boolean.TRUE, usage.get("windowKnown"));
+
+        // 工具表由调用方给（最终回答那次请求不带，是 0）；没填窗口照默认并标出来；空请求也画得出来
+        assertEquals(1_200, categories(ChatContextUsage.ofMessages(messages, 64_000, 1_200)).get(1).get("tokens"));
+        Map<String, Object> unknown = ChatContextUsage.ofMessages(List.of(Map.of("role", "user", "content", "你好")), null, 0);
+        assertEquals(HarnessContext.DEFAULT_WINDOW, unknown.get("window"));
+        assertEquals(Boolean.FALSE, unknown.get("windowKnown"));
+        assertEquals(4 + HarnessContext.estimateTokens("你好"), unknown.get("used"));
+        assertEquals(0, ChatContextUsage.ofMessages(null, 64_000, 0).get("used"));
+    }
+
+    @Test
     @DisplayName("报告（第二百六十九轮）：洗得出、还成立才给页面，并带上谁报的；过期、认不出、不是对象的都不给")
     void 报告() {
         Map<String, Object> usage = Map.of("window", 100_000, "windowKnown", true,

@@ -122,9 +122,14 @@ class AiContextUsageTest {
         assertTrue(impl.contains("done.put(\"contextUsage\", state.codeContextUsage);"), "done 事件里没有上下文占用");
         String controller = Files.readString(Path.of("src/main/java/com/zhiqu/controller/AiController.java"));
         assertTrue(controller.contains("@GetMapping(\"/context\")"), "没有只读的上下文占用接口");
-        // 用户 2026-12-06：普通聊天在服务器上能操作工具、最后输出文件给用户下载，工具表也该算进去
-        assertTrue(impl.contains("tools = stored > 0 ? stored : serverToolTableTokens();"), "空闲时的工具表没有算上服务器上能用的工具");
-        assertTrue(impl.contains("usage.put(\"toolsFrom\", toolsFrom);"), "没有告诉页面这个数从哪来");
+        // 用户 2026-12-07：总数照实际请求算 —— 最终回答那次请求不带工具表，估算里不再算它；每一轮收尾按实际请求存一份
+        assertTrue(impl.contains("texts, config.getContextWindowTokens(), 0, 0, 0);"), "空闲估算里不该再算工具表");
+        assertTrue(impl.contains("s.chatContextUsage = ChatContextUsage.ofMessages(messages, s.config.getContextWindowTokens(), 0);")
+                        && impl.contains("saveLastContextUsage(conversationId, state.userId, state.chatContextUsage, \"chat\","),
+                "普通聊天这一轮没有把实际请求带了多少存下来");
+        assertTrue(impl.contains("Map<String, Object> chatUsage = ChatContextUsage.ofMessages(messages, config.getContextWindowTokens(), 0);")
+                        && impl.contains("saveLastContextUsage(assistantMessage.getConversationId(), userId, chatUsage, \"chat\", assistantMessage.getId());"),
+                "非流式那一路没有把实际请求带了多少存下来");
         assertTrue(impl.contains("conversationMapper.saveContextUsage(conversationId, userId, toJson(row))"), "宿主报的占用没有按对话存下来");
         String mapper = Files.readString(Path.of("src/main/java/com/zhiqu/mapper/AiConversationMapper.java"));
         assertTrue(mapper.contains("saveContextUsage") && mapper.contains("context_usage_json"), "会话表没有只改这一列的写法");
@@ -139,7 +144,8 @@ class AiContextUsageTest {
         assertTrue(impl.contains("Map<String, Object> usage = ChatContextUsage.sanitize(contextUsage);"), "存档里那份占用没有洗过就存");
         assertTrue(impl.contains("saveLastContextUsage(conversation.getId(), userId, usage, \"cli\", ids.get(ids.size() - 1))"),
                 "命令行那份没有带来源和「到哪条消息为止」");
-        assertTrue(impl.contains("Map<String, Object> reported = reportedContextUsage(conversation, newest);")
+        assertTrue(impl.contains("AiMessage newest = conversation == null ? null : newestMessage(userId, conversation.getId());")
+                        && impl.contains("Map<String, Object> reported = reportedContextUsage(conversation, newest);")
                         && impl.contains("ChatContextUsage.reported(row, newest == null ? null : newest.getId(), newest == null ? null : newest.getCreatedAt())"),
                 "还成立的那份报告没有直接给页面");
         String workspaceImpl = Files.readString(Path.of("src/main/java/com/zhiqu/service/impl/AiWorkspaceServiceImpl.java"));

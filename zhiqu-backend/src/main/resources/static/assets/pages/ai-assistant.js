@@ -445,6 +445,8 @@ function chooseEffort(effort) {
 // 每段对话一份，切到哪段取哪段；宿主刚交回的那份只做即时显示，下一次取数就被后端那份盖掉。
 var CTX_RING = 43.98;   // 圆圈那一圈的周长（r = 7）：灰色那一段画多长
 var ctxUsage = { byKey: {}, errorByKey: {} };
+/** 本机对话在服务器上找不到时说的那句话。 */
+var LOCAL_ONLY_REASON = '这段对话的记录只在这台电脑的项目文件夹里，服务器上没有它的存档。';
 /**
  * 现在看的是哪一段对话：服务器上的对话按号；本机对话（记录只在这台电脑的文件夹里）按文件夹 + 会话 id；
  * 空白新对话还没有对话。
@@ -454,24 +456,48 @@ function ctxKey() {
   if (state.notebookId != null) return 'nb:' + state.notebookId;
   return 'default';
 }
-/**
- * 这段对话该问后端哪一句；null = 没有可问的（照实说原因，不拿别的对话的号去问）。
- * 本机对话：这段会话 id 在服务器上绑着哪段对话（命令行存档来的），就问那一段。
- */
-function ctxQuery(key) {
-  var query = [];
-  if (key.indexOf('nb:') === 0) {
-    query.push('notebookId=' + encodeURIComponent(key.slice(3)));
-  } else if (key.indexOf('local:') === 0) {
-    var bound = (state.notebooks || []).find(function (nb) { return String(nb.clientSessionId || '') === String(state.localChatId); });
-    if (!bound) return null;
-    query.push('notebookId=' + encodeURIComponent(bound.id));
-  } else if (state.freshChat) {
-    return null;
-  }
+/** 问后端的那一句：带上页面选中的模型（没选就不带，后端用默认的）。 */
+function contextUrl(query) {
   var modelSel = $('#zq-model');
   if (modelSel && modelSel.value) query.push('modelId=' + encodeURIComponent(modelSel.value));
   return '/ai/context' + (query.length ? '?' + query.join('&') : '');
+}
+/**
+ * 这段对话该问后端哪一句；null = 没有可问的（照实说原因，不拿别的对话的号去问）。
+ * 本机对话要先找出它在服务器上对应哪一段 —— 见 localContextQuery。
+ */
+function ctxQuery(key) {
+  if (key.indexOf('nb:') === 0) return contextUrl(['notebookId=' + encodeURIComponent(key.slice(3))]);
+  if (key.indexOf('local:') === 0) return localContextQuery();
+  return state.freshChat ? null : contextUrl([]);
+}
+/**
+ * 本机对话在服务器上对应哪一段（用户 2026-12-07：本地有、服务器上也有的对话，面板却说「服务器上没有」）：
+ *   app-<号>      → 那个号。应用里发起的会话，存档回它自己的对话；对话列表里那一行没有 clientSessionId，不能按那个字段找。
+ *   app-default   → 默认对话（不带号）。
+ *   命令行会话 id → 先在已加载的对话列表里按 clientSessionId 找；找不到再问 /api/harness/sessions
+ *                   （列表可能是命令行存档之前加载的，命令行刚跑完的那段就不在里面）。
+ * 都找不到才是真的「只在这台电脑」。
+ */
+async function localContextQuery() {
+  var id = String(state.localChatId || '');
+  var app = /^app-(\d+)$/.exec(id);
+  var notebookId = null;
+  if (app) notebookId = app[1];
+  else if (id === 'app-default') notebookId = '';
+  else {
+    var row = (state.notebooks || []).find(function (nb) { return String(nb.clientSessionId || '') === id; });
+    if (row) notebookId = String(row.id);
+    else {
+      try {
+        var rows = await api.get('/harness/sessions');
+        var hit = (Array.isArray(rows) ? rows : []).find(function (r) { return r && String(r.clientSessionId || '') === id; });
+        if (hit && hit.notebookId != null) notebookId = String(hit.notebookId);
+      } catch (e) { /* 问不到就当没有：下面照实说 */ }
+    }
+  }
+  if (notebookId == null) return null;
+  return contextUrl(notebookId === '' ? [] : ['notebookId=' + encodeURIComponent(notebookId)]);
 }
 function fmtCtxTokens(n) {
   var v = Math.max(0, Math.round(Number(n) || 0));
@@ -544,8 +570,8 @@ function contextPanelHtml(usage, note) {
     + (note ? '<p class="zq-ctx-note">' + esc(note) + '</p>' : '');
 }
 
-/** 圆圈和按钮上的字跟着现在这段对话的数据走；面板开着才重画里面的内容。 */
-function paintContextUsage() {
+/** 圆圈和按钮上的字跟着现在这段对话的数据走；面板开着才重画里面的内容（ringOnly：只换圆圈和字，不动面板）。 */
+function paintContextUsage(ringOnly) {
   var panel = $('#zq-ctx-panel'), name = $('#zq-ctx-name'), ring = $('#zq-ctx-ring');
   var key = ctxKey(), usage = ctxUsage.byKey[key], error = ctxUsage.errorByKey[key] || '';
   var ok = !!(usage && usage.available !== false);
@@ -555,7 +581,7 @@ function paintContextUsage() {
     var used = ok && usage.window > 0 ? Math.min(1, Math.max(0, usage.used / usage.window)) : 0;
     ring.setAttribute('stroke-dasharray', (used * CTX_RING).toFixed(1) + ' ' + CTX_RING);
   }
-  if (!panel || panel.hidden) return;
+  if (ringOnly || !panel || panel.hidden) return;
   // 面板里只有长条和图例（用户 2026-12-07：下面那一行说明全部去掉 —— 估算的、命令行存档的、谁报的，都不要）。
   // 取不到数、算不出来时照实说一句：那种情况下没有长条和图例，不说就是面板里一个空框。
   var note = error || (!ok ? ((usage && usage.reason) || '还没有可用的模型') : '');
@@ -564,14 +590,22 @@ function paintContextUsage() {
 
 /** 问后端要这段对话现在会带多少上下文（只读）。切走了就不画；取不到时留着这段对话上一次的数。 */
 async function refreshContextUsage() {
-  var key = ctxKey(), query = ctxQuery(key), data = null, error = '';
+  var key = ctxKey(), data = null, error = '';
+  paintContextUsage(true);   // 圆圈和按钮上的字先换成这段对话的（不留着上一段的）；面板等数回来再画
+  var query = await ctxQuery(key);
+  if (ctxKey() !== key) return;   // 等的时候切走了：这份数不是现在这段对话的
   if (query) {
     try { data = await api.get(query); }
-    catch (e) { error = '算不出来：' + ((e && e.message) || '请求失败'); }
+    catch (e) {
+      // 本机对话：服务器上说那段对话不在了（删了 / 不是这个账号的）就是真的只在本机；别的错照实说
+      if (key.indexOf('local:') === 0 && /不存在|无权限/.test(String((e && e.message) || ''))) {
+        data = { available: false, reason: LOCAL_ONLY_REASON };
+      } else {
+        error = '算不出来：' + ((e && e.message) || '请求失败');
+      }
+    }
   } else {
-    data = { available: false, reason: key.indexOf('local:') === 0
-      ? '这段对话的记录只在这台电脑的项目文件夹里，服务器上没有它的存档。'
-      : '新对话：发出第一句之后才有上下文。' };
+    data = { available: false, reason: key.indexOf('local:') === 0 ? LOCAL_ONLY_REASON : '新对话：发出第一句之后才有上下文。' };
   }
   if (ctxKey() !== key) return;
   if (error) ctxUsage.errorByKey[key] = error;
@@ -579,14 +613,19 @@ async function refreshContextUsage() {
   paintContextUsage();
 }
 
-/** 点圆圈：面板向上拉起（和档位、思考档位同一套开关：点别处、按 Esc 收起），顺便取一次数。 */
+/**
+ * 点圆圈：面板向上拉起（和档位、思考档位同一套开关：点别处、按 Esc 收起）。
+ * 手里有这段对话的数就立刻画出来（用户 2026-12-07：点下去 50ms 内要有内容，不要每次都等拉取 + 重算），随后在后台再取一次新的。
+ */
 async function toggleContextPanel() {
   var panel = $('#zq-ctx-panel'), btn = $('#zq-ctx');
   if (!panel || !btn) return;
   if (wsMenuOpen && wsMenuOpen.menu === panel) { closeWorkspaceMenu(); return; }
-  panel.innerHTML = '<p class="zq-ctx-note">正在算…</p>';
   openWorkspaceMenu(panel, btn, '.zq-ctx-none');
-  await refreshContextUsage();
+  var key = ctxKey();
+  if (ctxUsage.byKey[key] || ctxUsage.errorByKey[key]) paintContextUsage();
+  else panel.innerHTML = '<p class="zq-ctx-note">正在算…</p>';
+  refreshContextUsage().catch(function () { /* 圆圈不更新而已 */ });
 }
 
 /** 宿主（代码模式）跑完时交回的上下文占用：按对话记，别的对话的数不会画到这一段里；下一次取数后端会给权威的那份。 */
@@ -972,6 +1011,7 @@ function setAiNotebookId(id) {
   state.notebookId = id;
   syncTurnUi();
   clearPlanModalQueue();
+  paintContextUsage(true);   // 圆圈和按钮上的字立刻换成这段对话的（还没有数就空着），不留着上一段的
 }
 
 function advancePlanModalQueue() {
@@ -4759,6 +4799,7 @@ function openBlankChat() {
   if (state.notebookId != null) setAiNotebookId(null);
   state.notebookId = null;
   rememberNotebook(null);
+  paintContextUsage(true);
   refreshContextUsage().catch(function () { /* 圆圈不更新而已 */ });
   state.historyOf = { notebookId: null };
   clearPendingSources();
@@ -5312,6 +5353,7 @@ function openLocalChat(id, folderHint) {
   }
   state.transcriptOnly = true;
   // 这段记录只在本机：圆圈上要的是它的数，不是上一段对话的（第二百六十九轮）
+  paintContextUsage(true);
   refreshContextUsage().catch(function () { /* 圆圈不更新而已 */ });
   state.transcriptMissing = false;
   state.transcriptEarlier = false;

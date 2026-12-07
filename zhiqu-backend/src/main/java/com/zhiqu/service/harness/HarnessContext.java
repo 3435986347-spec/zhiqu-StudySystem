@@ -106,7 +106,7 @@ public final class HarnessContext {
     }
 
     /** 一张图按多少 token 算：和主流供应商对一屏截图的计费量级一致，不按 base64 长度。 */
-    static final int IMAGE_TOKENS = 1_200;
+    public static final int IMAGE_TOKENS = 1_200;
 
     public record Trimmed(List<Map<String, Object>> messages, int droppedMessages, int elidedToolOutputs, int estimatedTokens) {
     }
