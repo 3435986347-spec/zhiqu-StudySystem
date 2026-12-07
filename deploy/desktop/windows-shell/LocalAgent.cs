@@ -27,7 +27,8 @@ namespace Zhiqu.Desktop
             if (level != "READ" && level != "WRITE" && level != "EXEC") { error = "档位是关的（close）或者认不出：本机代码要 plan / manual / auto"; return null; }
             if (token == null || !TokenShape.IsMatch(token)) { error = "没拿到本机代码的登录令牌"; return null; }
             string command = Json.Text(body, "command");
-            if (command != "init" && command != "review") command = null;
+            // context（第二百六十九轮）：只算这段会话的上下文占用，可以不带话；宿主只读记录，不调模型
+            if (command != "init" && command != "review" && command != "context") command = null;
             string message = Json.Text(body, "message") ?? string.Empty;
             if (message.Length == 0 && command == null) { error = "没有要做的事"; return null; }
             if (message.Length > 200000) { error = "这句话太长了"; return null; }
@@ -258,7 +259,7 @@ namespace Zhiqu.Desktop
 
         internal Dictionary<string, object> Payload(LocalRunRequest req, string root)
         {
-            bool write = req.Level != "READ" && req.Command != "review";
+            bool write = req.Level != "READ" && req.Command != "review" && req.Command != "context";
             return new Dictionary<string, object>
             {
                 { "type", "run" }, { "root", root }, { "home", _config.Home }, { "message", req.Message }, { "history", req.History },

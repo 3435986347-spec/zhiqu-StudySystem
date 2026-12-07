@@ -87,7 +87,8 @@ const assert = require('node:assert/strict');
     $: (sel) => (typeof sel === 'string' && sel[0] === '#' ? el(sel) : null),
     $all: () => [],
     API: '', REQUEST_TIMEOUT_MS: 1000,
-    api: { get: (url) => { gets.push(url); return reply(url); }, post: () => Promise.resolve({}), put: () => Promise.resolve({}), del: () => Promise.resolve({}) },
+    api: { get: (url) => { gets.push(url); return reply(url); }, put: () => Promise.resolve({}), del: () => Promise.resolve({}),
+      post: (url) => Promise.resolve(url === '/access-tokens/desktop-code' ? { token: 'zqp_testtoken1234567890' } : {}) },
     token: () => '', role: 'USER', requestError: () => {}, redirectToLogin: () => {},
     nowMs: () => 0, serverTime: () => 0, empty: () => '', notice: () => {},
     safe: (_n, fn) => Promise.resolve().then(fn), toast: () => {},
@@ -273,6 +274,47 @@ const assert = require('node:assert/strict');
   assert.ok(panel.innerHTML.includes('只在这台电脑'), panel.innerHTML.slice(-200));
   assert.equal(name.textContent, '上下文');
   assert.equal(ringOf(), '0.0 43.98', '算不出来时圆圈不该画着别的对话的数');
+
+  // 9g. 本机对话（第二百六十九轮）：点开面板时问本机宿主要占用 —— 它读项目里那份会话记录，和命令行 /usage 同一个口径；宿主报的优先于服务器的
+  C.state.localChatId = '20261207-131313-abcd'; C.state.localChatFolder = '/tmp/proj';
+  C.state.notebooks = [];
+  const calls = [], listeners = [];
+  global.window.webkit = { messageHandlers: { zqLocal: { postMessage: (body) => {
+    calls.push(body);
+    if (body.action === 'run') return Promise.resolve({ runId: 'ctx-1', timeoutMs: 0 });
+    if (body.action === 'resume') return Promise.resolve({ found: true, events: [], result: null, running: true });
+    return Promise.resolve({ acknowledged: true });
+  } } } };
+  global.window.addEventListener = (name, fn) => { if (name === 'zq-local') listeners.push(fn); };
+  global.window.removeEventListener = (name, fn) => { const at = listeners.indexOf(fn); if (at >= 0) listeners.splice(at, 1); };
+  reply = (url) => url.indexOf('/harness/sessions') === 0
+    ? Promise.resolve([{ clientSessionId: '20261207-131313-abcd', notebookId: 12 }])
+    : Promise.resolve(fixture);
+  await C.refreshContextUsage();            // 服务器那份先到（12%）
+  assert.equal(gets.at(-1), '/ai/context?notebookId=12');
+  assert.equal(name.textContent, '12%');
+  await C.toggleContextPanel();              // 前面几步面板一直开着：先收起
+  C.toggleContextPanel();                    // 再点开：问本机宿主
+  await settle();
+  const run = calls.find((c) => c.action === 'run');
+  assert.ok(run, '没有问本机宿主');
+  assert.equal(run.command, 'context');
+  assert.equal(run.sessionId, '20261207-131313-abcd');
+  assert.equal(run.folder, '/tmp/proj');
+  assert.equal(run.level, 'READ');
+  assert.equal(run.message, '');
+  assert.equal(run.token, 'zqp_testtoken1234567890');
+  listeners.slice().forEach((fn) => fn({ detail: { runId: 'ctx-1', type: 'result', contextUsage: hostFixture } }));
+  await settle();
+  assert.equal(name.textContent, '50%', '宿主报的数没有画出来');
+  assert.equal(C.ctxUsage.localByKey[C.ctxKey()].used, 100000);
+  await C.refreshContextUsage();            // 服务器再取一次也不盖掉宿主那份
+  assert.equal(name.textContent, '50%');
+  await C.toggleContextPanel();              // 收起
+  C.state.transcriptOnly = false; C.state.localChatId = ''; C.state.localChatFolder = '';
+  delete global.window.webkit; delete global.window.addEventListener; delete global.window.removeEventListener;
+  C.toggleContextPanel();                    // 重新打开：后面几步照旧在面板开着的情况下看内容
+  await settle();
 
   // 10. 空白新对话：不取数
   C.state.transcriptOnly = false; C.state.localChatId = ''; C.state.localChatFolder = ''; C.state.notebookId = null; C.state.freshChat = true;

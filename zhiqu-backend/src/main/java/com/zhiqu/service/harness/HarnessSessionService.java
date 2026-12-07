@@ -260,6 +260,20 @@ public class HarnessSessionService {
         return out;
     }
 
+    /**
+     * 命令行把这段会话现在的上下文占用报过来（第二百六十九轮：/usage、恢复会话时）。
+     * 服务器上还没有这段会话的存档、或它绑定的对话已经删了：都不建、不存 —— 报一次占用不该凭空建一段对话。
+     */
+    public Map<String, Object> reportContextUsage(Long userId, String clientSessionId, Object contextUsage) {
+        requireClientId(clientSessionId);
+        HarnessSession session = find(userId, clientSessionId);
+        if (session == null || session.getNotebookId() == null || !notebookAlive(userId, session.getNotebookId())) {
+            return Map.of("stored", false);
+        }
+        aiService.saveReportedContextUsage(userId, session.getNotebookId(), contextUsage, "cli");
+        return Map.of("stored", true, "notebookId", session.getNotebookId());
+    }
+
     public List<Map<String, Object>> list(Long userId) {
         List<Map<String, Object>> out = new ArrayList<>();
         for (HarnessSession s : mapper.selectList(new LambdaQueryWrapper<HarnessSession>()

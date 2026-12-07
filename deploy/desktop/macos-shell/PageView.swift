@@ -254,6 +254,7 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
     ///   {action: "status"} → {available, running, folders, network}
     ///   {action: "pick"} → 系统的选文件夹框 → {folder} / {cancelled: true}
     ///   {action: "run", clientRunId?, folder, message, history, model, effort, level, command, token} → {runId, timeoutMs, maxRounds}；之后每一行经 zq-local 事件到页面
+    ///     （command: "context" 是只算这段会话的上下文占用：可以不带 message，宿主只读记录、不调模型）
     ///   {action: "resume", runId} → {found: true, events, result, running} / {found: false}（先监听事件再恢复，避免漏掉终态）
     ///   {action: "ack", runId} → {acknowledged}（只有 terminal 已到才删除快照）
     ///   {action: "stop"} → {stopping: true}

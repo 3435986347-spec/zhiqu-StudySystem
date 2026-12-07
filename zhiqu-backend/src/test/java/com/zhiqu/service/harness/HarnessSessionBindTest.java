@@ -20,6 +20,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -102,6 +103,33 @@ class HarnessSessionBindTest {
         verify(workspace, never()).createNotebook(anyLong(), any());
         verify(mapper, never()).insert(any(HarnessSession.class));
         verify(mapper, never()).updateById(any(HarnessSession.class));
+    }
+
+    @Test
+    @DisplayName("命令行报上下文占用（第二百六十九轮）：会话在、对话还在才存；没有这段会话 / 对话删了都不建不存")
+    void 报上下文占用() {
+        Object usage = Map.of("window", 100_000, "categories", java.util.List.of(Map.of("key", "messages", "tokens", 1_000)));
+        HarnessSession cli = new HarnessSession();
+        cli.setNotebookId(7L);
+        cli.setClientSessionId("20261117-101010-abcd");
+        when(mapper.selectOne(any())).thenReturn(cli);
+        owns(1L, 7L);
+        assertEquals(Map.of("stored", true, "notebookId", 7L), service.reportContextUsage(1L, "20261117-101010-abcd", usage));
+        verify(ai).saveReportedContextUsage(1L, 7L, usage, "cli");
+
+        // 没有这段会话：不建、不存（前面已经存过一次：这里要的是「总共只那一次」）
+        when(mapper.selectOne(any())).thenReturn(null);
+        assertEquals(Map.of("stored", false), service.reportContextUsage(1L, "20261117-101010-abcd", usage));
+        verify(ai, times(1)).saveReportedContextUsage(anyLong(), anyLong(), any(), any());
+
+        // 绑定的对话已经删了：不存
+        when(mapper.selectOne(any())).thenReturn(cli);
+        notOwned(1L, 7L);
+        assertEquals(Map.of("stored", false), service.reportContextUsage(1L, "20261117-101010-abcd", usage));
+        verify(ai, times(1)).saveReportedContextUsage(anyLong(), anyLong(), any(), any());
+
+        // 会话 id 不合规：直接拒
+        org.junit.jupiter.api.Assertions.assertThrows(BusinessException.class, () -> service.reportContextUsage(1L, "../x", usage));
     }
 
     @Test

@@ -92,7 +92,8 @@ struct LocalRunRequest {
         guard let token = body["token"] as? String, token.range(of: "^zqp_[A-Za-z0-9_-]{16,200}$", options: .regularExpression) != nil else {
             return (nil, "没拿到本机代码的登录令牌")
         }
-        let command = (body["command"] as? String).flatMap { ["init", "review"].contains($0) ? $0 : nil }
+        // context（第二百六十九轮）：只算这段会话的上下文占用，可以不带话；宿主只读记录，不调模型
+        let command = (body["command"] as? String).flatMap { ["init", "review", "context"].contains($0) ? $0 : nil }
         let message = (body["message"] as? String) ?? ""
         if message.isEmpty && command == nil { return (nil, "没有要做的事") }
         if message.count > maxMessage { return (nil, "这句话太长了") }
@@ -287,7 +288,7 @@ final class LocalAgent {
 
     /// 交给宿主的那一行。要紧的字段只从外壳来：根目录、家目录、服务器、联网、时间和轮数
     static func payload(_ req: LocalRunRequest, root: String, config: Config) -> [String: Any] {
-        let write = req.level != "READ" && req.command != "review"
+        let write = req.level != "READ" && req.command != "review" && req.command != "context"
         return [
             "type": "run", "root": root, "home": config.home, "message": req.message, "history": req.history,
             "command": req.command ?? NSNull(), "sessionId": req.sessionId ?? NSNull(),

@@ -16,7 +16,7 @@ import { Api, ApiError } from './api.js';
 import { DirectModel } from './direct.js';
 import { followedModels, followedSummary, legacyModelId } from './local-gateway.js';
 import { StepLog } from './steps.js';
-import { archiveStep, archiveTurn, cacheNote, compactNow, contextUsageOf, flushArchive, hostName, recordGoal, runGoal, runTurn, setMode, statsNote, TurnBusyError, usageNote, workOf } from './agent.js';
+import { archivedContextUsage, archiveStep, archiveTurn, cacheNote, compactNow, contextUsageOf, flushArchive, hostName, pushContextUsage, recordGoal, runGoal, runTurn, setMode, statsNote, TurnBusyError, usageNote, workOf } from './agent.js';
 import { contextNotes } from './context-usage.js';
 import { contextBarLines } from './render/context-bar.js';
 import { Inbox } from './steer.js';
@@ -506,6 +506,8 @@ export function resumeInto(ctx, id) {
   ctx.store.touch(id);
   if (!ctx.exec) replayTranscript(ctx.ui, said, { verbose: ctx.verbose, fullLog: path.relative(ctx.root, ctx.store.file(id)) });
   ctx.ui.note(`· 接着「${loaded.meta.title || '（无标题）'}」这段会话（${loaded.messages.length} 条记录${loaded.broken ? `，${loaded.broken} 行坏了已跳过` : ''}）`);
+  // 应用里那段对话显示同一个数（第二百六十九轮）：刚接上就报一次
+  pushContextUsage(ctx, archivedContextUsage(ctx));
 }
 
 function banner(ctx) {
@@ -1246,6 +1248,8 @@ export async function slash(ctx, text) {
       if (!context.windowKnown) ui.note('· 这个模型没填上下文窗口，按默认算的；它实际更大的话用 /window 设，比如 /window 1m');
       for (const note of contextNotes(context, { serverBudget: ctx.serverBudget })) ui.note(note);
       ui.line(`这次会话：输入约 ${ctx.usage.prompt} token${cacheNote(ctx.usage.prompt, ctx.usage.cached)}，输出约 ${ctx.usage.completion} token`);
+      // 应用里那段对话显示同一个数（第二百六十九轮）：本地记录里的工具调用、结果、图片，服务器上数不到
+      pushContextUsage(ctx, context);
       if (!ctx.api) { ui.note('（直连模式：用量只在本地算，服务器上没有记录）'); return null; }
       try {
         const u = await ctx.api.get('/api/harness/usage');

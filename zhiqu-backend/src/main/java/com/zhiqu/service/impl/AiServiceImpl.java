@@ -3589,6 +3589,19 @@ public class AiServiceImpl implements AiService {
                 texts, config.getContextWindowTokens(), 0, 0, 0);
     }
 
+    @Override
+    public void saveReportedContextUsage(Long userId, Long notebookId, Object contextUsage, String source) {
+        Map<String, Object> usage = ChatContextUsage.sanitize(contextUsage);
+        AiConversation conversation = usage == null ? null : getConversation(userId, notebookId);
+        if (conversation == null) {
+            return;   // 这段会话从没存过档：不建对话
+        }
+        // 报到「现在最新这条」为止（按消息号判）：之后又在应用里说过话（id 更大）这份就过期。
+        // 不能只按时间判 —— 库里消息时间是秒级、报告时间是微秒级，同一秒里后说的话看起来更早（第二百六十九轮真跑照出来的）。
+        AiMessage newest = newestMessage(userId, conversation.getId());
+        saveLastContextUsage(conversation.getId(), userId, usage, source, newest == null ? null : newest.getId());
+    }
+
     /** 代码工具循环收尾、命令行存档、桌面本机一轮：把报来的占用按对话存一份（只改这一列）。存不上不影响回答。 */
     private void saveLastContextUsage(Long conversationId, Long userId, Map<String, Object> usage, String source, Long uptoMessageId) {
         if (usage == null) {

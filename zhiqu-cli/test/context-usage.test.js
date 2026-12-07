@@ -9,12 +9,16 @@ import { CATEGORIES, contextUsageFromTokens, DEFAULT_WINDOW, splitMessages } fro
 import { contextBarLines, contextSegments } from '../src/render/context-bar.js';
 import { displayWidth } from '../src/render/term.js';
 import { estimateMessages, estimateTokens, IMAGE_TOKENS } from '../src/compact.js';
-import { slash } from '../src/cli.js';
+import { resumeInto, slash } from '../src/cli.js';
 import { SessionStore } from '../src/session.js';
 import { LocalTools } from '../src/tools/local.js';
 import { PassThrough } from 'node:stream';
 import readline from 'node:readline';
 import { createBridge, runHosted } from '../src/host/code-host.js';
+import { openAppSession } from '../src/handoff.js';
+import { startFakeHarness } from './fixtures/fake-harness.js';
+import fs from 'node:fs';
+import path from 'node:path';
 import { fakeUi, tmpdir, write } from './helpers.js';
 
 function makeCtx({ window = 64_000, known = true } = {}) {
@@ -73,6 +77,42 @@ test('窗口：模型没填上下文窗口时按默认算并在 /usage 里说明
   const b = makeCtx({ window: 128_000 });
   await slash(b, '/usage');
   assert.ok(!/按默认/.test(b.ui.text()), b.ui.text());
+});
+
+test('/usage：把现在的上下文占用报给服务器（应用里那段对话显示同一个数）；报不上去不影响 /usage；直连模式不发', async () => {
+  const ctx = makeCtx({ window: 100_000 });
+  ctx.messages.push({ role: 'user', content: '你好' }, { role: 'assistant', content: '在' });
+  const posts = [];
+  ctx.api = { post: async (p, body) => { posts.push([p, body]); return { stored: true }; }, get: async () => { throw new Error('没有这个接口'); } };
+  await slash(ctx, '/usage');
+  assert.equal(posts.length, 1, '没有把占用报给服务器');
+  assert.equal(posts[0][0], `/api/harness/sessions/${ctx.session.id}/context`);
+  assert.deepEqual(posts[0][1].contextUsage, contextUsageOf(ctx), '报的不是 /usage 画的这一份');
+
+  const broken = makeCtx({ window: 100_000 });
+  broken.api = { post: async () => { throw new Error('服务器不在'); }, get: async () => { throw new Error('服务器不在'); } };
+  await slash(broken, '/usage');
+  assert.match(broken.ui.text(), /上下文占用/, '报不上去不该让 /usage 出不来');
+
+  const direct = makeCtx({ window: 100_000 });
+  await slash(direct, '/usage');
+  assert.match(direct.ui.text(), /直连模式/);
+});
+
+test('恢复会话时也报一次（第二百六十九轮）：应用里打开这段对话就是命令行 /usage 的数', () => {
+  const root = tmpdir();
+  const ctx = makeCtx({ root });
+  const first = ctx.store.create();
+  ctx.store.append(first.id, { type: 'message', message: { role: 'user', content: '第一段' } });
+  ctx.store.append(first.id, { type: 'message', message: { role: 'assistant', content: '好' } });
+  const posts = [];
+  ctx.api = { post: async (p, body) => { posts.push([p, body]); return {}; } };
+  ctx.session = ctx.store.create();
+  ctx.messages = [];
+  resumeInto(ctx, first.id);
+  assert.equal(posts.length, 1, '恢复会话时没有报一次');
+  assert.equal(posts[0][0], `/api/harness/sessions/${first.id}/context`);
+  assert.deepEqual(posts[0][1].contextUsage, contextUsageOf(ctx));
 });
 
 test('长条：按占用比例填；非零的类别至少一格；各类格数加起来等于填的格数；超了不越界', () => {
@@ -169,6 +209,38 @@ test('代码模式宿主：收尾时把上下文占用一起交回 —— 五类
   assert.ok(by.tools > 0, '工具表要算进去');
   assert.ok(by.toolCalls > 0, '读过文件：工具结果要算进「工具调用与结果」');
   assert.ok(by.system > 0 && by.messages > 0);
+});
+
+test('宿主的 context 命令（第二百六十九轮）：只读会话记录算占用，不调模型、不写任何东西；没有记录就说没有', async () => {
+  const server = await startFakeHarness();
+  const root = tmpdir();
+  const home = tmpdir();
+  try {
+    const run = (sessionId) => runHosted(fakeBackend([{ text: '不该调模型' }]), { type: 'run', root, home, message: '', history: [], command: 'context',
+      sessionId, canShell: false, level: 'READ', model: { id: 1 },
+      local: { server: server.url, token: 'zqp_' + 'a'.repeat(24) } });
+
+    // 没有这段会话的记录：照实说，文件夹里不留任何东西
+    const missing = await run('no-such-session');
+    assert.match(missing.error, /没有这段会话的记录/);
+    assert.equal(missing.contextUsage, null);
+    assert.ok(!fs.existsSync(path.join(root, '.zhiqu', 'sessions', 'no-such-session.jsonl')), '没有记录却建了一份');
+
+    // 有记录：数出来，文件一个字都没多
+    openAppSession(root, 's1', [{ role: 'user', content: '读一下 a.txt' }, { role: 'assistant', content: '读完了' }]);
+    const file = path.join(root, '.zhiqu', 'sessions', 's1.jsonl');
+    const before = fs.readFileSync(file, 'utf8');
+    const result = await run('s1');
+    assert.equal(result.error, null);
+    assert.ok(result.contextUsage, '没有交回上下文占用');
+    const by = Object.fromEntries(result.contextUsage.categories.map((c) => [c.key, c.tokens]));
+    assert.ok(by.messages > 0 && by.system > 0 && by.tools > 0, JSON.stringify(by));
+    assert.equal(result.contextUsage.window, 64_000, '窗口跟的是服务器给的那个模型（假服务器里是 64K）');
+    assert.equal(fs.readFileSync(file, 'utf8'), before, '只读的命令不该往会话记录里写东西');
+    assert.ok(!server.requests.some((r) => r.route === 'POST /api/harness/model/stream'), '只算占用却调了模型');
+  } finally {
+    await server.close();   // 断言抛了也要关：不然这个进程不退出，后面全挂住
+  }
 });
 
 test('/usage：先弹上下文占用的框（长条 + 每类说明），原来的会话 / 今天用量还在；长条画的是现在的上下文，不是累计输入', async () => {

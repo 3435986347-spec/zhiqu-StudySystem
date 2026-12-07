@@ -2541,12 +2541,23 @@ export function resetArchive(ctx) {
  * 存档进服务器的只有人说的和最后回的文字，工具调用与结果不在里面，应用照聊天记录估会比 /usage 小一大截。
  * ctx 不全（测试里的最小 ctx）时算不出来：就不带这一项，不挡存档。
  */
-function archivedContextUsage(ctx) {
+export function archivedContextUsage(ctx) {
   try {
     return contextUsageOf(ctx);
   } catch {
     return null;
   }
+}
+
+/**
+ * 把这段会话现在的上下文占用报给服务器（第二百六十九轮）：/usage 和恢复会话时各报一次 ——
+ * 应用里那段对话就显示同一个数（本地记录里的工具调用、结果、图片，服务器上数不到）。
+ * 服务器上还没有这段会话的存档就不建、不存；报不上去不影响用。
+ */
+export function pushContextUsage(ctx, usage) {
+  if (!ctx.api || !ctx.session || ctx.archiveDisabled || !usage) return Promise.resolve();
+  return ctx.api.post(`/api/harness/sessions/${encodeURIComponent(ctx.session.id)}/context`, { contextUsage: usage }, { timeoutMs: 10_000 })
+    .catch(() => {});
 }
 
 export function archiveTurn(ctx, userText, result) {

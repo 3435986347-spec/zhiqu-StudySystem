@@ -316,6 +316,13 @@ public class HarnessController {
                 body.get("contextUsage")));
     }
 
+    /** 命令行报这段会话现在的上下文占用（/usage、恢复会话时）。不建会话、不建对话；认不出的占用不存。 */
+    @PostMapping("/sessions/{sessionId}/context")
+    public Result<Map<String, Object>> reportContext(@PathVariable String sessionId, @RequestBody(required = false) Map<String, Object> body) {
+        return Result.success(sessions.reportContextUsage(SecurityUtils.getCurrentUserId(), sessionId,
+                body == null ? null : body.get("contextUsage")));
+    }
+
     @GetMapping("/usage")
     public Result<Map<String, Object>> usage() {
         Long userId = SecurityUtils.getCurrentUserId();

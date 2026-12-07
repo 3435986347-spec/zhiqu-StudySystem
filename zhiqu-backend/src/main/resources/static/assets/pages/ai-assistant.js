@@ -444,7 +444,7 @@ function chooseEffort(effort) {
 // 数从后端来（GET /ai/context）：普通聊天它照真正发请求的那一套估；命令行 / 宿主报过的那份还成立时直接给那份。
 // 每段对话一份，切到哪段取哪段；宿主刚交回的那份只做即时显示，下一次取数就被后端那份盖掉。
 var CTX_RING = 43.98;   // 圆圈那一圈的周长（r = 7）：灰色那一段画多长
-var ctxUsage = { byKey: {}, errorByKey: {} };
+var ctxUsage = { byKey: {}, errorByKey: {}, localByKey: {}, localAskedAt: {} };
 /** 本机对话在服务器上找不到时说的那句话。 */
 var LOCAL_ONLY_REASON = '这段对话的记录只在这台电脑的项目文件夹里，服务器上没有它的存档。';
 /**
@@ -573,7 +573,10 @@ function contextPanelHtml(usage, note) {
 /** 圆圈和按钮上的字跟着现在这段对话的数据走；面板开着才重画里面的内容（ringOnly：只换圆圈和字，不动面板）。 */
 function paintContextUsage(ringOnly) {
   var panel = $('#zq-ctx-panel'), name = $('#zq-ctx-name'), ring = $('#zq-ctx-ring');
-  var key = ctxKey(), usage = ctxUsage.byKey[key], error = ctxUsage.errorByKey[key] || '';
+  var key = ctxKey();
+  // 本机对话：宿主算的那份优先（第二百六十九轮）—— 它读的是项目里那份会话记录，和命令行 /usage 同一个口径
+  var usage = (key.indexOf('local:') === 0 && ctxUsage.localByKey[key]) || ctxUsage.byKey[key];
+  var error = ctxUsage.errorByKey[key] || '';
   var ok = !!(usage && usage.available !== false);
   var known = ok && !!usage.windowKnown;
   if (name) name.textContent = ok ? (known ? fmtCtxPercent(usage.used, usage.window) : '约 ' + fmtCtxTokens(usage.used)) : '上下文';
@@ -623,17 +626,43 @@ async function toggleContextPanel() {
   if (wsMenuOpen && wsMenuOpen.menu === panel) { closeWorkspaceMenu(); return; }
   openWorkspaceMenu(panel, btn, '.zq-ctx-none');
   var key = ctxKey();
-  if (ctxUsage.byKey[key] || ctxUsage.errorByKey[key]) paintContextUsage();
+  if (ctxUsage.byKey[key] || ctxUsage.localByKey[key] || ctxUsage.errorByKey[key]) paintContextUsage();
   else panel.innerHTML = '<p class="zq-ctx-note">正在算…</p>';
   refreshContextUsage().catch(function () { /* 圆圈不更新而已 */ });
+  askLocalContext(key).catch(function () { /* 问不到本机宿主就照服务器那份 */ });
 }
 
 /** 宿主（代码模式）跑完时交回的上下文占用：按对话记，别的对话的数不会画到这一段里；下一次取数后端会给权威的那份。 */
 function rememberContextUsage(usage, key, source) {
   if (!usage || typeof usage !== 'object' || !Array.isArray(usage.categories)) return;
-  ctxUsage.byKey[key] = Object.assign({}, usage, { reportedBy: source || 'host' });
+  var row = Object.assign({}, usage, { reportedBy: source || 'host' });
+  if (source === 'desktop' && String(key).indexOf('local:') === 0) ctxUsage.localByKey[key] = row;
+  else ctxUsage.byKey[key] = row;
   delete ctxUsage.errorByKey[key];
   paintContextUsage();
+}
+
+/**
+ * 本机对话在应用里显示的占用：问本机宿主要（第二百六十九轮）—— 它读的是项目里那份会话记录，和命令行 /usage 同一个口径
+ * （本地记录里的工具调用、结果、图片，服务器上数不到）。
+ * 外壳旧（不认 context）、宿主正忙、这段会话只在服务器上有：都退回服务器那一份，不挡面板。
+ */
+async function askLocalContext(key) {
+  if (!inDesktop() || !state.transcriptOnly || !state.localChatId || !state.localChatFolder) return;
+  if (ctxUsage.localAskedAt[key] && Date.now() - ctxUsage.localAskedAt[key] < 3000) return;
+  ctxUsage.localAskedAt[key] = Date.now();
+  var modelSel = $('#zq-model');
+  var minted = await api.post('/access-tokens/desktop-code', {});
+  if (!minted || !minted.token) return;
+  var runId = 'ctx-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+  var reply = await localCall({ action: 'run', clientRunId: runId, folder: state.localChatFolder, message: '', history: [],
+    sessionId: state.localChatId, model: modelSel && modelSel.value ? Number(modelSel.value) : null, effort: aiEffort,
+    level: 'READ', userDecision: false, command: 'context', token: minted.token });
+  if (!reply || !reply.runId) return;
+  var result = await waitLocal(reply.runId, {}, function () { return ctxKey() === key; }, 0, null);
+  localCall({ action: 'ack', runId: reply.runId }).catch(function () {});
+  if (ctxKey() !== key) return;
+  if (result && result.contextUsage) rememberContextUsage(result.contextUsage, key, 'desktop');
 }
 async function loadAiModelSelect() {
   var sel = $('#zq-model'); if (!sel) return;
@@ -5352,9 +5381,10 @@ function openLocalChat(id, folderHint) {
     return;
   }
   state.transcriptOnly = true;
-  // 这段记录只在本机：圆圈上要的是它的数，不是上一段对话的（第二百六十九轮）
+  // 这段记录只在本机：圆圈上要的是它的数，不是上一段对话的（第二百六十九轮）；数从本机宿主来（和命令行 /usage 同一个口径）
   paintContextUsage(true);
   refreshContextUsage().catch(function () { /* 圆圈不更新而已 */ });
+  askLocalContext(ctxKey()).catch(function () { /* 问不到本机宿主就照服务器那份 */ });
   state.transcriptMissing = false;
   state.transcriptEarlier = false;
   state.messages = [];

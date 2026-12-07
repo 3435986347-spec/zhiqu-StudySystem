@@ -139,6 +139,9 @@ class AiContextUsageTest {
         String harnessController = Files.readString(Path.of("src/main/java/com/zhiqu/controller/HarnessController.java"));
         assertTrue(harnessController.contains("body.get(\"contextUsage\")"), "存档接口没有收命令行报来的上下文占用");
         String harnessSessions = Files.readString(Path.of("src/main/java/com/zhiqu/service/harness/HarnessSessionService.java"));
+        assertTrue(harnessController.contains("@PostMapping(\"/sessions/{sessionId}/context\")")
+                        && harnessSessions.contains("aiService.saveReportedContextUsage(userId, session.getNotebookId(), contextUsage, \"cli\")"),
+                "没有收命令行 /usage、恢复会话时报来的上下文占用");
         assertTrue(harnessSessions.contains("aiService.appendArchivedMessages(userId, session.getNotebookId(), messages, contextUsage)"),
                 "存档没有把上下文占用交给写消息的那一层");
         assertTrue(impl.contains("Map<String, Object> usage = ChatContextUsage.sanitize(contextUsage);"), "存档里那份占用没有洗过就存");

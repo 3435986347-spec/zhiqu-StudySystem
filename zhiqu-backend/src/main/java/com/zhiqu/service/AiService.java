@@ -58,6 +58,14 @@ public interface AiService {
      */
     List<Long> appendArchivedMessages(Long userId, Long notebookId, List<Map<String, Object>> messages, Object contextUsage);
 
+    /**
+     * 把外面报来的上下文占用按对话存一份（第二百六十九轮：命令行 /usage、恢复会话时推来的那份）。
+     * 对话还不存在（这段会话从没存过档）就什么都不做 —— 报一次占用不该凭空建一段对话。认不出的占用也不存。
+     *
+     * @param source 谁报的（cli / host / desktop / chat）
+     */
+    void saveReportedContextUsage(Long userId, Long notebookId, Object contextUsage, String source);
+
     /** 同上，不带上下文占用（老的调用方）。 */
     default List<Long> appendArchivedMessages(Long userId, Long notebookId, List<Map<String, Object>> messages) {
         return appendArchivedMessages(userId, notebookId, messages, null);

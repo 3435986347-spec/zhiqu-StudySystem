@@ -88,7 +88,9 @@ test('/resume 挑一段应用的对话：这里开一份同 id 的记录（摘�
 
   ctx.local.root = root;
   await archiveTurn(ctx, '命令行接着问', { finalText: '接着答' });
-  assert.deepEqual(ctx.api.posts.map((p) => p.pathname), ['/api/harness/sessions/app-12/messages'], '存档没回原来那个对话');
+  // 恢复会话时会先报一次上下文占用（第二百六十九轮），存档照旧回原来那个对话
+  assert.deepEqual(ctx.api.posts.map((p) => p.pathname),
+    ['/api/harness/sessions/app-12/context', '/api/harness/sessions/app-12/messages'], '存档没回原来那个对话');
 
   // 之后桌面应用在这个文件夹里接着这段对话：对过账的不再补一遍
   const again = openAppSession(root, 'app-12', [{ role: 'user', content: '【前情摘要】\nSUMMARY-OF-EARLIER-TALK' }, ...HANDOFF[12].messages,

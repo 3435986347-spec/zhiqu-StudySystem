@@ -352,10 +352,13 @@ export async function runHosted(bridge, run, { detectBox = detectSandbox } = {})
     }
     return null;
   };
+  // context（第二百六十九轮）：只算这段会话现在的上下文占用 —— 不调模型、不跑工具、不写任何东西
+  const contextOnly = run.command === 'context';
   const controller = new AbortController();
   // 时间预算：0 / 没填 = 不限（用户 2026-11-12）。真正兜住「卡死」的是单次模型调用的读超时和用户自己的停，
   // 不是这一轮的墙钟 —— 到点掐断只会留下半成品，下一次还得从头再来。
-  const timer = Number(run.timeoutMs) > 0 ? setTimeout(() => controller.abort(), Number(run.timeoutMs)) : null;
+  const timer = Number(run.timeoutMs) > 0 ? setTimeout(() => controller.abort(), Number(run.timeoutMs))
+    : contextOnly ? setTimeout(() => controller.abort(), 60_000) : null;   // 只算占用也要有上限：卡住会挡住后面的每一轮
   // 外壳叫停（桌面版）：和到点一样中断，照实交 result。后端起的那一份、测试里的假桥没有这个方法
   let stopped = false;
   if (typeof bridge.onStop === 'function') bridge.onStop(() => { stopped = true; controller.abort(); });
@@ -367,14 +370,28 @@ export async function runHosted(bridge, run, { detectBox = detectSandbox } = {})
   let reviewed = null;
   let turn = null;
   // /init、/review 要项目文件夹：页面已经拦过，这里是最后一道（生成到产物时根目录是临时空间，没什么可看、写了也没人读）
-  const command = run.command === 'init' || run.command === 'review' ? run.command : null;
-  const needsFolder = command && run.artifact;
+  const command = run.command === 'init' || run.command === 'review' || run.command === 'context' ? run.command : null;
+  const needsFolder = (command === 'init' || command === 'review') && run.artifact;
   // 有记录的（桌面应用给了这段对话的 id）：记录在 .zhiqu/sessions/，前面的对话从记录里来；没有的照旧拍扁问答。
   // 存档（archiveDisabled）照旧关着：这一轮的问答由页面存进那个对话，这里再存一份就重了
   const sessionId = appSessionId(run, desktop);
   let opened = null;
   let lock = null;
-  if (sessionId) {
+  if (contextOnly) {
+    // 只读项目里那份会话记录（不拿锁、不建记录、不对账）：没有就说没有
+    let loaded = null;
+    if (sessionId) {
+      try { loaded = new SessionStore(local.root).load(sessionId); } catch (e) { loaded = null; }
+    }
+    if (!loaded) {
+      if (timer) clearTimeout(timer);
+      if (typeof bridge.onSay === 'function') bridge.onSay(null);
+      if (typeof bridge.onStop === 'function') bridge.onStop(null);
+      return { type: 'result', text: '', conclusion: '', context: '', drafts: [], writeCalls: 0, usage: ctx.usage, contextUsage: null,
+        rounds: 0, leftover: inbox.close(), aborted: false, error: '这个文件夹里没有这段会话的记录' };
+    }
+    Object.assign(ctx, { session: loaded.meta, messages: loaded.messages, todos: loaded.todos || [] });
+  } else if (sessionId) {
     // 一轮的锁（第二步）：在动记录之前拿 —— 命令行正在这段会话里跑一轮时，连对账、补前情都不能往里写
     try { lock = new SessionStore(local.root).lockTurn(sessionId, 'app'); } catch (e) { ui.note(`（会话记录打不开，这一轮不记：${e.message}）`); }
     if (lock && lock.busy) {
@@ -394,7 +411,8 @@ export async function runHosted(bridge, run, { detectBox = detectSandbox } = {})
   if (opened) Object.assign(ctx, { store: opened.store, session: opened.session, messages: opened.messages, todos: opened.todos, lockWho: 'app', heldLock: lock });
   // 本机的小索引（第一百四十七轮）：这段对话的记录在这个文件夹里 —— 命令行在别的文件夹里 /resume 它时据此指路。
   // 用外壳给的家目录（宿主自己的 HOME 是这一轮的空目录）
-  if (opened) recordAppFolder(path.join(run.home, '.zhiqu', 'app-sessions.json'), sessionId, local.root);
+  if (contextOnly) { /* 上面已经装好了 */ }
+  else if (opened) recordAppFolder(path.join(run.home, '.zhiqu', 'app-sessions.json'), sessionId, local.root);
   else ctx.messages = historyBlock(run.history);
   const before = ctx.messages.length;
   try {
@@ -412,6 +430,7 @@ export async function runHosted(bridge, run, { detectBox = detectSandbox } = {})
       // 审查的结论放回会话（和命令行的 /review 一样），之后接着说「修第 1 条」才接得上
       if (ctx.store) recordExchange(ctx, String(run.message || '/review'), reviewed);
     }
+    else if (contextOnly) { /* 只算占用：不调模型、不跑工具 */ }
     else turn = await runTurn(ctx, command === 'init' ? initPrompt(fs.existsSync(path.join(local.root, 'ZHIQU.md'))) : String(run.message || ''), { signal: controller.signal, inbox });
   } catch (e) {
     // 桌面版的令牌失效（过期 / 撤销）：命令行那句「请运行 zhiqu login」在这里没用
@@ -425,6 +444,13 @@ export async function runHosted(bridge, run, { detectBox = detectSandbox } = {})
     if (lock && lock.release) lock.release();
     // 后台命令随这一轮收掉（桌面版：这个进程交完结果就退，留下的就没人管了；后端那一份由后端收）
     if (desktop && local.jobs) local.jobs.stopAll();
+  }
+  if (contextOnly) {
+    // 交给页面的只有这一份占用：和命令行 /usage 同一个口径（系统提示、工具表、历史、工具调用与结果、图片）
+    const aborted = controller.signal.aborted;
+    return { type: 'result', text: '', conclusion: '', context: '', drafts: [], writeCalls: 0, usage: ctx.usage,
+      contextUsage: aborted ? null : contextUsageOf(ctx), rounds: 0, leftover: inbox.close(), aborted: false,
+      error: aborted ? '算不出来：本机代码助手超时了' : null };
   }
   const last = [...ctx.messages].reverse().find((m) => m.role === 'assistant' && !(m.tool_calls || []).length);
   const text = reviewed != null ? reviewed : last ? String(last.content || '') : '';
