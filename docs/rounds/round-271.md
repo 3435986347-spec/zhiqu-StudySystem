@@ -29,6 +29,24 @@
 - 红：不改打包脚本时，真机上「包里的 zhiqu-cli/skills 不在」→ 红。
 - 绿：改完重新打包，`logic` / `agent` / `web` / `update` 四个用例全绿。
 
+## UI / UX 对着 macOS 逐条看过（用户 2026-12-07 追加的要求）
+
+两个平台跑的是**同一份网站**（`zhiqu-backend/src/main/resources/static/`，同一套静态资源、同一套前端代码）—— 页内 UI/UX 天然一致。
+平台自己那层外壳逐条对过：
+
+| | macOS | Windows |
+|---|---|---|
+| 主窗口 | 无边框（`fullSizeContentView` + 顶部拖拽条） | 系统标题栏（图标、标题、最小化 / 最大化 / 关闭都是系统的） |
+| 迷你胶囊 | `NSPanel`：无边框、透明、`canJoinAllSpaces`、不抢焦点 | 无边框 Form + DWM 透明、TopMost、`ShowWithoutActivation`（不抢焦点）、原生拖动、记位置 |
+| 胶囊内容 | 发布版 `mini.html` | **同一份**发布版 `mini.html`（实机截图：一样的深色胶囊、一样的 25:00 / 开始专注 / 展开） |
+| 系统通知 | `UNUserNotificationCenter` 横幅 | `NotifyIcon` 气泡（托盘图标一直挂着，点它回主窗 —— 对应 macOS 的 Dock 图标） |
+| 选文件 / 选文件夹 | 系统面板（`NSOpenPanel`） | 系统对话框（`FolderBrowserDialog` / WebView2 自带） |
+| 站外链接 | 系统浏览器 | 系统浏览器 |
+| 下载 | 保存面板（NSSavePanel，存到用户选的地方） | WebView2 默认下载条（存到「下载」目录） |
+
+差别只剩三处**平台习惯**（无边框窗口、下载走保存面板、胶囊的实现），不是功能差异。
+Windows 侧实机截图：主窗口起应用对着本机假站截的（图标、标题、侧栏、页面都对）；胶囊用检查程序里那张。
+
 ## 不做
 
 - 不改网页版（服务器那份）：`hostSkills` 只给桌面本机用，网页宿主从别的目录找 skill。

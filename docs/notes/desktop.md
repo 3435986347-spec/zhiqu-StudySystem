@@ -154,6 +154,10 @@ dmg 一百多 MB，超过 GitHub 单个文件的上限，也不能进 `static/`�
   现在：auto 档断言「直接落盘 + 没有草稿」，另补 manual 档（WRITE）的对照（只成草稿、确认后才落盘）；
   **每个场景一个自己的项目文件夹**（同一文件夹里前一段没做完的状态卡会被下一段接进来 —— 第一百四十一轮「下一轮接着做」，是设计好的，别让场景互相继承）；
   页面报错要看得见（原来两处等待只看到「超时」）。`logic` / `agent` / `web` / `update` 四个用例全绿。
+- **两个平台的 UI / UX 对着看过了**（第二百七十一轮）：页内 UI/UX 天然一致 —— 两边跑的是同一份网站（`zhiqu-backend/src/main/resources/static/`）。
+  平台自己那层：迷你胶囊用**同一份发布版 `mini.html`**（实机截图：一样的深色胶囊、一样的 25:00 / 开始专注 / 展开）；系统通知分别是
+  `UNUserNotificationCenter` 与 `NotifyIcon`（托盘图标一直挂着，点它回主窗 —— 对应 macOS 的 Dock 图标）；选文件夹 / 选文件都走系统面板；
+  站外链接都交给系统浏览器。剩下的差别是三处平台习惯：无边框窗口 vs 系统标题栏、下载走保存面板 vs WebView2 默认下载条、胶囊的实现。
 - **内置 skill 要跟着进包**（第二百七十一轮）：桌面本机一轮靠 `zhiqu-cli/src/host/code-host.js` 的 `hostSkills` 读**包根下的 `skills/`**
   （`zhiqu-cli/src/skills.js` 的 `BUILTIN_SKILLS_DIR = new URL('../skills', import.meta.url)`）。两个打包脚本原来只拷 `package.json` + `src`，
   包里没有 `skills/` → `scan()` 对不存在的目录返回空（**不报错**）→ 桌面上一个内置 skill 都没有，模型也不知道自己会什么，
