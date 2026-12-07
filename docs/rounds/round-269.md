@@ -100,4 +100,10 @@
 
 - **本机-only 的会话**（没存档到服务器的：直连模式、存档没发出去）要显示真实占比，得让外壳放行一个新的 `context` 命令（`LocalAgent.swift` / `LocalAgent.cs` 现在只认 init / review，且拒绝空消息），要改两个外壳并重打桌面应用。**用户 2026-12-07 定了：先不做，这一轮到此为止**；现在面板照实说「这段对话的记录只在这台电脑的项目文件夹里，服务器上没有它的存档」。
 - 上一轮提到的一处可疑没动：在「本机对话」里发代码命令时，`sendDesktopTurn` 算的会话 id 是 `app-<对话号>` 而不是这段本机对话自己的 id（`ai-assistant.js` 的 `sendDesktopTurn`），没跑过，要修得先确认。
-- **没有提交、没有推送、没有部署、没有发 npm、没有重打桌面应用**。网页要部署、命令行要发 npm、桌面应用要重打才到用户手里；应用里那份报告在桌面应用里要重打才有（网页版部署后即有）。
+## 发布与部署（用户 2026-12-07 授权）
+
+- npm：用户发布了 `zhiqu@1.1.1`（从工作区发布，包含本轮命令行改动）；`npm view zhiqu version` = 1.1.1。
+- Git：提交 `7b4d1d55`（本轮）、`be2e3562`（版本号 1.1.1）已推送 `origin/master`。
+- 桌面应用：`1.9.14` 已重打（安装包里 `zhiqu-cli` 为 1.1.1，含本轮 `archivedContextUsage`），sha256 `361fdb9b840d7e394f34cc6c132b6f780c96cbb20d6c4b2a3443889e480ea56a`，已上传；`/api/desktop/downloads` 的 `macos.version` = 1.9.14。
+- 后端：已部署（先确认 npm 有 1.1.1 再编译部署，`ENABLE_PINGLET=0`）；线上 `/api/harness/meta` 的 `cliLatest` = 1.1.1，页面缓存令牌 `20261205-r273`，网站 200、服务 `active`。
+
