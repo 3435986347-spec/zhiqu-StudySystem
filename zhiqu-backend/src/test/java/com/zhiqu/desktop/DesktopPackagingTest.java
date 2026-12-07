@@ -145,6 +145,26 @@ class DesktopPackagingTest {
         assertFalse(Files.exists(Path.of("src", "main", "java", "com", "zhiqu", "cli")), "com.zhiqu.cli 还在");
     }
 
+    /**
+     * 第二百七十一轮：内置 skill（{@code zhiqu-cli/skills}）要跟着进两个桌面应用的包。
+     * 桌面本机一轮靠 {@code code-host.js} 的 {@code hostSkills} 读包根下的 {@code skills/}；
+     *包里没有它的时候 {@code scan()} 对不存在的目录直接返回空（不报错）——
+     * 桌面上就一个内置 skill 都没有，模型也不知道自己会什么，而命令行（npm 包）是有的。
+     */
+    @Test
+    @DisplayName("两个桌面应用的包都要带内置 skill（zhiqu-cli/skills）")
+    void 包里带内置skill() throws IOException {
+        String mac = read(NATIVE_SCRIPT);
+        assertTrue(mac.contains("hdiutil create"), "扫到的不是打包脚本 —— 空扫会假绿");
+        assertTrue(mac.contains("zhiqu-cli/skills") && mac.contains("Resources/zhiqu-cli/skills"),
+                "macOS 打包脚本没把 zhiqu-cli/skills 带进应用包");
+        String win = read(Path.of("..", "deploy", "desktop", "package-windows-native.ps1"));
+        assertTrue(win.contains("zhiqu-local.zip"), "扫到的不是 Windows 打包脚本 —— 空扫会假绿");
+        assertTrue(win.contains("zhiqu-cli\\skills"), "Windows 打包脚本没把 zhiqu-cli\\skills 带进包里");
+        String npm = read(Path.of("..", "zhiqu-cli", "package.json"));
+        assertTrue(npm.contains("\"skills\""), "npm 包里没有 skills —— 命令行和桌面就对不上了");
+    }
+
     private static String read(Path path) throws IOException {
         String text = Files.readString(path, StandardCharsets.UTF_8);
         StringBuilder out = new StringBuilder();

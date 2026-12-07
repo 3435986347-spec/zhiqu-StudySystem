@@ -52,6 +52,9 @@ try {
     Copy-Item $official (Join-Path $payload "node") -Recurse -Force
     Copy-Item (Join-Path $Root "zhiqu-cli\package.json") (Join-Path $payload "zhiqu-cli\package.json") -Force
     Copy-Item (Join-Path $Root "zhiqu-cli\src") (Join-Path $payload "zhiqu-cli\src") -Recurse -Force
+    # 内置 skill（第二百七十一轮）：桌面本机一轮靠 code-host.js 的 hostSkills 读包根下的 skills/。
+    # 不带的话 scan() 对不存在的目录返回空（不报错）—— 桌面上一个内置 skill 都没有，模型不知道自己会什么。
+    Copy-Item (Join-Path $Root "zhiqu-cli\skills") (Join-Path $payload "zhiqu-cli\skills") -Recurse -Force
     $hostPath = Join-Path $payload "zhiqu-cli\src\host\code-host.js"
     & $nodeExe --check $hostPath
     Assert-Exit "CLI 语法检查"

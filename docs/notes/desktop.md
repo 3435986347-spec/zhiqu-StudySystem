@@ -154,6 +154,10 @@ dmg 一百多 MB，超过 GitHub 单个文件的上限，也不能进 `static/`�
   现在：auto 档断言「直接落盘 + 没有草稿」，另补 manual 档（WRITE）的对照（只成草稿、确认后才落盘）；
   **每个场景一个自己的项目文件夹**（同一文件夹里前一段没做完的状态卡会被下一段接进来 —— 第一百四十一轮「下一轮接着做」，是设计好的，别让场景互相继承）；
   页面报错要看得见（原来两处等待只看到「超时」）。`logic` / `agent` / `web` / `update` 四个用例全绿。
+- **内置 skill 要跟着进包**（第二百七十一轮）：桌面本机一轮靠 `zhiqu-cli/src/host/code-host.js` 的 `hostSkills` 读**包根下的 `skills/`**
+  （`zhiqu-cli/src/skills.js` 的 `BUILTIN_SKILLS_DIR = new URL('../skills', import.meta.url)`）。两个打包脚本原来只拷 `package.json` + `src`，
+  包里没有 `skills/` → `scan()` 对不存在的目录返回空（**不报错**）→ 桌面上一个内置 skill 都没有，模型也不知道自己会什么，
+  而命令行（npm 包的 `files` 里有 `"skills"`）是有的。现在两个脚本都把 `zhiqu-cli/skills` 一起打进去（24 KB）。
 - **macOS 的「宿主退了、等 2 秒就不等了」那道兜底，Windows 不抄**（`macos-shell/LocalAgent.swift` 的 `exited(_:_:)`）：Windows 上碰不到 ——
   管道的写端只有宿主自己拿着，node 在 Windows 上给每个子进程建 job object，宿主一死连孙子一起收（实测：宿主退出后孙子写不出标记），
   命令行的子进程又是 `stdio: 'pipe'`（自己的管道）。照抄是抄一条走不到的路。

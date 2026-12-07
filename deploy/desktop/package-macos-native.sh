@@ -39,8 +39,11 @@ echo "    node     $(du -sh "$APP/Contents/Resources/node" | cut -f1)（$("$APP/
 mkdir -p "$APP/Contents/Resources/zhiqu-cli"
 cp "$ROOT/zhiqu-cli/package.json" "$APP/Contents/Resources/zhiqu-cli/package.json"
 cp -R "$ROOT/zhiqu-cli/src" "$APP/Contents/Resources/zhiqu-cli/src"
+# 内置 skill（第二百七十一轮）：桌面本机一轮靠 code-host.js 的 hostSkills 读包根下的 skills/。
+# 不带的话 scan() 对不存在的目录返回空（不报错）—— 桌面上一个内置 skill 都没有，模型不知道自己会什么。
+cp -R "$ROOT/zhiqu-cli/skills" "$APP/Contents/Resources/zhiqu-cli/skills"
 "$APP/Contents/Resources/node/bin/node" --check "$APP/Contents/Resources/zhiqu-cli/src/host/code-host.js" || { echo "包里的宿主语法不对"; exit 1; }
-echo "    宿主     $(du -sh "$APP/Contents/Resources/zhiqu-cli" | cut -f1)（zhiqu-cli/src，本机代码助手）"
+echo "    宿主     $(du -sh "$APP/Contents/Resources/zhiqu-cli" | cut -f1)（zhiqu-cli/src + skills，本机代码助手）"
 
 echo "==> 2/5 生成应用图标"
 # 图标是设计稿（第七十二轮：知字图标设计方案），这里按 macOS 图标的版式四周留白做成 iconset。

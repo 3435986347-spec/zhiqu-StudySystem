@@ -189,6 +189,14 @@ namespace Zhiqu.Desktop
                       && File.ReadAllText(Path.Combine(manualRoot, "new.txt"), Utf8) == "draft-content\n", "manual 档的草稿确认后没落盘");
                 Check(!first.Events.Any(e => Json.Stringify(e).Contains(Token)), "token leaked to page");
                 Check(server.Seen.All(s => s.Auth == "Bearer " + Token && !s.Body.Contains(Token)), "token transport");
+                // 第二百七十一轮：内置 skill 要跟着进包，桌面本机这一轮才认得这些本事
+                // （包里没有 skills/ 时，宿主读内置层拿到空 —— 不报错，模型就不知道自己会什么）
+                string skillsDir = Path.Combine(runtime, "zhiqu-cli", "skills");
+                Check(Directory.Exists(skillsDir), "包里的 zhiqu-cli/skills 不在 —— 桌面本机认不到内置 skill");
+                string[] builtins = Directory.GetDirectories(skillsDir).Select(d => Path.GetFileName(d)).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+                Check(builtins.Length >= 8, "包里的内置 skill 太少：" + string.Join(",", builtins));
+                Check(server.Seen.Any(s => builtins.All(n => s.Body.Contains(n))),
+                    "桌面本机这一轮没把内置 skill 写进系统提示：" + string.Join(",", builtins));
                 Check(server.Streams.Count >= 3 && server.Streams[0].Contains("Windows 本机直接运行"), "direct boundary absent from model prompt");
 
                 string deleteRoot = Directory.CreateDirectory(Path.Combine(work, "delete-project")).FullName;
