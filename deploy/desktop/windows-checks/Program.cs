@@ -170,9 +170,23 @@ namespace Zhiqu.Desktop
                 var first = await Turn(agent, request, root, 30000);
                 Check(Text(first.Result, "conclusion") == "WINDOWS-DONE", "agent conclusion " + Json.Stringify(first.Result));
                 Check(File.ReadAllText(Path.Combine(root, "command.txt"), Utf8) == "ok", "direct command did not run");
-                Check(!File.Exists(Path.Combine(root, "new.txt")), "write tool bypassed draft");
-                Check(first.Result["drafts"] is object[], "drafts missing");
-                Check(LocalDrafts.Apply(root, first.Result["drafts"]) == null && File.ReadAllText(Path.Combine(root, "new.txt"), Utf8) == "draft-content\n", "draft confirm");
+                // 第二百五十八轮：auto 档（EXEC）写文件直接落盘，不再生成要用户确认的草稿（命令行 auto 一直是这样）。
+                // 这几条判据以前停在第二百五十八轮之前 —— Windows 的判据从来没在 Windows 上跑过，红了也没人看见。
+                Check(File.ReadAllText(Path.Combine(root, "new.txt"), Utf8) == "draft-content\n", "auto 档没有把文件直接写进磁盘");
+                object autoDrafts = first.Result.ContainsKey("drafts") ? first.Result["drafts"] : null;
+                Check(autoDrafts is object[] && ((object[])autoDrafts).Length == 0, "auto 档还生成了要确认的草稿");
+                // 对照：manual 档（WRITE）照旧只成草稿、磁盘不变，等用户在页面上确认后才落盘
+                string manualRoot = Directory.CreateDirectory(Path.Combine(work, "manual-project")).FullName;
+                var manualBody = RunBody(manualRoot, "MANUAL-DRAFT");
+                manualBody["level"] = "WRITE";
+                var manualRequest = LocalRunRequest.Parse(manualBody, out parseError);
+                Check(manualRequest != null, parseError);
+                var manual = await Turn(agent, manualRequest, manualRoot, 30000);
+                Check(!File.Exists(Path.Combine(manualRoot, "new.txt")), "manual 档直接写了磁盘");
+                object manualDrafts = manual.Result.ContainsKey("drafts") ? manual.Result["drafts"] : null;
+                Check(manualDrafts is object[] && ((object[])manualDrafts).Length == 1, "manual 档没有把改动交给页面确认");
+                Check(LocalDrafts.Apply(manualRoot, manualDrafts) == null
+                      && File.ReadAllText(Path.Combine(manualRoot, "new.txt"), Utf8) == "draft-content\n", "manual 档的草稿确认后没落盘");
                 Check(!first.Events.Any(e => Json.Stringify(e).Contains(Token)), "token leaked to page");
                 Check(server.Seen.All(s => s.Auth == "Bearer " + Token && !s.Body.Contains(Token)), "token transport");
                 Check(server.Streams.Count >= 3 && server.Streams[0].Contains("Windows 本机直接运行"), "direct boundary absent from model prompt");
@@ -193,14 +207,21 @@ namespace Zhiqu.Desktop
                 Check(invalidDelete, "native deletion accepted path traversal id");
                 Log("agent.deleteSession", "record,index,project-retained,id-guard");
 
-                var decisionBody = RunBody(root, "DECIDE-WINDOWS");
+                // 每个场景一个自己的项目文件夹：同一文件夹里，前一段会话没做完时，新的一段会把它的状态卡接进来
+                // （第一百四十一轮「下一轮接着做」）—— 那张卡里带着上一段说过的话，假网关按「请求里有没有 DECIDE」判断就判断错了。
+                string decisionRoot = Directory.CreateDirectory(Path.Combine(work, "decision-project")).FullName;
+                string waitRoot = Directory.CreateDirectory(Path.Combine(work, "wait-project")).FullName;
+                string stopRoot = Directory.CreateDirectory(Path.Combine(work, "stop-project")).FullName;
+                string brokenRoot = Directory.CreateDirectory(Path.Combine(work, "broken-project")).FullName;
+
+                var decisionBody = RunBody(decisionRoot, "DECIDE-WINDOWS");
                 decisionBody["userDecision"] = true;
                 var decisionRequest = LocalRunRequest.Parse(decisionBody, out parseError);
-                Check(decisionRequest.UserDecision && (bool)agent.Payload(decisionRequest, root)["userDecision"], "decision capability not forwarded");
+                Check(decisionRequest.UserDecision && (bool)agent.Payload(decisionRequest, decisionRoot)["userDecision"], "decision capability not forwarded");
                 Check(!LocalRunRequest.Parse(RunBody(root, "PLAIN"), out parseError).UserDecision, "decision enabled without page opt-in");
                 decisionBody["userDecision"] = "true";
                 Check(!LocalRunRequest.Parse(decisionBody, out parseError).UserDecision, "string opt-in accepted");
-                var decision = await DecisionTurn(agent, decisionRequest, root, false);
+                var decision = await DecisionTurn(agent, decisionRequest, decisionRoot, false);
                 Check(Text(decision.Result, "conclusion") == "WINDOWS-DECISION", "decision result " + Json.Stringify(decision.Result));
                 Check(decision.Answers.Count == 4 && !((bool)decision.Answers[0]["accepted"]), "incomplete answers accepted");
                 Check((bool)decision.Answers[1]["accepted"] && !((bool)decision.Answers[1]["duplicate"]), "first answer rejected");
@@ -210,18 +231,18 @@ namespace Zhiqu.Desktop
                 Check(server.Streams.Any(s => s.Contains("DECIDE-WINDOWS") && s.Contains("保留现有") && s.Contains("其他输入：真 WebView2 验证")), "actual choices missing from model request");
                 var late = agent.Answer("d1", DecisionAnswers("真 WebView2 验证"));
                 Check(!((bool)late["accepted"]), "late answer accepted after result");
-                var waitBody = RunBody(root, "DECIDE-WAIT"); waitBody["userDecision"] = true;
-                var stoppedDecision = await DecisionTurn(agent, LocalRunRequest.Parse(waitBody, out parseError), root, true);
+                var waitBody = RunBody(waitRoot, "DECIDE-WAIT"); waitBody["userDecision"] = true;
+                var stoppedDecision = await DecisionTurn(agent, LocalRunRequest.Parse(waitBody, out parseError), waitRoot, true);
                 Check(stoppedDecision.Result != null && stoppedDecision.Result.ContainsKey("stopped"), "pending decision did not stop cleanly");
                 Check(!((bool)agent.Answer("d1", DecisionAnswers("真 WebView2 验证"))["accepted"]), "answer accepted after stop");
 
-                var stopping = await Turn(agent, LocalRunRequest.Parse(RunBody(root, "STOP"), out parseError), root, 1200, true);
+                var stopping = await Turn(agent, LocalRunRequest.Parse(RunBody(stopRoot, "STOP"), out parseError), stopRoot, 1200, true);
                 Check(Text(stopping.Result, "conclusion").Contains("停") && stopping.Result.ContainsKey("stopped"), "stop result " + Json.Stringify(stopping.Result));
                 Check(!agent.Running, "agent still running after stop");
                 await Task.Delay(6000);
-                Check(!File.Exists(Path.Combine(root, "late.txt")), "stopped child process survived");
+                Check(!File.Exists(Path.Combine(stopRoot, "late.txt")), "stopped child process survived");
                 File.WriteAllText(LocalRuntime.HostPath(runtime), "process.stdin.on('data',c=>{const r=JSON.parse(c.toString().trim());console.error('boom '+r.local.token);process.exit(3);});", Utf8);
-                var broken = await Turn(agent, LocalRunRequest.Parse(RunBody(root, "BROKEN"), out parseError), root, 30000, false, true);
+                var broken = await Turn(agent, LocalRunRequest.Parse(RunBody(brokenRoot, "BROKEN"), out parseError), brokenRoot, 30000, false, true);
                 string brokenTypes = string.Join(",", broken.Events.Select(e => Text(e, "type")));
                 Check(brokenTypes == "fatal,exit" && brokenTypes.Contains("fatal"), "broken host did not finish cleanly: " + brokenTypes);
                 string fatalText = Json.Stringify(broken.Events);
@@ -235,8 +256,13 @@ namespace Zhiqu.Desktop
 
         private static Dictionary<string, object> RunBody(string root, string message)
         {
+            // 每段对话一个会话号。同一段会话里，上一轮的工具消息会被带进下一轮的请求，
+            // 假网关按「请求里有没有工具消息」判断是不是第一轮 —— 混在一起就判断错了（第二百七十轮真机验收发现的）。
+            string session = "s-";
+            foreach (char c in message ?? "") session += char.IsLetterOrDigit(c) || c == '_' || c == '-' ? c : '-';
+            if (session.Length > 60) session = session.Substring(0, 60);
             return new Dictionary<string, object> { { "folder", root }, { "message", message }, { "history", new object[0] }, { "model", 1 },
-                { "level", "EXEC" }, { "effort", "instant" }, { "token", Token }, { "sessionId", message == "STOP" ? "stop-check" : "app-check" } };
+                { "level", "EXEC" }, { "effort", "instant" }, { "token", Token }, { "sessionId", session } };
         }
 
         private sealed class TurnResult

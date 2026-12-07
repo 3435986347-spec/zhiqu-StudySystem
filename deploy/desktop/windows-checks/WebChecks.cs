@@ -173,21 +173,38 @@ namespace Zhiqu.Desktop
             form.WindowState = FormWindowState.Minimized;
             gate.Set();
             CoreWebView2 core = view.CoreWebView2;
+            try
+            {
+                await WaitUntil(async () =>
+                {
+                    if (core.Source != server.Uri.AbsoluteUri + "dashboard.html") return false;
+                    string status = await EvalString(core, "window.testStatus || ''");
+                    if (status == "error") throw new InvalidOperationException(await EvalString(core, "window.testError || ''"));
+                    return status == "done";
+                });
+            }
+            catch (TimeoutException)
+            {
+                // 超时了要说清楚是哪一步卡住：不然只有一个「WebView check timed out」，看不出是页面没载入还是桥没回话
+                throw new InvalidOperationException("dashboard 没就绪：status=" + await EvalString(core, "window.testStatus || ''")
+                    + " error=" + await EvalString(core, "window.testError || ''")
+                    + " source=" + core.Source + " events=" + await Eval(core, "JSON.stringify((window.localEvents||[]).map(e=>e.type))"));
+            }
+            await Eval(core, "window.finishChecks();0");
             await WaitUntil(async () =>
             {
-                if (core.Source != server.Uri.AbsoluteUri + "dashboard.html") return false;
-                string status = await EvalString(core, "window.testStatus || ''");
+                string status = await EvalString(core, "window.checkStatus || ''");
                 if (status == "error") throw new InvalidOperationException(await EvalString(core, "window.testError || ''"));
                 return status == "done";
             });
-            await Eval(core, "window.finishChecks();0");
-            await WaitUntil(async () => await EvalString(core, "window.checkStatus || ''") == "done");
             var results = Json.Object(await Eval(core, "window.checkResults"));
             Check(Json.Object(results["status"]) != null && (bool)Json.Object(results["status"])["available"], "status unavailable");
             Check((string)results["folder"] == LocalPath.Real(root), "picked wrong folder");
             Check((string)results["runId"] == "web-run" && (string)results["duplicate"] == "web-run", "run id/idempotence");
             Check((string)results["staleError"] != string.Empty, "stale draft accepted");
-            Check((bool)results["applied"] && Text(Json.Object(results["read"]), "content") == "draft-content\n", "apply/read bridge");
+            // 第二百五十八轮：auto 档（EXEC）写文件直接落盘，没有要确认的草稿；这条判据以前停在第二百五十八轮之前
+            Check(Json.Integer(results, "drafts") == 0, "auto 档还生成了要确认的草稿");
+            Check(Text(Json.Object(results["read"]), "content") == "draft-content\n", "auto 档没有把文件直接写进磁盘");
             Check((bool)results["resumeFound"] && (bool)results["acked"] && !(bool)results["missing"], "snapshot lifecycle");
             Check(!(bool)results["tokenLeak"], "token reached web events");
             Check(File.ReadAllText(Path.Combine(root, "command.txt")) == "ok" && File.ReadAllText(Path.Combine(root, "new.txt")) == "draft-content\n", "web local turn disk");
@@ -292,7 +309,7 @@ window.start=async function(){try{
 }catch(e){window.testError=String(e&&e.stack||e);window.testStatus='error';}};
 window.finishChecks=async function(){try{
   let staleError='';try{await local({action:'apply',folder:picked.folder,files:[{path:'new.txt',content:'bad',baseline:'0000000000000000000000000000000000000000000000000000000000000000'}]});}catch(e){staleError=String(e&&e.message||e);}
-  const applied=await local({action:'apply',folder:picked.folder,files:window.terminal.drafts});
+  const drafts=Array.isArray(window.terminal.drafts)?window.terminal.drafts:[];
   const read=await local({action:'read',folder:picked.folder,path:'new.txt'});
   const resumed=await local({action:'resume',runId:'web-run'});
   const duplicate=await local(window.original);
@@ -300,7 +317,7 @@ window.finishChecks=async function(){try{
   const missing=await local({action:'resume',runId:'web-run'});
   webkit.messageHandlers.zqNotify.postMessage({action:'authorize'});
   webkit.messageHandlers.zqNotify.postMessage({action:'notify',title:'CHECK-NOTIFY',body:'body',tag:'tag'});
-  window.checkResults={status:statusValue,folder:picked.folder,runId:runReply.runId,duplicate:duplicate.runId,staleError:staleError,applied:applied.written===1,read:read,resumeFound:resumed.found&&resumed.result.type==='result',acked:acked.acknowledged,missing:missing.found,tokenLeak:JSON.stringify(localEvents).includes('__TOKEN__')};
+  window.checkResults={status:statusValue,folder:picked.folder,runId:runReply.runId,duplicate:duplicate.runId,staleError:staleError,drafts:drafts.length,read:read,resumeFound:resumed.found&&resumed.result.type==='result',acked:acked.acknowledged,missing:missing.found,tokenLeak:JSON.stringify(localEvents).includes('__TOKEN__')};
   window.checkStatus='done';
 }catch(e){window.testError=String(e&&e.stack||e);window.testStatus='error';window.checkStatus='error';}};
 window.runDecision=async function(){try{

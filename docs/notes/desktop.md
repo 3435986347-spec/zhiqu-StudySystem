@@ -146,6 +146,14 @@ dmg 一百多 MB，超过 GitHub 单个文件的上限，也不能进 `static/`�
 - `DesktopNotifications` 用 `NotifyIcon` 发系统气泡，点击回主窗。迷你窗与主窗共享 WebView2 Environment，加载发布版 `mini.html` / CSS / JS；DWM 提供透明背景，不能用 `TransparencyKey`（实测会鼠标穿透到桌面）。300×68 DIP、TopMost、不抢焦点、原生拖动、记位置。
 - `Updater` 读 `/api/desktop/downloads` 的 `windows` 项，数字版本段比较，同 origin 下载，强制大小 + SHA-256；用户点下载、再点重启。一次性 PowerShell 等进程退出，同卷 `.new` / `.old` 替换，失败恢复，成功重启并清理。
 - `package-windows-native.ps1` 固定 Node 22.23.2 Windows x64 及官方 SHA-256，交付单 exe。试跑和检查都使用本机假站、独立 profile / 实例；`windows-checks/` 是生产源码的检查项目，不进交付包。`WindowsDesktopShellTest` 在 Windows 真编译并运行，不拿源码扫描冒充通过。
-- 结构化决策（第一百六十三轮，**Windows 源码已接、真机待验**）：`LocalRunRequest` 只认布尔 `userDecision: true`；`LocalAgent` 登记 `question`、校验完整答案并回 `question_result`。
+- 结构化决策（第一百六十三轮；**第二百七十轮真机验收通过**）：`LocalRunRequest` 只认布尔 `userDecision: true`；`LocalAgent` 登记 `question`、校验完整答案并回 `question_result`。
   `LocalBridge` 新增 `answer`，`question` / `question_resolved` 进快照；UI 线程内先落已答事件再回复。规范化后的相同答案幂等，冲突和停止 / 终态后的答案拒收。
-  `windows-checks` 已加入真实 Node / 假网关和 WebView2 场景，但在当前 macOS 开发机没有 C# 编译器，也没有运行 Windows 测试；待按 `docs/rounds/round-163.md` 在 Windows 重打包验收。
+  `windows-checks` 已加入真实 Node / 假网关和 WebView2 场景；第二百七十轮在真 Windows 上第一次跑通（见下）。
+- **第二百七十轮：Windows 判据在真 Windows 上第一次跑通。** 第一百六十三轮明写「Windows 真机待验」（当时开发机是 Mac，没有 .NET 编译器），这套判据在 Windows 上没验过；
+  更要紧的是**它从第二百五十八轮起就是红的** —— 那一轮把 auto 档改成写文件**直接落盘**（用户 2026-12-05 定的），Windows 的判据却还要求「只成草稿、磁盘不变」，`agent` 与 `web` 两个用例都红。
+  现在：auto 档断言「直接落盘 + 没有草稿」，另补 manual 档（WRITE）的对照（只成草稿、确认后才落盘）；
+  **每个场景一个自己的项目文件夹**（同一文件夹里前一段没做完的状态卡会被下一段接进来 —— 第一百四十一轮「下一轮接着做」，是设计好的，别让场景互相继承）；
+  页面报错要看得见（原来两处等待只看到「超时」）。`logic` / `agent` / `web` / `update` 四个用例全绿。
+- **macOS 的「宿主退了、等 2 秒就不等了」那道兜底，Windows 不抄**（`macos-shell/LocalAgent.swift` 的 `exited(_:_:)`）：Windows 上碰不到 ——
+  管道的写端只有宿主自己拿着，node 在 Windows 上给每个子进程建 job object，宿主一死连孙子一起收（实测：宿主退出后孙子写不出标记），
+  命令行的子进程又是 `stdio: 'pipe'`（自己的管道）。照抄是抄一条走不到的路。
