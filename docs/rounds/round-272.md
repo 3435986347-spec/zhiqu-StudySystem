@@ -65,3 +65,14 @@ Windows 那边（`deploy/desktop/windows-shell/ShellForm.cs`）差三处：
   - 交给系统做成可替换的钩子 `OpenExternal`，判据换成桩 —— 免得判据真把用户的浏览器弹出来（macOS 那边的 `openExternally` 就是这么换的）。
 - 打包：`知趣象限-1.7.1-win-x64.exe`。Windows 的默认版本号从 1.7.0 抬到 1.7.1（发布时是显式传版本号的，脚本里的默认值一直停在 1.7.0；macOS 那边已经到 1.9.17）。
 - 不上传服务器、不发 npm、不推代码。**真要发到 `/api/desktop/downloads`（用户那边才能收到更新）要你点头。**
+
+## 部署（用户 2026-12-07 点头后）
+
+- `知趣象限-1.7.1-win-x64.exe` 已传到服务器的 `data/downloads`（先拷成 `.part` 再改名），后端 JAR 一起换并重启；
+  公网清单核对：`windows.version=1.7.1`、`size=38548992`、`sha256=d2c7263a451cc0153510c9051e4315cbac3dc00dcdf4644e39d408e92f7c1d88` —— 与本地一致；
+  部署脚本自己又从公网把 exe 下回来核对了一遍哈希 ✓。macOS 那边仍是 1.9.17（没动）。
+- **顺带修的部署脚本问题（这一轮撞出来的）**：远端那一步的 `set -euo pipefail` **实际没生效** ——
+  服务器那边（sudo / sshd）会给管道里的脚本开头加一个 BOM，bash 从管道读脚本时不跳它，第一行就成了「\ufeffset」（找不到命令），
+  于是中间哪一步失败也不会停，脚本照样报成功（真机实测：管道里带 BOM 的脚本，`false` 之后照样往下跑、exit=0）。
+  现在远端每一步各自 `|| exit 1`，不把成败押在 `set -e` 上；红绿对照验过：改之前失败不中止（exit=0），改之后中止（exit=1）。
+  `deploy-from-dev.sh`（macOS 那份，`sudo bash -s` 同一个毛病）也一起加固了。

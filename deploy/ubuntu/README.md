@@ -138,6 +138,14 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File deploy\ubuntu\deploy-fro
 
 `-KeyPath C:\Users\你的用户名\.ssh\id_ed25519` 可指定已有私钥；没有默认私钥时会在 `%USERPROFILE%\.ssh\zhiqu_server` 生成用户级 key，首次用系统 SSH 的密码提示登记公钥，后续使用私钥。密码不写进脚本、命令或日志；私钥不进仓库、不上传。`sudo` 沿用服务器现有免密规则，不改服务器账户权限。
 
+## 远端那一步的 `set -e` 不作数（第二百七十二轮实测）
+
+服务器那边（sudo / sshd）会给**管道**里的脚本开头加一个 BOM，bash 从管道读脚本时**不跳**它（从文件读才跳），
+于是第一行 `set -euo pipefail` 变成「\ufeffset」—— 找不到命令，**\`set -e\` 没生效**：中间哪一步失败也不会停，脚本照样报成功。
+
+所以两个部署脚本里，远端那一步的每条命令都各自 \`|| exit 1\`，不把成败押在 \`set -e\` 上。
+改之前 / 改之后的对照：管道里带 BOM 的脚本，\`false\` 之后改之前照样往下跑（exit=0）、改之后停住（exit=1）。
+
 ## 以后更新
 
 ```bash

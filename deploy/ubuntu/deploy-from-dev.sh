@@ -41,17 +41,20 @@ echo "==> 3/4 传后端（$(du -h "$ROOT/zhiqu-backend/target/zhiqu-backend-0.0.
 rsync -az --progress -e "$SSH" "$ROOT/zhiqu-backend/target/zhiqu-backend-0.0.1-SNAPSHOT.jar" "$HOST:$BASE/incoming/zhiqu-backend.jar"
 echo "==> 4/4 换上新的、重启（网站会断二三十秒）"
 # 先传到旁边再改名：传到一半断了，服务还是用旧的
+# 服务器那边（sudo / sshd）会给管道里的脚本开头加一个 BOM，bash 从管道读脚本时不跳它 ——
+# 第一行 `set -euo pipefail` 就成了「﻿set」：找不到命令，set -e 没生效，中间哪一步失败也不会停。
+# 所以：每一步各自 `|| exit 1`，不把成败押在 set -e 上（第二百七十二轮 Windows 部署时实测到的）。
 $SSH "$HOST" "sudo -n bash -s" <<REMOTE
 set -euo pipefail
 if [ "$PINGLET_ENABLED" = 1 ]; then
-  BASE=$BASE bash $BASE/incoming/deploy-ubuntu/install-pinglet.sh $BASE/incoming/pinglet-bundle
+  BASE=$BASE bash $BASE/incoming/deploy-ubuntu/install-pinglet.sh $BASE/incoming/pinglet-bundle || exit 1
 fi
-install -m 644 $BASE/incoming/zhiqu-backend.jar $BASE/app/.zhiqu-backend.jar.new
-mv $BASE/app/.zhiqu-backend.jar.new $BASE/app/zhiqu-backend.jar
+install -m 644 $BASE/incoming/zhiqu-backend.jar $BASE/app/.zhiqu-backend.jar.new || exit 1
+mv $BASE/app/.zhiqu-backend.jar.new $BASE/app/zhiqu-backend.jar || exit 1
 rm -rf $BASE/deploy/zhiqu-cli
-cp -R $BASE/incoming/zhiqu-cli $BASE/deploy/zhiqu-cli
-chmod -R a+rX $BASE/deploy/zhiqu-cli
-install -m 755 $BASE/incoming/deploy-ubuntu/backup-zhiqu.sh $BASE/incoming/deploy-ubuntu/verify-hosted-shell.sh $BASE/deploy/
-systemctl restart zhiqu-backend
+cp -R $BASE/incoming/zhiqu-cli $BASE/deploy/zhiqu-cli || exit 1
+chmod -R a+rX $BASE/deploy/zhiqu-cli || exit 1
+install -m 755 $BASE/incoming/deploy-ubuntu/backup-zhiqu.sh $BASE/incoming/deploy-ubuntu/verify-hosted-shell.sh $BASE/deploy/ || exit 1
+systemctl restart zhiqu-backend || exit 1
 REMOTE
 echo "传好了，服务重启了。看日志：ssh $HOST sudo journalctl -u zhiqu-backend -n 50"

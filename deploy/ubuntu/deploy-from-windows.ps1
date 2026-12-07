@@ -135,22 +135,29 @@ if ($KeyPath) {
 
     Write-Host "==> 5/6 原子替换并重启（网站会短暂断开）"
     $pingletInstall = if ($UsePinglet) { "BASE='$Base' bash '$Base/incoming/deploy-ubuntu/install-pinglet.sh' '$Base/incoming/pinglet-bundle'" } else { "" }
+    # 服务器那边（sudo / sshd）会给管道里的脚本开头加一个 BOM，bash 从管道读脚本时不跳它 ——
+    # 第一行 `set -euo pipefail` 就成了「﻿set」：找不到命令，set -e 没生效，中间哪一步失败也不会停。
+    # 所以：每一步各自 `|| exit 1`，不把成败押在 set -e 上（第二百七十二轮部署时实测到的）。
     $remote = @"
 set -euo pipefail
-$pingletInstall
-install -m 644 '$Base/incoming/zhiqu-backend.jar' '$Base/app/.zhiqu-backend.jar.new'
-mv '$Base/app/.zhiqu-backend.jar.new' '$Base/app/zhiqu-backend.jar'
+$pingletInstall || exit 1
+install -m 644 '$Base/incoming/zhiqu-backend.jar' '$Base/app/.zhiqu-backend.jar.new' || exit 1
+mv '$Base/app/.zhiqu-backend.jar.new' '$Base/app/zhiqu-backend.jar' || exit 1
 rm -rf '$Base/deploy/zhiqu-cli'
-cp -R '$Base/incoming/zhiqu-cli' '$Base/deploy/zhiqu-cli'
-chmod -R a+rX '$Base/deploy/zhiqu-cli'
-install -m 755 '$Base/incoming/deploy-ubuntu/backup-zhiqu.sh' '$Base/incoming/deploy-ubuntu/verify-hosted-shell.sh' '$Base/deploy/'
-install -m 644 '$Base/incoming/$exeName' '$Base/data/downloads/.$exeName.part'
-mv '$Base/data/downloads/.$exeName.part' '$Base/data/downloads/$exeName'
-chown zhiqu:zhiqu '$Base/data/downloads/$exeName'
-chmod 644 '$Base/data/downloads/$exeName'
-systemctl restart zhiqu-backend
+cp -R '$Base/incoming/zhiqu-cli' '$Base/deploy/zhiqu-cli' || exit 1
+chmod -R a+rX '$Base/deploy/zhiqu-cli' || exit 1
+install -m 755 '$Base/incoming/deploy-ubuntu/backup-zhiqu.sh' '$Base/incoming/deploy-ubuntu/verify-hosted-shell.sh' '$Base/deploy/' || exit 1
+install -m 644 '$Base/incoming/$exeName' '$Base/data/downloads/.$exeName.part' || exit 1
+mv '$Base/data/downloads/.$exeName.part' '$Base/data/downloads/$exeName' || exit 1
+chown zhiqu:zhiqu '$Base/data/downloads/$exeName' || exit 1
+chmod 644 '$Base/data/downloads/$exeName' || exit 1
+systemctl restart zhiqu-backend || exit 1
 "@
     $remote = $remote.Replace("`r`n", "`n")
+    # 头一个字节有时会带上 BOM 或 CR：bash 从管道读脚本时不跳 BOM，于是第一行 `set -euo pipefail`
+    # 变成「﻿set」—— 找不到命令，set -e 没生效，中间哪一步失败也不会停（第二百七十二轮部署时实测到的）。
+    # 去掉开头的 BOM / CR / 空行，让第一行老老实实是 set。
+    $remote = [regex]::Replace($remote, "^[\uFEFF\r\n]+", "")
     $sshArguments = @($identity) + @($remoteOptions) + @($Server, "sudo -n bash -s")
     $psi = [System.Diagnostics.ProcessStartInfo]::new()
     $psi.FileName = $Ssh
