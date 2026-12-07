@@ -119,4 +119,6 @@
 - 判据：`context-usage-check.js` 各处改成「有数的时候没有说明那一行」，每处各带一条正面断言（长条和图例还在）；扰动两处（放回「按字数估算」、放回命令行那句）都红。
 - 相关判据 41 项全绿（`AiContextUsageTest`、`AiReattachTest`、`StaticAssetCacheTokenTest`、`ClaudeMdTest`、`AiComposerTest`、`InlineStyleRatchetTest`、`FrontendTokenAndDateTest`、`IconSetTest`）；缓存令牌 `20261205-r274`。
 - 真浏览器复验（截图 `build/round-269/context-panel.png`）：带报告那段 31%、只有聊天那段 1.6%，面板里都没有那一行了，底部没有空行；猛切 8 次数字不串；控制台 0 报错。
-- 状态：上一批改动已经提交推送并发 npm 1.1.1、桌面 1.9.14 已上传、后端已部署（见 README 那一行和 git log）；**这次去说明的改动还在工作区，没有提交**，要部署 / 重打之后应用里才变。
+- 状态：这次去说明的改动已提交 `1c2b2e2c` 并推送 `origin/master`；桌面应用重打为 `1.9.15`、已上传；后端已重新部署（页面缓存令牌 `20261205-r274`）。
+  - 桌面 `1.9.15`：sha256 `1b3ccf1dd61cf345b89ff960ae1c720e3bc7819d0465f50f6dfae8b61e346e8c`，`/api/desktop/downloads` 的 `macos.version` = 1.9.15。
+  - 线上：网站 200、后端 `active`、`/api/harness/meta` 的 `cliLatest` = 1.1.1；页面里 `var note = error || ...` 已是「取不到数才说一句」的版本。
