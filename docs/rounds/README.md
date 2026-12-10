@@ -289,5 +289,5 @@
 | [第二百七十六轮](round-276.md) | Claude Code 对齐第 3 步：/config（挑一项就跳到管它的那条命令）、/permissions、/diff（复用审查那一套取 diff，只读）、/todos、@ 引用文件（弹文件清单、选中的回到输入行）、! 直跑命令（没有系统沙箱的机器上不开 —— 不绕过白名单） | 判据逐个扰动见过红；全量 1122 项 0 失败 |
 | [第二百七十七轮](round-277.md) | Claude Code 对齐第 4 步：Esc 打断、Ctrl+R 反向搜索历史、Ctrl+S 暂存草稿、Ctrl+G 外部编辑器、Ctrl+X Ctrl+S 立刻发排队。**两个坑**：单独的 Esc 根本不发 keypress（Node 默认等 500 毫秒，改成 60）、而且 Node 把它报成 meta=true | 判据逐个扰动见过红；全量 1122 项 0 失败 |
 | [第二百七十八轮](round-278.md) | Claude Code 对齐第 5 步（**做了一半**）：模型说的话用 ●（工具仍是 ⏺）、/fork /branch 从这一刻分叉出一条、/loop 定时重发。**/batch、/add-dir、详情就地展开与切屏合成一条路没做**（留在计划第 6 步） | 判据逐个扰动见过红；全量 1122 项 0 失败 |
-| [第二百七十九轮](round-279.md) | 命令行版本号 1.2.0 → 1.3.0（只改 `zhiqu-cli/package.json`；版本唯一出处，`src/version.js` 和服务器报的 `cliLatest` 都从它读） | `zhiqu --version` → 1.3.0；发布检查通过；`CliVersionTest` 2 项 0 失败；**没发 npm、没重打桌面应用** |
+| [第二百七十九轮](round-279.md) | 命令行版本号 1.2.0 → 1.3.0（只改 `zhiqu-cli/package.json`；版本唯一出处，`src/version.js` 和服务器报的 `cliLatest` 都从它读） | `zhiqu --version` → 1.3.0；发布检查通过；`CliVersionTest` 2 项 0 失败；已发 npm `zhiqu@1.3.0`、桌面 1.9.19 已上传、后端已部署（cliLatest 1.3.0） |
 

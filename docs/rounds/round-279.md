@@ -27,6 +27,13 @@
 
 ## 没做
 
-- **没发 npm**（版本号改了，`npm publish` 没跑）；
-- **没重打桌面应用** —— 这一轮改了 `zhiqu-cli/src`，桌面应用里的那份命令行还是旧的
-  （第二轮七十一 / 七十三轮的账：要 `bash deploy/desktop/package-macos-native.sh <版本>`）。
+## 发布与部署（2026-12-10，1.3.0 / 1.9.19）
+
+- npm：`zhiqu@1.3.0` 已发布（`npx zhiqu@1.3.0 --version` → 1.3.0）。
+- Git：`589c078d`（第二百七十四到二百七十九轮 + 版本号）已推送 `origin/master`。
+- 桌面应用：`1.9.19` 已重打（安装包里 `zhiqu-cli` 为 1.3.0，含拆开的 `src/ui/` 和 4 个新内置 skill），
+  sha256 `85f7fab574f4230908a794863ad8bece087567ef4b7ad44feadd91f84d422c1c`，已上传；
+  `/api/desktop/downloads` 的 `macos.version` = 1.9.19。
+- 后端：已部署；线上 `/api/harness/meta` 的 `cliLatest` = 1.3.0，网站 200、服务 `active`。
+- 原先「这一轮改了 `zhiqu-cli/src`，要重打桌面应用才到用户手里」的账，这次已一起还上；
+  Windows 安装包这轮没有重打（源码已提交，等要 Windows 安装包时再打）。
