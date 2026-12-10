@@ -15,11 +15,17 @@ export function composerFrame(_line, cols) {
   };
 }
 
-/** 长输入只显示光标附近的一段；rl.line 始终保留完整原文。 */
-export function composerWindow(line, cursor, cols) {
+/**
+ * 长输入只显示光标附近的一段；rl.line 始终保留完整原文。
+ * label：输入框那一行的提示词（「› 」还是面板的「请选择 › 」）。
+ * 它多宽，字能占多宽、右侧的「│」补到哪一列，都跟着它变 ——
+ * 写死「› 」的话，面板那一行的字会顶出去、把右边框挤到下一行。
+ */
+export function composerWindow(line, cursor, cols, label = COMPOSER_MARK) {
   const width = Math.max(10, cols || 80);
   const inner = width - 2;
-  const room = Math.max(1, width - 6);
+  const prefix = ` ${label} `;
+  const room = Math.max(1, width - displayWidth(label) - 5);
   const text = String(line || '');
   const at = Math.max(0, Math.min(cursor ?? text.length, text.length));
   let start = 0;
@@ -45,7 +51,7 @@ export function composerWindow(line, cursor, cols) {
     before,
     cursorText,
     after: visible.slice(before.length + cursorText.length),
-    gap: Math.max(0, inner - displayWidth(` ${COMPOSER_MARK} ${visible}`)),
-    cursorCol: displayWidth(`│ ${COMPOSER_MARK} `) + beforeWidth + 1,
+    gap: Math.max(0, inner - displayWidth(prefix + visible)),
+    cursorCol: displayWidth(`│ ${label} `) + beforeWidth + 1,
   };
 }

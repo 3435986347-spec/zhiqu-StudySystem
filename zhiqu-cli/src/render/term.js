@@ -129,3 +129,25 @@ export function termSafe(text, { singleLine = false, keepSgr = false } = {}) {
   if (keepSgr) s = s.replace(/\ue000(\d+)\ue001/g, (m, i) => (sgr[Number(i)] === undefined ? m : sgr[Number(i)]));
   return s;
 }
+
+/**
+ * 按显示宽度截到 width 以内，截了加 …（中文算两格，按宽度不是按字数）。
+ * 终端里到处都要这个：菜单一行、状态行、详情页里的命令 …。
+ * 以前每个模块各写一份，边界条件还不一样（有的不预留 … 的那一格），排版会错位。
+ */
+export function fitText(text, width) {
+  const s = String(text == null ? '' : text);
+  if (displayWidth(s) <= width) return s;
+  let out = '';
+  for (const ch of s) {
+    if (displayWidth(out + ch) > width - 1) break;
+    out += ch;
+  }
+  return out + String.fromCharCode(8230);
+}
+
+/** 去掉 ANSI 颜色码（只看字的时候用）。 */
+export function stripAnsi(text) {
+  const re = new RegExp(String.fromCharCode(27) + '\[[0-9;]*m', 'g');
+  return String(text == null ? '' : text).replace(re, '');
+}

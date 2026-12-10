@@ -17,7 +17,7 @@ import { DirectModel } from './direct.js';
 import { followedModels, followedSummary, legacyModelId } from './local-gateway.js';
 import { StepLog } from './steps.js';
 import { archivedContextUsage, archiveStep, archiveTurn, cacheNote, compactNow, contextUsageOf, flushArchive, hostName, pushContextUsage, recordGoal, runGoal, runTurn, setMode, statsNote, TurnBusyError, usageNote, workOf } from './agent.js';
-import { contextNotes } from './context-usage.js';
+import { contextNotes, fmtPercent } from './context-usage.js';
 import { contextBarLines } from './render/context-bar.js';
 import { Inbox } from './steer.js';
 import { appFolders, openAppSession } from './handoff.js';
@@ -38,12 +38,14 @@ import { bannerLines } from './render/banner.js';
 import { projectMemory } from './memory.js';
 import { otherSessions } from './recall.js';
 import { exitReason, installExitRecorder, lastExit } from './exitlog.js';
-import { SessionStore } from './session.js';
+import { SessionStore, eachLine } from './session.js';
 import { WorkspaceSnapshots } from './snapshots.js';
 import { discoverSkills, skillsBlock } from './skills.js';
 import { LocalTools } from './tools/local.js';
 import { execShot, ExecLimitError, prepareExec, usageCost } from './execmode.js';
-import { parseReviewWords, prepareReview, reportNothing, reviewInSession, reviewShot, reviewSpec } from './review.js';
+import { collectChanges, parseReviewWords, prepareReview, reportNothing, reviewInSession, reviewShot, reviewSpec } from './review.js';
+import { todoLines } from './todos.js';
+import { READ_ONLY, WORKSPACE_WRITE } from './tools/sandbox.js';
 import { detectSandbox } from './tools/sandbox.js';
 import { Ui, briefInput } from './ui.js';
 import { ensureLocalServer } from './desktop.js';
@@ -510,14 +512,32 @@ export function resumeInto(ctx, id) {
   pushContextUsage(ctx, archivedContextUsage(ctx));
 }
 
+/**
+ * 底部状态行（第二百七十四轮）：档位、模型、上下文占用，一直贴在输入框下面
+ * （Claude Code 那样的 footer）。每 1 秒算一次 —— 上下文占用要扫一遍历史，太频繁会白费力气。
+ */
+let footerCache = { at: 0, text: '' };
+function footerText(ctx) {
+  const now = Date.now();
+  if (now - footerCache.at < 1000) return footerCache.text;
+  const bits = [`档位 ${ctx.mode}`];
+  if (ctx.model && ctx.model.label) bits.push(`模型 ${ctx.model.label}`);
+  try {
+    const usage = contextUsageOf(ctx);
+    bits.push(`上下文 ${fmtPercent(usage.used, usage.window)}`);
+  } catch { /* 算不出来就不显示这一项，不挡别的 */ }
+  footerCache = { at: now, text: bits.join(' · ') };
+  return footerCache.text;
+}
+
 function banner(ctx) {
   const { ui } = ctx;
-  const bits = [`档位：${MODE_LABEL[ctx.mode]}`, `模型：${ctx.model.label}`];
-  if (ctx.model.contextWindowTokens) bits.push(windowLine(ctx.model));
+  const bits = [];
   const n = ctx.instructions.files.length;
   if (n) bits.push(`已加载 ${n} 份说明（${ctx.instructions.files.map((f) => displayPath(f.file, ctx.root, userDir())).join('、')}）`);
   if (ctx.skills.length) bits.push(`${ctx.skills.length} 个 skill`);
-  bits.push('/help');
+  // 档位和模型不再写进欢迎框：它们常驻在底部状态行上，比开场一闪而过管用
+  ui.setFooterProvider(() => footerText(ctx));
   ui.showBanner(() => bannerLines({
     cols: ui.cols(), version: VERSION,
     endpoint: ctx.settings.direct ? `直连 ${ctx.settings.direct.url}` : ctx.settings.server,
@@ -806,6 +826,7 @@ async function repl(ctx, flags = {}) {
     }
     if (!text) continue;
     ctx.pendingResume = null;
+    if (text.startsWith('!')) { await runDirectCommand(ctx, text.slice(1).trim()); continue; }
     if (text.startsWith('/')) {
       const r = await slash(ctx, text);
       if (r === 'exit') break;
@@ -846,6 +867,18 @@ function bindRunningInput(ctx, inbox) {
   ctx.onSteer = (items) => ctx.ui.steerDelivered(items);
   ctx.ui.onLiveSlash = (text) => {
     slash(ctx, text).catch((e) => ctx.ui.error(e.message || String(e)));
+  };
+  // Shift+Tab 循环档位（Claude Code 那样）：plan → ask → auto → plan
+  ctx.ui.onCycleMode = () => {
+    const next = MODES[(Math.max(0, MODES.indexOf(ctx.mode)) + 1) % MODES.length];
+    applyMode(ctx, next);
+  };
+  // 「@」引用文件（Claude Code 那样）：弹文件清单，选中的插回输入行
+  ctx.ui.onMention = async () => {
+    const files = mentionFiles(ctx);
+    if (!files.length) { ctx.ui.note('这个工作区里没有可以引用的文件'); ctx.ui.insertMention('@'); return; }
+    const picked = await ctx.ui.pick({ title: '引用哪个文件？（选中后插到输入行）', items: files.map((f) => ({ label: f, value: f })) });
+    ctx.ui.insertMention(picked ? `@${picked}` : '@');
   };
 }
 
@@ -929,6 +962,50 @@ function turnNote(ctx, result) {
 }
 
 function canPick(ui) { return ui && ui.interactive === true && typeof ui.pick === 'function'; }
+
+/**
+ * 「!命令」：直接跑，不经过模型（Claude Code 那样）。
+ * 没有系统沙箱就不开这条 —— 那台机器上跑命令只剩白名单，模型那边守着同样的规矩，
+ * 这里直接跑等于把白名单绕过去。
+ */
+export async function runDirectCommand(ctx, command) {
+  const { ui } = ctx;
+  if (!command) { ui.note('! 后面要写命令'); return; }
+  if (!ctx.local || !ctx.local.sandbox) {
+    ui.error('这台机器没有系统沙箱，! 直跑命令不开（要跑命令请让模型来，它守着白名单和沙箱）');
+    return;
+  }
+  const prep = ctx.local.prepareShell({ command });
+  if (prep.error) { ui.error(prep.error); return; }
+  const policy = ctx.local.shellPolicy || (ctx.mode === 'plan' ? READ_ONLY : WORKSPACE_WRITE);
+  ui.step(`运行 ${command}`);
+  const r = await ctx.local.commitShell(prep, { policy });
+  if (r && r.content) ui.write(r.content.endsWith('\n') ? r.content : `${r.content}\n`);
+  else if (r && r.summary) ui.line(r.summary);
+}
+
+/** 能被「@」引用的文件：工作区里的普通文件，跳过隐藏目录和 node_modules，也跳过读不了的文件类型。 */
+function mentionFiles(ctx) {
+  const root = ctx.local && ctx.local.root;
+  if (!root) return [];
+  const out = [];
+  const walk = (dir, rel, depth) => {
+    if (out.length >= 300 || depth > 6) return;
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (out.length >= 300) return;
+      if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) { walk(path.join(dir, e.name), r, depth + 1); continue; }
+      const guard = ctx.local.guard;
+      if (guard && !guard.extensionAllowed(r)) continue;
+      out.push(r);
+    }
+  };
+  walk(root, '', 0);
+  return out.sort();
+}
 
 function applyMode(ctx, mode) {
   setMode(ctx, mode);
@@ -1101,7 +1178,7 @@ export async function slash(ctx, text) {
       ui.line(`模型：${ctx.model.label}`);
       return null;
     }
-    case '/new':
+    case '/clear': case '/new':
       if (ctx.agents) await ctx.agents.reset();   // 换一段会话：上一段的子 agent 不跟过来
       ctx.session = ctx.store.create({ model: ctx.model.label });
       ctx.messages = [];
@@ -1165,6 +1242,119 @@ export async function slash(ctx, text) {
       const spec = words.error ? words : reviewSpec(words);
       if (spec.error) { ui.error(spec.error); return null; }
       return { review: spec };
+    }
+    case '/config': {
+      // Claude Code 的 /config：改一项设置。这里不重做一遍设置界面，
+      // 而是挑一项就跳到管它的那条命令（/mode、/model…），免得两处各写一份规则。
+      const items = [
+        { label: `档位：${ctx.mode}`, value: '/mode', description: 'plan / ask / auto' },
+        { label: `模型：${ctx.model ? ctx.model.label : '（没选）'}`, value: '/model', description: '换模型，顺便调思考强度' },
+        { label: `思考：${ctx.effort || '跟服务端的默认'}`, value: '/effort', description: 'instant / medium / high / extra / max' },
+        { label: `上下文窗口：${ctx.model && ctx.model.contextWindowTokens ? ctx.model.contextWindowTokens : '按默认 64K'}`, value: '/window', description: '比如 1m' },
+        { label: `显示思考：${ctx.verbose ? '开' : '关'}`, value: '/verbose', description: '把思考过程也显示出来' },
+      ];
+      if (!canPick(ui)) { for (const it of items) ui.line(`${it.label}  ${ui.paint.dim(it.description)}`); return null; }
+      const picked = await ui.pick({ title: '改哪一项？', items });
+      if (picked) return slash(ctx, picked.value);
+      return null;
+    }
+    case '/permissions': {
+      const rows = [];
+      rows.push(['档位', `${ctx.mode} = ${MODE_LABEL[ctx.mode]}`]);
+      rows.push(['项目信任', isTrusted(ctx.root) ? '已信任（项目里的 settings.json / mcp.json / skills 都认）' : '没信任（项目里的配置和 skill 都不认）']);
+      rows.push(['沙箱', ctx.local && ctx.local.sandbox ? `${ctx.local.sandbox.kind}（有系统沙箱）` : '没有系统沙箱（退回白名单命令，没有 shell）']);
+      rows.push(['联网', (ctx.local && ctx.local.sandboxNetwork) || '（默认开）']);
+      const cmds = (ctx.local && ctx.local.commands) || [];
+      rows.push(['允许的命令', cmds.length ? cmds.join('、') : '（白名单由工具层定）']);
+      rows.push(['写文件', ctx.mode === 'plan' ? '只读' : ctx.mode === 'ask' ? '逐个问' : '不问，直接写']);
+      const w = Math.max(...rows.map(([k]) => k.length)) + 2;
+      for (const [k, v] of rows) ui.line(`${k}${' '.repeat(Math.max(0, w - k.length))}${v}`);
+      ui.note(ui.paint.dim('/mode 换档 · ~/.zhiqu/config.json 里改服务器、模型、联网档位'));
+      return null;
+    }
+    case '/diff': {
+      const spec = reviewSpec({ uncommitted: true });
+      if (spec.error) { ui.error(spec.error); return null; }
+      const changes = await collectChanges({ root: ctx.local.root, sandbox: ctx.local.sandbox, target: spec.target });
+      if (changes.aborted) return null;
+      if (changes.error) { ui.error(changes.error); return null; }
+      if (changes.nothing) { ui.line('没有改动。'); return null; }
+      const names = [...changes.files.map((f) => f.path), ...changes.untracked];
+      ui.line(`改了 ${names.length} 个文件（${changes.label || '没提交的改动'}）：`);
+      for (const n of names.slice(0, 40)) ui.line(`  ${n}`);
+      if (names.length > 40) ui.line(ui.paint.dim(`  …还有 ${names.length - 40} 个`));
+      if (changes.diff && changes.diff.trim()) ui.diff(changes.diff.split('\n'), 200);
+      else if (changes.stat) ui.note(changes.stat);
+      return null;
+    }
+    case '/todos': {
+      const todos = ctx.todos || [];
+      if (!todos.length) { ui.line('这段会话还没有清单（模型做三步以上的活时会自己列）。'); return null; }
+      for (const line of todoLines(todos, ui.paint)) ui.line(line);
+      return null;
+    }
+    case '/fork': case '/branch': {
+      // 复制一段会话：同样的历史、新的会话号 —— 从这一刻分叉出一条，原来的不动
+      const from = ctx.session && ctx.session.id;
+      if (!from || !ctx.store) { ui.error('这段会话还没开，没法复制'); return null; }
+      const label = arg || (cmd === '/branch' ? '分支' : '副本');
+      const raw = [];
+      try { eachLine(ctx.store.file(from), (line) => raw.push(line)); } catch (e) { ui.error(`读不出这段会话的记录：${e.message}`); return null; }
+      const title = `${(ctx.session && ctx.session.title) || '会话'}（${label}）`;
+      const created = ctx.store.create({ model: ctx.model.label, title });
+      const id = created.id;
+      for (const line of raw) { try { ctx.store.append(id, JSON.parse(line)); } catch { /* 坏的一行跳过 */ } }
+      const loaded = ctx.store.load(id);
+      ctx.session = loaded.meta || created;
+      ctx.messages = loaded.messages || [];
+      // 这段会话里的图存在 sessions/<id>/blobs/：一并复制过去，不然分叉出来的那段图是空的
+      try {
+        const fromBlobs = ctx.store.blobDir(from);
+        if (fs.existsSync(fromBlobs)) fs.cpSync(fromBlobs, ctx.store.blobDir(id), { recursive: true });
+      } catch { /* 图复制不了不是致命的 */ }
+      ctx.pendingResume = null;
+      ui.line(`已经复制成新会话 ${id}（${label}）—— 原来的还在，/resume 能回去`);
+      return null;
+    }
+    case '/loop': {
+      if (arg === 'stop' || arg === 'off' || arg === '关') {
+        if (ctx.loopTimer) { clearInterval(ctx.loopTimer); ctx.loopTimer = null; ui.line('不循环了'); }
+        else ui.line('本来就没有在循环');
+        return null;
+      }
+      const m = /^(\d+(?:\.\d+)?)\s*(?:分钟|分|min|m)?\s+(.+)$/.exec(arg);
+      if (!m) { ui.line('用法：/loop <分钟> <要重复做的事>（/loop stop 停掉）'); return null; }
+      const minutes = Number(m[1]);
+      const prompt = m[2];
+      if (ctx.loopTimer) clearInterval(ctx.loopTimer);
+      ctx.loopTimer = setInterval(() => { ctx.ui.enqueue(prompt); }, Math.max(1, minutes) * 60_000);
+      if (ctx.loopTimer.unref) ctx.loopTimer.unref();
+      ui.line(`每隔 ${minutes} 分钟把「${prompt}」再发一次（/loop stop 停掉）`);
+      return null;
+    }
+    case '/status': {
+      // Claude Code 的 /status：现在是什么配置，一眼看清
+      const rows = [];
+      rows.push([`版本`, `zhiqu ${VERSION}`]);
+      rows.push([`服务器`, ctx.settings.direct ? `直连 ${ctx.settings.direct.url}` : ctx.settings.server]);
+      if (!ctx.settings.direct && ctx.api) {
+        try {
+          const me = await ctx.api.get('/api/harness/me');
+          const who = me && (me.username || me.email || me.name || me.id);
+          rows.push([`账号`, who ? String(who) : '（这个接口没给用户名）']);
+        } catch { rows.push([`账号`, '（没取到）']); }
+      }
+      rows.push([`模型`, ctx.model ? `${ctx.model.label}${ctx.model.modelName && ctx.model.modelName !== ctx.model.label ? ` (${ctx.model.modelName})` : ''}` : '（没选）']);
+      rows.push([`档位`, `${ctx.mode} = ${MODE_LABEL[ctx.mode]}`]);
+      rows.push([`思考`, ctx.effort || '跟服务端的默认']);
+      rows.push([`工作区`, ctx.root]);
+      rows.push([`会话`, ctx.session && ctx.session.id ? ctx.session.id : '（还没开）']);
+      if (ctx.goal && ctx.goal.status === 'active') rows.push([`目标`, ctx.goal.text]);
+      rows.push([`说明文件`, ctx.instructions && ctx.instructions.files.length ? `${ctx.instructions.files.length} 份` : '0 份']);
+      rows.push([`skill`, ctx.skills && ctx.skills.length ? `${ctx.skills.length} 个` : '0 个']);
+      const w = Math.max(...rows.map(([k]) => k.length)) + 2;
+      for (const [k, v] of rows) ui.line(`${k}${''.padEnd(w - k.length)}${v}`);
+      return null;
     }
     case '/skills': {
       const label = { builtin: '内置', user: '用户', project: '项目' };
@@ -1240,7 +1430,7 @@ export async function slash(ctx, text) {
       else { const md = ui.markdown(); md.feed(`${work.card()}\n`); md.finish(); }
       return null;
     }
-    case '/usage': {
+    case '/context': case '/cost': case '/usage': {
       // 上下文占用（第二百六十五轮）：先弹一个框 —— 一个长条矩形，填了多少就是上下文占了多少，下面逐类说明。
       // 画的是「现在背着多少」（contextUsageOf），不是 ctx.usage.prompt（那是整段会话累计的输入）。
       const context = contextUsageOf(ctx);

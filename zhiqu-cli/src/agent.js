@@ -520,6 +520,7 @@ async function callModelOnce(ctx, tools, signal, { render = true, maxTokens = DE
   const md = render && !hush ? ui.markdown() : null;
   let done = null;
   let text = '';
+  let markedText = false;   // 这一段模型的话前面已经打过 ● 了
   const toolNames = new Map();
   // 第一个字到来之前显示在等多久（只在终端里）：用户分得清「在等模型」和「卡死了」
   const started = monotonic();
@@ -584,6 +585,8 @@ async function callModelOnce(ctx, tools, signal, { render = true, maxTokens = DE
     } else if (name === 'delta') {
       stopThinking();
       text += data.text;
+      // 模型说的话是 ●（实心），工具轨迹是 ⏺（空心）—— 两者的眼睛能分开（Claude Code 那样）
+      if (md && !markedText) { markedText = true; md.write(ANSWER_MARK); }
       if (md) md.feed(data.text);
     } else if (name === 'tool_call') {
       stopThinking();
@@ -2494,10 +2497,17 @@ function showJudgment(ctx, text) {
 }
 
 /** 结论：一次整段打（按 Markdown 渲染）。 */
-function showAnswer(ctx, text) {
+/**
+ * 模型说的话用 ●（实心），工具轨迹用 ⏺（空心）—— 两者的眼睛能分开（Claude Code 那样）。
+ * 流式输出和整段输出用的是同一个记号，两边别分叉。
+ */
+export const ANSWER_MARK = '● ';
+
+export function showAnswer(ctx, text) {
   if (ctx.exec) return;   // zhiqu exec：结论由它写到 stdout，stderr 里不再打一遍
   const md = ctx.ui.markdown();
-  md.feed(text.endsWith('\n') ? text : `${text}\n`);
+  const body = /^#{1,6}\s/.test(text) ? text : `${ANSWER_MARK}${text}`;   // 标题行不加标记（加了就不是标题了）
+  md.feed(body.endsWith('\n') ? body : `${body}\n`);
   md.finish();
 }
 

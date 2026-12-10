@@ -136,6 +136,8 @@ test('打到终端上的文件名、diff、命令输出、模型的回答：不�
   ui.error(evil);
   ui.result(evil);
   ui.diff([`+ ${evil}`, `- \u001b[31mold`]);
+  // 确认框的提示词也是打到终端上的：里面的路径来自模型给的文件名（第二百七十四轮补上的漏网洞）
+  ui.ask(`写入 ${evil}？[y/n] `);
   const md = new Markdown((s) => { out += s; }, false);
   md.feed(`回答里夹了 \u001b[2J 清屏\n`);
   md.finish();

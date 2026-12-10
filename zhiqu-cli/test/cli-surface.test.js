@@ -6,7 +6,7 @@ import { PassThrough, Writable } from 'node:stream';
 import { slash } from '../src/cli.js';
 import { isImmediateMode } from '../src/commands.js';
 import { runGoal } from '../src/agent.js';
-import { bannerLines, PIXEL_MARK } from '../src/render/banner.js';
+import { bannerLines, PIXEL_MARK, wrapPath } from '../src/render/banner.js';
 import { composerFrame } from '../src/render/composer.js';
 import { foldCommand, hitLogIndex } from '../src/render/command-fold.js';
 import { shellDetailLines } from '../src/render/shell-view.js';
@@ -47,37 +47,108 @@ function tty(cols = 60, { composer = false, color = false, cpr = null } = {}) {
 const tick = () => new Promise((r) => setImmediate(r));
 async function type(input, text) { input.write(text); await tick(); await tick(); await tick(); }
 
-test('牌子把图标、版本、目录和档位放在同一个框里', () => {
+test('欢迎框：像素画在左边，字照 Claude Code 的排法（是谁/在哪/能干什么）', () => {
   const lines = bannerLines({
     cols: 80, version: '0.3.0', endpoint: 'https://zhiqustudy.com',
-    folder: 'demo', folderPath: '/tmp/demo', meta: '档位：ask · 模型：m · /help',
+    folder: 'demo', folderPath: '/tmp/demo', meta: '已加载 2 份说明 · 12 个 skill',
   });
   assert.equal(lines[0].startsWith('╭'), true);
   assert.equal(lines.at(-1).startsWith('╰'), true);
   const text = lines.join('\n');
-  assert.ok(text.includes(PIXEL_MARK[2].trim()), '像素图标要在框里');
+  // 像素画在框里（用户 2026-12-10：「放回去」）：左边一列 8 行，右边一列字
+  assert.ok(text.includes(PIXEL_MARK[2].trim()), '像素画要在框里');
   assert.ok(text.includes('zhiqu 0.3.0'));
-  assert.ok(text.includes('📁 demo/'));
-  assert.ok(text.includes('/tmp/demo'));
-  assert.ok(text.includes('档位：ask'));
+  assert.ok(text.includes('https://zhiqustudy.com'));
+  assert.ok(text.includes('cwd: /tmp/demo'));
+  assert.ok(text.includes('/help 看命令'));
+  assert.ok(text.includes('已加载 2 份说明'));
+  // 框的高度由像素画那列定：8 行画 + 上下边框 = 10 行；字那列更长时框跟着长
+  assert.ok(lines.length >= 10, lines.join('\n'));
   assert.ok(lines.every((line) => displayWidth(line) <= 80));
 });
 
-test('窄终端牌子改成上下排，图标还在；窄到放不下图就只留字', () => {
-  const mid = bannerLines({ cols: 30, version: '0.3.0', endpoint: 'https://zhiqustudy.com', folder: 'demo', folderPath: '/tmp/demo', meta: '档位：ask' });
-  assert.ok(mid.join('\n').includes(PIXEL_MARK[2].trim()), mid.join('\n'));
-  assert.ok(mid.every((line) => displayWidth(line) <= 30), mid.join('\n'));
-  const lines = bannerLines({ cols: 20, version: '0.3.0', endpoint: 'https://zhiqustudy.com', folder: 'demo', folderPath: '/tmp/demo', meta: '档位：ask' });
+test('窄终端：路径在 / 后面断，不按字断成碎片', () => {
+  // 断在哪：每一段都停在斜杠后面，接起来还是原来那条路径
+  const path = '/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem';
+  const parts = wrapPath(path, 20);
+  assert.equal(parts.join(''), path, '接起来还是原来那条路径');
+  parts.forEach((p, i) => {
+    if (i < parts.length - 1) assert.ok(p.endsWith('/'), '断点得在斜杠后面：' + p);
+    assert.ok(displayWidth(p) <= 20, '一段不能比一行宽：' + p);
+  });
+  // 断点全在斜杠后面（上面那条）＋ 接起来还是原来那条（第一条）＝ 没有半个词被拆开：
+  // 按字断的话会出现「/Users/hmz/De」这种不以斜杠结尾的中间段。
+  // 画出来也不越界（窄到放不下画就上下排，路径照样按 / 断）
+  const lines = bannerLines({
+    cols: 40, version: '0.3.0', endpoint: 'https://zhiqustudy.com',
+    folder: 'demo', folderPath: path,
+  });
   const text = lines.join('\n');
-  assert.ok(text.includes('zhiqu 0.3.0'));
-  assert.ok(lines.every((line) => displayWidth(line) <= 20), lines.join('\n'));
+  assert.ok(lines.every((line) => displayWidth(line) <= 40), text);
+  assert.ok(text.includes('cwd: /Users/hmz/'), '路径按 / 断\n' + text);
+  // 再窄也不越界
+  const tiny = bannerLines({ cols: 24, version: '0.3.0', endpoint: 'https://zhiqustudy.com', folderPath: path });
+  assert.ok(tiny.every((line) => displayWidth(line) <= 24), tiny.join('\n'));
 });
 
-test('上色的鹦鹉螺：颜色码不占宽度，框照样对齐', () => {
-  const lines = bannerLines({ cols: 80, version: '0.3.0', endpoint: 'https://zhiqustudy.com', folder: 'demo', folderPath: '/tmp/demo', meta: '档位：ask', paint: painter(true) });
-  assert.ok(lines.join('').includes('\u001b[38;5;166m'), '虎纹的颜色');
+test('上色的欢迎框：颜色码不占宽度，框照样对齐', () => {
+  const lines = bannerLines({ cols: 80, version: '0.3.0', endpoint: 'https://zhiqustudy.com', folder: 'demo', folderPath: '/tmp/demo', meta: '已加载 2 份说明', paint: painter(true) });
+  assert.ok(lines.join('').includes('\u001b[1m'), '标题加粗');
   const widths = new Set(lines.map((line) => displayWidth(line)));
   assert.equal(widths.size, 1, lines.join('\n'));
+});
+
+test('目标那一行很长：框跟着长，画还在，宽度不越界', () => {
+  const long = '把整条 README 的安装说明都改短，并且顺手把 API 文档里的示例也更新一遍，'
+    + '再把部署那节的命令换成新的，'.repeat(8);
+  const lines = bannerLines({
+    cols: 80, version: '0.3.0', endpoint: 'https://zhiqustudy.com',
+    folder: 'demo', folderPath: '/tmp/demo', goal: long,
+  });
+  const text = lines.join('\n');
+  assert.ok(text.includes(PIXEL_MARK[2].trim()), '画还在');
+  assert.ok(lines.length > 10, '字多了框要跟着长');
+  assert.ok(lines.every((line) => displayWidth(line) <= 80), text);
+});
+
+test('像素图还在（没被拆坏），欢迎框里也有', () => {
+  assert.equal(PIXEL_MARK.length, 8);
+  assert.ok(PIXEL_MARK[2].trim().length > 0);
+  const narrow = bannerLines({ cols: 30, version: '0.3.0', endpoint: 'https://zhiqustudy.com', folderPath: '/tmp/demo' });
+  assert.ok(narrow.join('\n').includes(PIXEL_MARK[2].trim()), '窄到上下排时画也要在');
+});
+
+test('底部状态行：一直贴在输入框下面（档位、模型、上下文占用）', async () => {
+  const { ui, vt } = tty(50, { composer: true });
+  ui.setFooterProvider(() => '档位 ask · 模型 deepseek-v4-pro · 上下文 12%');
+  ui.askComposer();
+  await tick();
+  const lines = vt.lines();
+  const all = lines.join('\n');
+  assert.ok(all.includes('档位 ask · 模型 deepseek-v4-pro · 上下文 12%'), all);
+  // 状态行在框外面，不许把框挤成两半
+  assert.equal(lines.filter((l) => l.startsWith('╭')).length, 1, all);
+  assert.equal(lines.filter((l) => l.startsWith('╰')).length, 1, all);
+  assert.ok(lines.findIndex((l) => l.includes('档位 ask')) > lines.findIndex((l) => l.startsWith('╰')), all);
+  ui.close();
+});
+
+test('用户回答里带控制字符：写回屏幕的那一行也要转义（粘贴的内容能带 ESC）', async () => {
+  const { ui, vt, input, chunks } = tty(60, { color: false });
+  ui.beginLive();
+  // fresh：确认框走的就是这一路（choose 里 ask(prompt, { fresh: true })）——
+  // 没有 fresh 时那个 waiter 不是「答这一句」的，回车不会交回它
+  const pending = ui.ask('写入 src/x.js？[y/n] ', { fresh: true });
+  await tick();
+  // 直接走 handleLine：readline 自己会把 ESC 当控制序列吃掉，测不到写回那一行
+  ui.handleLine('y\u001b[2J\u0007', 'y\u001b[2J\u0007');
+  await pending;
+  const raw = chunks.join('');
+  // 用户粘进来的 ESC[2J（清屏）和 BEL（响铃）不许原样进终端
+  assert.ok(!raw.includes('\u001b[2J'), '用户回答里的 ESC[2J 原样进了终端');
+  assert.ok(!raw.includes('\u0007'), '用户回答里的 BEL 原样进了终端');
+  assert.ok(raw.includes('\\x1b[2J'), '要写成看得见的 \\x1b[2J');
+  ui.close();
 });
 
 test('输入框始终铺满终端，不随已输入文字改变宽度', () => {

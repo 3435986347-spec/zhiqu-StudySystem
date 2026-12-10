@@ -23,16 +23,13 @@
 // 按键从 keypress 事件上截（把 readline 自己的监听器包一层），不碰 readline 的内部方法；菜单没开时一切照旧（↑↓ 翻历史）。
 import readline from 'node:readline';
 import { Markdown } from './render/markdown.js';
-import { blockRows, colorEnabled, displayWidth, dumbTerminal, painter, rowsIn, termSafe } from './render/term.js';
+import { blockRows, colorEnabled, dumbTerminal, fitText, painter, rowsIn, termSafe } from './render/term.js';
 import { COMPOSER_MARK, composerFrame, composerWindow } from './render/composer.js';
-import { commandBody, hitLogIndex, wrapWidth } from './render/command-fold.js';
-import { outputTail, shellDetailLines, shellSummaryLines } from './render/shell-view.js';
-import { taskBlockLines, taskHit } from './render/tasks.js';
-import { isImmediateMode, matchCommands } from './commands.js';
+import { hitLogIndex } from "./render/command-fold.js";
+import { taskHit } from "./render/tasks.js";
+import { isImmediateMode } from "./commands.js";
 import { monotonic } from './clock.js';
-import { OTHER_OPTION } from './decisions.js';
 
-const MENU_ROWS = 8;
 // 同步输出（DEC 2026）：支持的终端在 h 与 l 之间攒着不画，整块换帧；不支持的按规矩忽略不认识的私有模式。
 const SYNC_BEGIN = '\u001b[?2026h';
 const SYNC_END = '\u001b[?2026l';
@@ -44,23 +41,6 @@ const PASTE_OFF = '\u001b[?2004l';
 const MOUSE_ON = '\u001b[?1000h\u001b[?1006h';
 const MOUSE_OFF = '\u001b[?1000l\u001b[?1006l';
 const LOG_KEEP = 3000;
-/** 粘贴超过这么长（或者有换行）就在输入行里放一个占位，回车时换回原文。 */
-const PASTE_INLINE_MAX = 500;
-const PASTE_TOKEN = /\[粘贴 #(\d+) · \d+ (?:行|字)\]/g;
-const plain = (s) => String(s).replace(/\u001b\[[0-9;]*m/g, '');
-
-/** 截到终端宽度以内（按显示宽度，中文算两格），截了就加 …：菜单一项一行，说明太长折成几行的话菜单就散了。
- *  （擦除不靠它 —— 擦的时候本来就按每行实际折成几行算。） */
-function fit(text, width) {
-  if (displayWidth(text) <= width) return text;
-  let out = '';
-  for (const ch of text) {
-    if (displayWidth(out + ch) > width - 1) break;
-    out += ch;
-  }
-  return `${out}…`;
-}
-
 export const PROMPT = '› ';
 
 // 思考中的像素图案（用户 2026-09-28 要的「动态的小的像素图案来表示在思考」）：4 格点阵字符，高度像均衡器一样起伏。
@@ -82,6 +62,16 @@ export function briefInput(text) {
   return s.length > 200 ? `${s.slice(0, 60)}… （共 ${s.length} 字）` : s;
 }
 
+import { setLine, setLineQuiet, pasteKey, insertPaste, quietly, pasteSlot, unqueue, expandPastes, enqueue, takeQueued, drainSupplements, steer, steerDelivered, reclaimSteers } from './ui/input.js';
+import { menuKey, atMainPrompt, afterKey, menuLines, repaint } from './ui/menu.js';
+import { pick, pickKey, setPickerPrompt, repaintPicker, pickerLines, finishPick } from './ui/picker.js';
+import { decide, decideNow, decisionEntries, decisionFocus, decisionKey, acceptDecision, advanceDecision, setDecisionPrompt, repaintDecision, decisionLines, finishDecision, choose, cancelQuestion, dropQuestion } from './ui/decision.js';
+import { openDetail, closeDetail, detailLines, renderDetail, detailKey } from './ui/detail.js';
+import { shellBlockLines, shellLiveLines, startShell, endShell, emitShell, backgroundShell, flashStatus, command } from './ui/shell.js';
+import { watchTasks, pokeTasks, collectTasks, taskLines, toggleTask, refreshTasks, footerLines, setFooterProvider, paintTasksUnderPrompt } from './ui/tasks.js';
+import { usesComposer, composerRows, composerPrompt, composerLabel, composerResizeRows, modalPrompt, showTerminalCursor, paintComposerTail, askComposer, refreshComposer } from './ui/composer.js';
+import { editExternal, flushNow, repaintSearch, searchKey, searchLines, searchRefresh, searchStart, stashDraft } from './ui/keys.js';
+
 export class Ui {
   constructor({ input = process.stdin, output = process.stdout, color, interactive, commands = [], composer = false } = {}) {
     this.input = input;
@@ -99,6 +89,9 @@ export class Ui {
     this.prompt = PROMPT;
     this.commands = commands;
     this.menu = null;        // { items, sel }：输入 / 时弹出的命令菜单
+    this.search = null;      // Ctrl+R 反向搜索历史：{ query, matches, index, before }
+    this.stash = null;       // Ctrl+S 暂存的草稿：{ text, cursor }
+    this.chord = null;       // Ctrl+X 等下一个键（和弦）
     this.decision = null;
     this.picker = null;
     this.idle = null;        // 空闲（没在干活）时只放菜单的那块区域，形状和 live 一样
@@ -133,6 +126,7 @@ export class Ui {
     this.cursorWait = null;
     this.taskProvider = null;
     this.taskTimer = null;
+    this.footerProvider = null;   // 底部状态行（Claude Code 那样的 footer）：档位、模型、上下文占用
     this.pendingStep = null;   // 还在跑的那一步：它的点在闪，出了结果再换成绿 / 红
     this.stepTimer = null;
     this.currentTasks = [];
@@ -149,7 +143,10 @@ export class Ui {
 
   start() {
     if (this.rl) return;
-    this.rl = readline.createInterface({ input: this.input, output: this.output, terminal: this.interactive, historySize: 200 });
+    // 单独的 Esc（打断正在做的事）要等多久才算数：
+    // Node 默认 500 毫秒 —— 按了 Esc 半秒没反应，像是没按上。
+    // 60 毫秒够区分「Esc」和「Esc 开头的一段控制序列」（后者是连着来的，不会超时）。
+    this.rl = readline.createInterface({ input: this.input, output: this.output, terminal: this.interactive, historySize: 200, escapeCodeTimeout: 60 });
     this.rl.on('line', (line) => this.onLine(line));
     this.rl.on('close', () => {
       this.closed = true;
@@ -191,7 +188,31 @@ export class Ui {
       if (this.decisionKey(s, key || {})) return;
       if (this.pickKey(s, key || {})) return;
       if (this.pasteKey(s, key || {})) return;
+      // 「@」插文件引用（Claude Code 那样）：要接了 onMention 才管
+      if (s === '@' && this.mention()) return;
+      // Shift+Tab 循环档位（Claude Code 那样）：要在命令菜单之前截住 ——
+      // 菜单的 Tab 是补全，让它先处理就变成「补全」而不是「换档」
+      if (key && key.name === 'tab' && key.shift && this.cycleMode()) return;
       if (this.menuKey(key || {})) return;
+      // ── 第 4 步的那几个键（docs/claude-parity-plan.md）──
+      if (this.search) { if (this.searchKey(s, key || {})) return; }
+      const k4 = key || {};
+      if (k4.ctrl && !k4.meta && k4.name === 'r') { if (this.searchStart()) return; }
+      if (k4.ctrl && !k4.meta && k4.name === 's') {
+        if (this.chord === 'x') { this.chord = null; if (this.flushNow()) return; }
+        else if (this.stashDraft()) return;
+      }
+      if (k4.ctrl && !k4.meta && k4.name === 'g') { if (this.editExternal()) return; }
+      // Ctrl+Enter：大多数终端里它和普通回车发的是同一个字节 —— 只有终端自己报了别的序列才认，
+      // 普通回车（序列就是 \r）绝不能被它抢走，不然回车就变成「立刻发排队」了
+      if (k4.ctrl && !k4.meta && (k4.name === 'return' || k4.name === 'enter')
+        && k4.sequence && k4.sequence !== '\r' && k4.sequence !== '\n') { if (this.flushNow()) return; }
+      // 和弦：Ctrl+X 之后下一个键要是 Ctrl+S 才算「立刻发排队」；
+      // 按了别的键就把和弦丢掉（不然 Ctrl+X、打几个字、Ctrl+S 会变成「发排队」而不是「暂存草稿」）
+      if (this.chord && !(k4.ctrl && !k4.meta && k4.name === 's')) this.chord = null;
+      if (k4.ctrl && !k4.meta && k4.name === 'x') this.chord = 'x';   // 记下和弦，不吞（readline 自己还要用 Ctrl+X Ctrl+E）
+      // 单独的 Esc：Node 把它报成 meta=true（跟 Alt 键一样），所以只挡 ctrl
+      if (k4.name === 'escape' && !k4.ctrl) { if (this.onInterrupt) { this.onInterrupt(); return; } }
       if (this.liveKey(key || {})) return;
       const k = key || {};
       // 回车、Ctrl+C / D / L 照旧让 readline 自己写（换行、收尾、清屏都靠它）；其余的键只改字，框自己重画
@@ -200,6 +221,38 @@ export class Ui {
         : this.quietly(() => { for (const listener of originals) listener.call(input, s, key); });
       this.afterKey(drawn);
     });
+  }
+
+  /**
+   * 「@」：引用一个文件（Claude Code 那样，弹一个文件清单，选中的插回输入行）。
+   * 没接 onMention、或者面板正开着，就不当这个键管。
+   */
+  mention() {
+    if (!this.onMention) return false;
+    if (this.picker || this.decision || this.menu) return false;
+    this.onMention();
+    return true;
+  }
+
+  /** 把选中的文件插到输入行光标处。 */
+  insertMention(text) {
+    if (!this.rl || this.closed) return;
+    this.frame(() => {
+      this.rl.write(String(text || ''));
+      this.afterKey(false);
+    });
+  }
+
+  /**
+   * Shift+Tab：循环权限档位（plan → ask → auto → plan）。
+   * 没接 onCycleMode 就当没有这个键（不吞掉，让 readline 照旧处理）。
+   * 面板开着的时候不换档 —— 那时候用户在面板里选，不是在改设置。
+   */
+  cycleMode() {
+    if (!this.onCycleMode) return false;
+    if (this.picker || this.decision || this.menu) return false;
+    this.onCycleMode();
+    return true;
   }
 
   /**
@@ -244,193 +297,6 @@ export class Ui {
     output.on('resize', this.resizeListener);
   }
 
-  /**
-   * 括号粘贴：粘贴的内容自己攒着，不交给 readline —— 交给它的话，内容里的每个换行都是一次回车，
-   * 一段五行的报错就成了五条消息（原来就是这样：第一行立刻发出，其余每行各排成一轮）。
-   */
-  pasteKey(s, key) {
-    if (key.name === 'paste-start') { this.pasting = ''; return true; }
-    if (this.pasting === null) return false;
-    if (key.name === 'paste-end') {
-      const text = this.pasting.replace(/\r\n?/g, '\n');
-      this.pasting = null;
-      this.insertPaste(text);
-      return true;
-    }
-    if (typeof s === 'string') this.pasting += s;
-    return true;
-  }
-
-  /** 短的一行原样进输入行；有换行或者很长就放一个占位，回车时换回原文。 */
-  insertPaste(text) {
-    if (!text) return;
-    this.afterKey(this.quietly(() => this.rl.write(this.pasteSlot(text))));
-  }
-
-  /**
-   * 输入框开着时，让 readline 只改 rl.line / rl.cursor、不往屏幕上画；返回 readline 有没有画。
-   * 框只显示光标附近的一行，readline 却按整段原文算光标在第几行：退格、方向键、翻历史时它整行重画，
-   * 先按它记的行数往上挪 —— 和框的位置对不上，每按一下就吞掉框上面一行输出（用户 2026-12-03：「连续按两下删除键就把上面一行吞掉」）；
-   * 字长过一行之后，打字也一样。readline 不画，光标就一直停在框里那一行，接着由框整块重画。
-   */
-  quietly(fn) {
-    if (!this.usesComposer()) { fn(); return true; }
-    const output = this.rl.output;
-    this.rl.output = null;
-    try { fn(); } finally { this.rl.output = output; }
-    return false;
-  }
-
-  /** 输入行里放什么：短的一行原样；有换行或者很长就是一个占位（回车时 expandPastes 换回原文）。 */
-  pasteSlot(text) {
-    const lines = text.split('\n');
-    if (lines.length === 1 && text.length <= PASTE_INLINE_MAX) return text;
-    const n = ++this.pasteSeq;
-    this.pastes.set(n, text);
-    if (this.pastes.size > 50) this.pastes.delete(this.pastes.keys().next().value);
-    return lines.length > 1 ? `[粘贴 #${n} · ${lines.length} 行]` : `[粘贴 #${n} · ${text.length} 字]`;
-  }
-
-  /**
-   * Ctrl+C 停下时，排队的消息放回输入框、不发。原来停下之后它们照样被自动发出去，新的一轮又干起来了 ——
-   * 按 Ctrl+C 的人要的是停（第十三轮真终端实测：排了一句「顺便改个颜色」再按 Ctrl+C，模型接着就去改颜色了）。
-   * 放回输入框：回车就发，也可以先改；正打着的字接在后面。多条、多行的照粘贴那样放一个占位。
-   */
-  unqueue() {
-    if (!this.interactive || this.closed || !this.queue.length) return;
-    const text = this.queue.splice(0).join('\n');
-    this.frame(() => {
-      const typed = this.rl.line;
-      if (typed) this.setLine('');
-      this.rl.write(this.pasteSlot(text));
-      if (typed) this.rl.write(` ${typed}`);
-      if (this.live) {
-        this.eraseLive();
-        this.drawLive();          // 输入框上方那几行「⋯ 排队：…」跟着没了
-      }
-    });
-  }
-
-  expandPastes(line) {
-    return String(line).replace(PASTE_TOKEN, (token, n) => (this.pastes.has(Number(n)) ? this.pastes.get(Number(n)) : token));
-  }
-
-  /** 菜单开着时的按键；返回 true = 这个键是菜单的，不交给 readline。 */
-  menuKey(key) {
-    if (!this.menu) return false;
-    const { items } = this.menu;
-    switch (key.name) {
-      case 'up':
-        this.menu.sel = (this.menu.sel - 1 + items.length) % items.length;
-        this.repaint();
-        return true;
-      case 'down':
-        this.menu.sel = (this.menu.sel + 1) % items.length;
-        this.repaint();
-        return true;
-      case 'tab':
-        this.setLine(`${items[this.menu.sel].name} `);
-        this.menu = null;
-        this.repaint();
-        return true;
-      case 'escape':
-        this.dismissed = this.rl.line;
-        this.menu = null;
-        this.repaint();
-        return true;
-      case 'return':
-      case 'enter': {
-        // 回车 = 执行选中的那一个：先把输入换成它、收起菜单，再让 readline 照常提交
-        const name = items[this.menu.sel].name;
-        if (this.rl.line !== name) this.setLine(name);
-        this.menu = null;
-        this.repaint();
-        return false;
-      }
-      default:
-        return false;
-    }
-  }
-
-  /** 主提示符（含输入框）上才弹命令菜单。权限确认、选择器开着时不弹。 */
-  atMainPrompt() {
-    if (this.picker || this.decision) return false;
-    if (this.live) return !this.live.question;
-    if (this.composing) return true;
-    return plain(this.rl.getPrompt()) === plain(this.prompt);
-  }
-
-  /** 每次按键之后：输入还是「/ 开头、没空格」就按它筛，否则收起菜单。输入框开着时顺手把框的宽度画齐。 */
-  afterKey(drawn = true) {
-    if (!this.rl) return;
-    const line = this.rl.line;
-    if (this.dismissed !== null && line !== this.dismissed) this.dismissed = null;
-    const items = this.atMainPrompt() && line !== this.dismissed ? matchCommands(line, this.commands) : [];
-    let menuChanged = false;
-    if (!items.length) {
-      if (this.menu) { this.menu = null; menuChanged = true; }
-    } else {
-      const current = this.menu && this.menu.items[this.menu.sel];
-      const keep = current ? items.findIndex((c) => c.name === current.name) : -1;
-      const sel = keep >= 0 ? keep : 0;
-      const same = this.menu && this.menu.sel === sel && this.menu.items.length === items.length
-        && this.menu.items.every((c, i) => c.name === items[i].name);
-      if (!same) { this.menu = { items, sel }; menuChanged = true; }
-      else this.menu = { items, sel };
-    }
-    if (menuChanged || this.usesComposer()) {
-      if (this.usesComposer() && drawn) this.composerDirty = true;
-      this.refreshComposer();
-    }
-  }
-
-  /** 把输入行换成 text（光标在末尾）。走 rl.write 这个公开接口。 */
-  /**
-   * 只换输入行的内容、不让 readline 自己重画 —— 接着由调用方整块重画活动区时用。
-   * setLine 走 rl.write，readline 会立刻在光标处补画一次提示符：决策面板收起时这一下把「│ › 」打在答案摘要
-   * 下面，紧跟着画的输入框上边框接在它后面，屏幕比记的多出一行，之后的「⎿」、步骤点全错一行（用户 2026-12-02）。
-   */
-  setLineQuiet(text) {
-    this.rl.line = String(text || '');
-    this.rl.cursor = this.rl.line.length;
-  }
-
-  setLine(text) {
-    this.rl.write(null, { ctrl: true, name: 'e' });
-    this.rl.write(null, { ctrl: true, name: 'u' });
-    this.rl.write(text);
-  }
-
-  menuLines() {
-    if (!this.menu) return [];
-    const { items, sel } = this.menu;
-    const start = sel >= MENU_ROWS ? sel - MENU_ROWS + 1 : 0;
-    const width = Math.max(...items.map((c) => c.name.length)) + 2;
-    const room = this.cols() - 1;
-    const lines = items.slice(start, start + MENU_ROWS).map((c, i) => {
-      const on = start + i === sel;
-      const text = fit(`${on ? '❯' : ' '} ${c.name.padEnd(width)}${c.desc}`, room);
-      return on ? this.paint.cyan(text) : this.paint.dim(text);
-    });
-    const more = items.length > MENU_ROWS ? ` · 共 ${items.length} 个` : '';
-    lines.push(this.paint.dim(fit(`  ↑↓ 选择 · 回车执行 · Tab 补全 · Esc 关闭${more}`, room)));
-    return lines;
-  }
-
-  /** 菜单变了：把输入行上方那块区域重画。空闲时按需建一块只放菜单的区域，菜单收起就拆掉。 */
-  repaint() {
-    if (!this.live && !this.idle) {
-      if (!this.menu) return;
-      // 此刻屏幕上只有输入行：当它是一块「上方 0 行」的区域，擦掉输入行再连菜单一起画
-      this.idle = { partial: '', status: '', question: this.rl.getPrompt(), drawn: true, rowsAbove: 0 };
-    }
-    this.frame(() => {
-      this.eraseLive();
-      this.drawLive();
-    });
-    if (!this.live && !this.menu && !this.picker) this.idle = null;
-  }
-
   onLine(raw) {
     // 屏幕上的是占位（raw），交出去的是原文（line）
     const line = this.expandPastes(raw);
@@ -452,7 +318,9 @@ export class Ui {
         if (question) {
           // 问题连同回答留在屏幕上：批准了什么计划、同意写了哪个文件，事后翻得到。
           // 原来整行跟着活动区一起擦掉，一个字不留。流式输出停在半行时先换行，免得回答粘在那半行后面
-          this.write(`${this.live.partial ? '\n' : ''}${question}${line}\n`);
+          // 回答是用户自己粘进来的，也可能带 ESC —— 写回屏幕的那一行要转义
+          // （返回给调用方的还是原样那一份，不能改）
+          this.write(`${this.live.partial ? '\n' : ''}${question}${termSafe(line)}\n`);
         } else {
           this.drawLive();
         }
@@ -495,53 +363,6 @@ export class Ui {
     });
   }
 
-  /**
-   * 补充给这一轮。同一批到达的几行（终端不支持括号粘贴时粘进来的）合成一句再交：攒到下一个 setImmediate。
-   * 交不进去（这一轮在收尾）就排队，成为下一句。
-   */
-  steer(line) {
-    if (this.burst && this.burst.steer) { this.burst.lines.push(line); return; }
-    const mark = { steer: true, lines: [line] };
-    this.burst = mark;
-    this.steering.push(mark);
-    setImmediate(() => {
-      if (this.burst === mark) this.burst = null;
-      const text = mark.lines.join('\n').trim();
-      mark.lines = [text];
-      const accepted = Boolean(text) && Boolean(this.steerTo) && this.steerTo(text) !== false;
-      if (!accepted) {
-        this.steering.splice(this.steering.indexOf(mark), 1);
-        if (text) this.queue.push(text);
-      } else {
-        mark.sent = true;
-      }
-      if (this.live) this.frame(() => { this.eraseLive(); this.drawLive(); });
-    });
-  }
-
-  /** 模型读到了（循环把它们倒进了上下文）：从输入框上方拿掉，在输出里留一行「↳ 补充：…」 */
-  steerDelivered(items) {
-    this.frame(() => {
-      for (const text of items) {
-        const at = this.steering.findIndex((m) => m.sent);
-        if (at >= 0) this.steering.splice(at, 1);
-        const first = String(text).split('\n')[0];
-        this.writeNow(`${this.paint.dim('↳ 补充：')}${termSafe(first.length > 120 ? `${first.slice(0, 120)}…` : first, { singleLine: true })}${String(text).includes('\n') ? this.paint.dim('（多行）') : ''}\n`);
-      }
-    });
-  }
-
-  /**
-   * 这一轮结束（或被停下）了还没读到的补充：放到排队的最前面。正常结束时它们就是下一句（用户定的：没赶上就接着发）；
-   * Ctrl+C 时调用方紧接着 unqueue，连同排队的一起放回输入框、不发。之后回车就是排队（不再补给这一轮）。
-   */
-  reclaimSteers() {
-    this.steerTo = null;
-    const left = this.steering.splice(0).map((m) => m.lines.join('\n').trim()).filter(Boolean);
-    if (this.burst && this.burst.steer) this.burst = null;
-    if (left.length) this.queue.unshift(...left);
-  }
-
   /** 干活时的 Tab：把正在打的这句排到下一轮（不补给这一轮）。菜单开着时 Tab 是补全，轮不到这里 */
   liveKey(key) {
     if (key.name !== 'tab' || !this.live || this.live.question) return false;
@@ -554,20 +375,6 @@ export class Ui {
       this.drawLive();
     });
     return true;
-  }
-
-  /** 排队；同一批到达的几行并进上一条。 */
-  enqueue(line) {
-    if (this.interactive && this.burst && this.burst.queued && this.queue.length) {
-      this.queue[this.queue.length - 1] += `\n${line}`;
-      return;
-    }
-    this.queue.push(line);
-    if (this.interactive) {
-      const mark = { queued: true };
-      this.burst = mark;
-      setImmediate(() => { if (this.burst === mark) this.burst = null; });
-    }
   }
 
   /**
@@ -606,6 +413,10 @@ export class Ui {
    */
   ask(prompt = '', { fresh = false } = {}) {
     this.start();
+    // 提示词里可能有模型给的路径和命令串：控制字符原样打到终端会被当成命令执行
+    // （一个叫「\u001b[2J.js」的文件，清一次屏；仓库在 odd-files 那条判据里防过同样的事，
+    //  但那条只测了 note/warn/error/step/result/diff，确认框是漏网的洞）
+    prompt = termSafe(prompt);
     const useQueue = !(fresh && this.interactive);
     if (useQueue && this.queue.length) {
       const line = this.queue.shift();
@@ -641,358 +452,6 @@ export class Ui {
     });
   }
 
-  pick(options) {
-    if (!this.interactive || this.closed || this.picker || this.decision) return Promise.resolve(null);
-    const items = Array.isArray(options && options.items) ? options.items : [];
-    if (!items.length) return Promise.resolve(null);
-    this.start();
-    return new Promise((resolve) => {
-      const draft = this.rl.line;
-      this.frame(() => {
-        this.setLine('');
-        this.menu = null;
-        const selected = Number.isInteger(options.selected) ? options.selected : 0;
-        this.picker = { ...options, items, index: (selected + items.length) % items.length, draft, resolve, done: false };
-        if (!this.live) this.idle = { partial: '', status: '', question: null, drawn: false, rowsAbove: 0 };
-        this.setPickerPrompt();
-        this.eraseLive();
-        this.drawLive();
-      });
-    });
-  }
-
-  pickKey(_s, key) {
-    const p = this.picker;
-    if (!p) return false;
-    if (key.ctrl && (key.name === 'c' || key.name === 'd')) return false;
-    if (key.name === 'up' || key.name === 'down') {
-      const delta = key.name === 'up' ? -1 : 1;
-      p.index = (p.index + delta + p.items.length) % p.items.length;
-      p.notice = '';
-      this.repaintPicker();
-      return true;
-    }
-    if (key.name === 'left' || key.name === 'right') {
-      if (p.horizontal) {
-        try { p.horizontal(key.name === 'left' ? -1 : 1, p); }
-        catch (e) { p.notice = String(e && e.message || e); }
-        this.repaintPicker();
-      }
-      return true;
-    }
-    if (key.name === 'return' || key.name === 'enter') {
-      const entry = p.items[p.index];
-      this.finishPick(Object.prototype.hasOwnProperty.call(entry, 'value') ? entry.value : entry);
-      return true;
-    }
-    if (key.name === 'escape') { this.finishPick(null); return true; }
-    return true;
-  }
-
-  setPickerPrompt() {
-    const region = this.live || this.idle;
-    if (region && this.picker) region.question = this.picker.prompt || '请选择 › ';
-  }
-
-  repaintPicker() {
-    if (!this.picker) return;
-    this.frame(() => {
-      this.setPickerPrompt();
-      this.eraseLive();
-      this.drawLive();
-    });
-  }
-
-  pickerLines() {
-    const p = this.picker;
-    if (!p) return [];
-    const room = this.cols() - 1;
-    const safeFit = (value) => fit(termSafe(String(value), { singleLine: true }), room);
-    const lines = [this.paint.bold(safeFit(p.title || '请选择'))];
-    const start = p.index >= MENU_ROWS ? p.index - MENU_ROWS + 1 : 0;
-    p.items.slice(start, start + MENU_ROWS).forEach((entry, i) => {
-      const at = start + i, on = at === p.index;
-      const current = entry.current ? ' ✓' : '';
-      const description = entry.description ? `  ${entry.description}` : '';
-      const line = safeFit(`${on ? '❯' : ' '} ${entry.label}${current}${description}`);
-      lines.push(on ? this.paint.cyan(line) : entry.muted ? this.paint.dim(line) : line);
-    });
-    const details = typeof p.detail === 'function' ? p.detail(p) : p.detail;
-    for (const line of (Array.isArray(details) ? details : details ? [details] : [])) {
-      for (const part of String(line).split('\n')) lines.push(this.paint.dim(safeFit(part)));
-    }
-    if (p.notice) lines.push(this.paint.yellow(safeFit(p.notice)));
-    const hint = p.hint || (p.horizontal ? '↑↓ 选择 · ←→ 调整 · Enter 应用 · Esc 取消' : '↑↓ 选择 · Enter 确认 · Esc 取消');
-    const more = p.items.length > MENU_ROWS ? ` · 共 ${p.items.length} 个` : '';
-    lines.push(this.paint.dim(safeFit(`${hint}${more}`)));
-    return lines;
-  }
-
-  finishPick(value) {
-    const p = this.picker;
-    if (!p || p.done) return;
-    p.done = true;
-    this.frame(() => {
-      this.eraseLive();
-      if (this.live) this.live.question = null;
-      if (this.idle) this.idle = null;
-      this.picker = null;
-      if (!this.closed) {
-        this.setLine(p.draft);
-        if (this.live) this.drawLive();
-        else this.promptAgain();
-      }
-      p.resolve(value);
-    });
-  }
-
-  decide(questions, { signal } = {}) {
-    const epoch = this.chooseEpoch;
-    const live = () => epoch === this.chooseEpoch && !(signal && signal.aborted);
-    const turn = this.chooseChain.then(() => (live() ? this.decideNow(questions, { signal }) : { cancelled: true, answers: [] }));
-    this.chooseChain = turn.catch(() => {});
-    return turn;
-  }
-
-  decideNow(questions, { signal } = {}) {
-    if (!this.interactive || this.closed) return Promise.resolve({ cancelled: true, answers: [] });
-    this.start();
-    return new Promise((resolve) => {
-      const draft = this.rl.line;
-      this.frame(() => {
-        this.setLine('');
-        this.menu = null;
-        this.decision = { questions, index: 0, selected: 0, answers: new Map(), editing: false, notice: '', draft, resolve, signal: signal || null, onAbort: null };
-        this.decision.selected = this.decisionFocus();
-        if (!this.live) this.idle = { partial: '', status: '', question: null, drawn: false, rowsAbove: 0 };
-        this.setDecisionPrompt();
-        this.eraseLive();
-        this.drawLive();
-        if (signal) {
-          this.decision.onAbort = () => this.finishDecision({ cancelled: true, answers: [] });
-          signal.addEventListener('abort', this.decision.onAbort, { once: true });
-        }
-      });
-    });
-  }
-
-  decisionEntries(question) {
-    return [
-      ...question.options,
-      ...(question.allowOther ? [{ id: OTHER_OPTION, label: '其他输入…' }] : []),
-      { id: '__submit__', label: '提交答案' },
-    ];
-  }
-
-  decisionFocus() {
-    const d = this.decision;
-    const question = d.questions[d.index];
-    const answer = d.answers.get(question.id);
-    if (answer) {
-      if (answer.optionId === OTHER_OPTION) return question.options.length;
-      const at = question.options.findIndex((option) => option.id === answer.optionId);
-      if (at >= 0) return at;
-    }
-    const recommended = question.options.findIndex((option) => option.recommended);
-    return recommended >= 0 ? recommended : 0;
-  }
-
-  decisionKey(_s, key) {
-    const d = this.decision;
-    if (!d) return false;
-    if ((key.ctrl && (key.name === 'c' || key.name === 'd'))) return false;
-    if (d.editing) {
-      if (key.name === 'escape') {
-        const twice = key.sequence === '\u001b\u001b';
-        d.editing = false;
-        d.notice = '';
-        this.setLine('');
-        this.setDecisionPrompt();
-        if (twice) this.finishDecision({ cancelled: true, answers: [] });
-        else this.repaintDecision();
-        return true;
-      }
-      if (key.name === 'return' || key.name === 'enter') {
-        const otherText = String(this.rl.line || '').trim();
-        if (!otherText) {
-          d.notice = '其他输入不能为空';
-        } else if (otherText.length > 2000) {
-          d.notice = '其他输入最多 2000 字';
-        } else {
-          const question = d.questions[d.index];
-          d.answers.set(question.id, { questionId: question.id, optionId: OTHER_OPTION, otherText });
-          d.editing = false;
-          d.notice = '';
-          this.setLine('');
-          this.setDecisionPrompt();
-          this.advanceDecision();
-        }
-        this.repaintDecision();
-        return true;
-      }
-      return false;
-    }
-    const entries = this.decisionEntries(d.questions[d.index]);
-    if (key.name === 'up' || key.name === 'down') {
-      const delta = key.name === 'up' ? -1 : 1;
-      d.selected = (d.selected + delta + entries.length) % entries.length;
-      d.notice = '';
-      this.repaintDecision();
-      return true;
-    }
-    if (key.name === 'left' || key.name === 'right') {
-      const delta = key.name === 'left' ? -1 : 1;
-      d.index = (d.index + delta + d.questions.length) % d.questions.length;
-      d.selected = this.decisionFocus();
-      d.notice = '';
-      this.repaintDecision();
-      return true;
-    }
-    if (key.name === 'return' || key.name === 'enter') {
-      this.acceptDecision();
-      return true;
-    }
-    if (key.name === 'escape') {
-      this.finishDecision({ cancelled: true, answers: [] });
-      return true;
-    }
-    return true;
-  }
-
-  acceptDecision() {
-    const d = this.decision;
-    const question = d.questions[d.index];
-    const entries = this.decisionEntries(question);
-    const picked = entries[d.selected];
-    if (picked.id === '__submit__') {
-      const missing = d.questions.length - d.answers.size;
-      if (missing) {
-        d.notice = `还有 ${missing} 题未答，不能提交`;
-        this.repaintDecision();
-        return;
-      }
-      const answers = d.questions.map((q) => d.answers.get(q.id));
-      this.finishDecision({ cancelled: false, answers });
-      return;
-    }
-    if (picked.id === OTHER_OPTION) {
-      d.editing = true;
-      d.notice = '';
-      const previous = d.answers.get(question.id);
-      this.setLine(previous && previous.optionId === OTHER_OPTION ? previous.otherText : '');
-      this.setDecisionPrompt();
-      this.repaintDecision();
-      return;
-    }
-    d.answers.set(question.id, { questionId: question.id, optionId: picked.id });
-    d.notice = '';
-    this.advanceDecision();
-    this.repaintDecision();
-  }
-
-  advanceDecision() {
-    const d = this.decision;
-    const unanswered = d.questions.findIndex((q) => !d.answers.has(q.id));
-    if (unanswered >= 0) {
-      d.index = unanswered;
-      d.selected = this.decisionFocus();
-      return;
-    }
-    d.selected = this.decisionEntries(d.questions[d.index]).length - 1;
-  }
-
-  setDecisionPrompt() {
-    const region = this.live || this.idle;
-    if (region && this.decision) region.question = this.decision.editing ? '其他输入（Enter 保存，Esc 返回）› ' : '请选择 › ';
-  }
-
-  repaintDecision() {
-    if (!this.decision) return;
-    this.frame(() => {
-      this.setDecisionPrompt();
-      this.eraseLive();
-      this.drawLive();
-    });
-  }
-
-  decisionLines() {
-    const d = this.decision;
-    const question = d.questions[d.index];
-    const room = this.cols() - 1;
-    const safeFit = (value) => fit(termSafe(String(value), { singleLine: true }), room);
-    const lines = [this.paint.bold(safeFit(`${question.header ? `【${question.header}】` : ''}第 ${d.index + 1} / ${d.questions.length} 题`))];
-    lines.push(safeFit(question.question));
-    const entries = this.decisionEntries(question);
-    entries.forEach((entry, index) => {
-      const on = index === d.selected && !d.editing;
-      const submit = entry.id === '__submit__';
-      const other = entry.id === OTHER_OPTION;
-      const answer = d.answers.get(question.id);
-      const chosen = answer && answer.optionId === entry.id;
-      let label = entry.label;
-      if (entry.recommended) label += '（推荐）';
-      if (other && chosen) label = `其他输入：${answer.otherText}`;
-      if (submit) {
-        const missing = d.questions.length - d.answers.size;
-        label = missing ? `提交答案（还有 ${missing} 题未答）` : '提交答案';
-      }
-      const line = safeFit(`${on ? '❯' : ' '} ${label}${chosen && !submit && !other ? ' ✓' : ''}`);
-      lines.push(on ? this.paint.cyan(line) : submit || (other && d.editing) ? this.paint.dim(line) : line);
-      if (entry.description) lines.push(this.paint.dim(safeFit(`   ${entry.description}`)));
-    });
-    if (d.notice) lines.push(this.paint.yellow(safeFit(d.notice)));
-    lines.push(this.paint.dim(safeFit(d.editing ? 'Enter 保存 · Esc 返回' : '↑↓ 选择 · Enter 确认 · ←→ 切题 · Esc 取消')));
-    return lines;
-  }
-
-  finishDecision(outcome) {
-    const d = this.decision;
-    if (!d) return;
-    if (d.onAbort && d.signal) d.signal.removeEventListener('abort', d.onAbort);
-    d.onAbort = null;
-    const lines = [];
-    if (outcome.cancelled) {
-      lines.push('（已取消这次决策，没有选择任何方案）');
-    } else {
-      lines.push(`已提交 ${d.questions.length} 个问题的答案：`);
-      d.questions.forEach((question, index) => {
-        const answer = outcome.answers[index];
-        const option = question.options.find((item) => item.id === answer.optionId);
-        const chosen = answer.optionId === OTHER_OPTION ? `其他输入：${answer.otherText}` : `${option.label}${option.recommended ? '（推荐）' : ''}`;
-        lines.push(`${index + 1}. ${question.question} → ${chosen}`);
-      });
-    }
-    this.frame(() => {
-      this.eraseLive();
-      if (this.live) this.live.question = null;
-      if (this.idle) this.idle = null;
-      this.decision = null;
-      const summary = `${lines.map((line) => termSafe(line)).join('\n')}\n`;
-      if (this.live) this.writeNow(summary);
-      else this.output.write(summary);
-      if (!this.closed) {
-        this.setLineQuiet(d.draft);
-        // writeNow 在干活时已经擦掉、写摘要、把活动区（含输入框）重画过一次；再画就在光标处叠出第二个框
-        if (this.live) { if (!this.live.drawn) this.drawLive(); }
-        else this.promptAgain();
-      }
-      d.resolve(outcome);
-    });
-  }
-
-  /**
-   * 问一个单字母的选择；输入结束、或者回答不在选项里时返回 fallback。
-   * 一次只问一个（第一百二十轮）：几个子 agent 同时要确认时，原来两个问题一起挂着 —— 屏幕上是后一个，回车交给的是前一个，
-   * 看着「写入 b.js？」按 y，批准的是 a.js。排队一个一个问；Ctrl+C 作废问题时，还排着没问出来的也一并按不同意。
-   */
-  choose(question, options, fallback, { signal } = {}) {
-    const epoch = this.chooseEpoch;
-    const live = () => epoch === this.chooseEpoch && !(signal && signal.aborted);
-    const turn = this.chooseChain.then(() => (live() ? this.chooseNow(question, options, fallback, { signal }) : fallback));
-    this.chooseChain = turn.catch(() => {});
-    return turn;
-  }
-
   /**
    * signal：问的那一方停了（子 agent 被停掉，第一百二十六轮 review）—— 正问着的收起来、按 fallback，排着的轮到时不问。
    * 原来只有 Ctrl+C 作废问题：子 agent 被 close_agent / 一句话结束停掉以后，它的问题照样挂着，主 agent 收不了尾，
@@ -1023,57 +482,6 @@ export class Ui {
     const hit = options.find((o) => o.key === k || (o.aliases || []).includes(k));
     return hit ? hit.key : fallback;
   }
-
-  /**
-   * Ctrl+C 打断这一轮时，正在问的确认一并作废（按不同意算）。
-   * 原来只中断了这一轮、问题还挂着：屏幕上照样是「写入 b.js？」、思考中的图案照样在转，
-   * 用户接着打的下一句话被当成对这个问题的回答吃掉（第十三轮真终端实测：「还在吗」→「用户没有同意，没写」，那句话没了）。
-   */
-  cancelQuestion() {
-    this.chooseEpoch += 1;     // 排着还没问出来的确认：轮到它们时直接按不同意（见 choose）
-    if (this.decision) this.finishDecision({ cancelled: true, answers: [] });
-    const fresh = this.waiters.filter((w) => w.fresh);
-    if (!fresh.length) return;
-    this.waiters = this.waiters.filter((w) => !w.fresh);
-    this.dropQuestion('（取消）');
-    for (const w of fresh) w.resolve(null);
-  }
-
-  /** 屏幕上正问着的问题收起来、连同为什么没有回答留成一行（答过的问题也是这样留着的，见 handleLine）。 */
-  dropQuestion(why) {
-    if (!this.live || !this.live.question) return;
-    this.frame(() => {
-      // 答了一半的字不留到下一个提示符上。先清再擦：清的时候 readline 会在原处重画输入行
-      if (!this.closed && this.rl.line) this.setLine('');
-      this.eraseLive();
-      const question = this.live.question;
-      this.live.question = null;
-      this.writeNow(`${this.live.partial ? '\n' : ''}${question}${this.paint.dim(why)}\n`);
-    });
-  }
-
-  /** 排队中的消息（工作时按回车发的）；下一轮要用。 */
-  takeQueued() {
-    return this.queue.shift();
-  }
-
-  /**
-   * 追目标时，把排到下一轮的普通补充取走（交给那一轮的收件箱）。
-   * / 开头的命令留在队列里，等目标停了再当命令执行。
-   */
-  drainSupplements() {
-    const keep = [];
-    const out = [];
-    for (const item of this.queue.splice(0)) {
-      if (String(item).trim().startsWith('/')) keep.push(item);
-      else if (String(item).trim()) out.push(item);
-    }
-    if (keep.length) this.queue.push(...keep);
-    if (out.length && this.live) this.frame(() => { this.eraseLive(); this.drawLive(); });
-    return out;
-  }
-
-  // ── 活动区 ─────────────────────────────────────────────────────────────
 
   beginLive() {
     if (!this.interactive) return;
@@ -1116,6 +524,7 @@ export class Ui {
     const brief = (q) => (q.includes('\n') ? briefInput(q) : q.length > 60 ? `${q.slice(0, 60)}…` : q);
     if (this.decision) lines.push(...this.decisionLines());
     if (this.picker) lines.push(...this.pickerLines());
+    if (this.search) lines.push(...this.searchLines());
     if (!this.decision && !this.picker && this.live) for (const m of this.steering) lines.push(this.paint.dim(`↳ 补充（下一步送到）：${brief(m.lines.join('\n'))}`));
     if (!this.decision && !this.picker && this.live) for (const q of this.queue) lines.push(this.paint.dim(`⋯ 排队：${q.includes('\n') ? briefInput(q) : q.length > 60 ? `${q.slice(0, 60)}…` : q}`));
     this.shellSpans = [];
@@ -1139,7 +548,7 @@ export class Ui {
     if (!l || !l.drawn) return;
     let up = l.rowsAbove + extraRows;
     if (!extraRows && this.rl) up += composerRows == null
-      ? (this.usesComposer() ? 1 + (this.composerDirty ? this.rl.getCursorPos().rows : 0) : this.rl.getCursorPos().rows)
+      ? (this.composerRows() || this.rl.getCursorPos().rows)
       : composerRows;
     if (up > 0) this.output.write(`\u001b[${up}A`);
     else if (up < 0) this.output.write(`\u001b[${-up}B`);
@@ -1172,11 +581,12 @@ export class Ui {
     this.rl.prevRows = 0;
     if (this.usesComposer()) {
       const frame = composerFrame(this.rl.line || '', this.cols());
-      const view = composerWindow(this.rl.line || '', this.rl.cursor, this.cols());
+      const view = composerWindow(this.rl.line || '', this.rl.cursor, this.cols(), this.composerLabel());
       const text = this.color
         ? `${view.before}\u001b[40m\u001b[97m${view.cursorText}\u001b[39m\u001b[49m${view.after}`
         : view.text;
-      this.rl.setPrompt(this.composerPrompt());
+      // 面板开着时，输入框那一行显示面板的提示词（'│ 请选择 › '）—— 输入框还在，面板在它上面
+      this.rl.setPrompt(this.composerPrompt(this.composerLabel()));
       this.output.write(`${this.paint.dim(frame.top)}\n${this.rl.getPrompt()}${text}`);
       return;
     }
@@ -1239,12 +649,12 @@ export class Ui {
     if (t.phase === 'run') {
       const secs = Math.floor((monotonic() - (t.runStarted || t.started)) / 1000);
       const label = t.runLabel ? ` · ${t.runLabel}` : '';
-      this.setStatus(`${this.paint.cyan(pixelFrame(t.tick))} ${this.paint.dim(fit(`运行中 ${secs}s${label}`, Math.max(10, room)))}`);
+      this.setStatus(`${this.paint.cyan(pixelFrame(t.tick))} ${this.paint.dim(fitText(`运行中 ${secs}s${label}`, Math.max(10, room)))}`);
       return;
     }
     const secs = Math.floor((monotonic() - t.started) / 1000);
     const act = t.activity ? ` · ${t.activity}` : '';
-    this.setStatus(`${this.paint.cyan(pixelFrame(t.tick))} ${this.paint.dim(fit(`思考中 ${secs}s${act}`, Math.max(10, room)))}`);
+    this.setStatus(`${this.paint.cyan(pixelFrame(t.tick))} ${this.paint.dim(fitText(`思考中 ${secs}s${act}`, Math.max(10, room)))}`);
   }
 
   stopThinking() {
@@ -1484,142 +894,6 @@ export class Ui {
   // 框始终铺满终端。长输入只显示光标附近的一段，rl.line 里仍保留完整原文。
   // readline 重画后由这里再收进框内；其它输出重画时按当前可见的一行输入计算高度。
 
-  usesComposer() {
-    if (!this.composer || this.closed || dumbTerminal() || this.picker || this.decision) return false;
-    if (this.live) return !this.live.question;
-    return this.composing;
-  }
-
-  composerPrompt() {
-    return `${this.paint.dim('│')} ${this.paint.bold(COMPOSER_MARK)} `;
-  }
-
-  composerResizeRows() {
-    const oldCols = this.composerCols || this.cols();
-    const frame = composerFrame(this.rl.line || '', oldCols);
-    const view = composerWindow(this.rl.line || '', this.rl.cursor, oldCols);
-    return rowsIn(frame.top, this.cols()) + rowsIn(`${this.rl.getPrompt()}${view.before}`, this.cols()) - 1;
-  }
-
-  showTerminalCursor() {
-    if (!this.cursorHidden) return;
-    this.cursorHidden = false;
-    this.output.write('\u001b[?25h');
-  }
-
-  paintComposerTail() {
-    if (!this.rl || this.closed) return;
-    const frame = composerFrame(this.rl.line || '', this.cols());
-    const view = composerWindow(this.rl.line || '', this.rl.cursor, this.cols());
-    const tasks = this.taskLines();
-    const taskRows = tasks.reduce((n, line) => n + this.rowsOf(line), 0);
-    const below = tasks.length ? `\n${tasks.join('\n')}` : '';
-    this.output.write(`${' '.repeat(view.gap)}${this.paint.dim('│')}\n${this.paint.dim(frame.bottom)}${below}\u001b[${1 + taskRows}A\u001b[${view.cursorCol}G`);
-    if (this.color && !this.cursorHidden) {
-      this.cursorHidden = true;
-      this.output.write('\u001b[?25l');
-    }
-    this.rl.prevRows = 0;
-    this.composerDirty = false;
-    this.composerCols = this.cols();
-  }
-
-  /** 没有输入框时，后台任务直接贴在提示符下面，再把光标送回正在打的字。 */
-  paintTasksUnderPrompt() {
-    if (!this.rl || this.closed) return;
-    const tasks = this.taskLines();
-    if (!tasks.length) return;
-    const rows = tasks.reduce((n, line) => n + this.rowsOf(line), 0);
-    const col = this.rl.getCursorPos().cols + 1;
-    this.output.write(`\n${tasks.join('\n')}\u001b[${rows}A\u001b[${col}G`);
-  }
-
-  /** 输入框在的整段时间里，隔几秒看一眼后台任务：分钟变了、新起了、结束了，才重画。 */
-  watchTasks(provider) {
-    this.taskProvider = provider;
-    if (this.taskTimer || !this.interactive) return;
-    this.taskTimer = setInterval(() => this.pokeTasks(), 5000);
-    if (this.taskTimer.unref) this.taskTimer.unref();
-  }
-
-  pokeTasks() {
-    if (!this.taskProvider || this.closed || this.framing || this.picker || this.decision) return;
-    const next = this.collectTasks();
-    const sig = next.map((task) => `${task.id}:${Math.floor((task.millis || 0) / 60000)}:${this.openTasks.has(task.id) ? String(task.output || '').length : 0}`).join('|');
-    this.currentTasks = next;
-    if (sig === this.taskSig) return;
-    this.taskSig = sig;
-    this.refreshTasks();
-  }
-
-  collectTasks() {
-    let list = [];
-    try { list = this.taskProvider ? this.taskProvider() : []; } catch { list = []; }
-    const running = (Array.isArray(list) ? list : []).filter((task) => task && task.running !== false && task.id);
-    const ids = new Set(running.map((task) => task.id));
-    for (const id of this.openTasks) if (!ids.has(id)) this.openTasks.delete(id);
-    return running;
-  }
-
-  taskLines() {
-    const tasks = this.currentTasks.length || this.taskProvider ? this.collectTasks() : [];
-    this.currentTasks = tasks;
-    const lines = [];
-    this.taskSpans = [];
-    let row = 0;
-    for (const task of tasks) {
-      const block = taskBlockLines(task, { open: this.openTasks.has(task.id), cols: this.cols(), color: this.color });
-      const head = this.rowsOf(block[0]);
-      this.taskSpans.push({ id: task.id, start: row, head });
-      for (const line of block) {
-        row += this.rowsOf(line);
-        lines.push(line);
-      }
-    }
-    return lines;
-  }
-
-  toggleTask(id) {
-    if (this.openTasks.has(id)) this.openTasks.delete(id);
-    else this.openTasks.add(id);
-    this.taskSig = '';
-    this.pokeTasks();
-  }
-
-  refreshTasks() {
-    if (this.closed || this.framing) return;
-    if (this.live || this.idle) {
-      this.frame(() => { this.eraseLive(); this.drawLive(); });
-      return;
-    }
-    if (this.composing) this.refreshComposer();
-  }
-
-  /** 空闲时的主输入：画出框，等一行。队列里已经有的不画框，直接拿走。 */
-  askComposer() {
-    this.start();
-    if (!this.composer || dumbTerminal() || !this.interactive || this.closed) return this.ask(`${this.paint.bold('›')} `);
-    if (this.queue.length) return this.ask();
-    this.composing = true;
-    const pending = this.ask(this.composerPrompt());
-    this.paintComposerTail();
-    return pending.finally(() => { this.composing = false; });
-  }
-
-  refreshComposer() {
-    if (this.live || this.idle || this.menu) { this.repaint(); return; }
-    if (!this.usesComposer() || !this.rl) return;
-    this.frame(() => {
-      const up = 1 + (this.composerDirty ? this.rl.getCursorPos().rows : 0);
-      if (up > 0) this.output.write(`\u001b[${up}A`);
-      this.output.write('\r\u001b[J');
-      this.promptAgain(this.composerPrompt());
-      this.paintComposerTail();
-    });
-  }
-
-  // ── 长命令：点一下展开 ─────────────────────────────────────────────────
-
   enableMouse() {
     if (this.mouseOn || !this.interactive || dumbTerminal()) return;
     this.mouseOn = true;
@@ -1674,7 +948,7 @@ export class Ui {
     this.queryCursor().then((pos) => {
       if (!pos || this.detail || this.closed) return;
       if (this.live) {
-        const below = this.usesComposer() ? 1 + (this.composerDirty ? this.rl.getCursorPos().rows : 0) : this.rl.getCursorPos().rows;
+        const below = this.composerRows() || this.rl.getCursorPos().rows;
         const row = y - (pos.row - below - this.live.rowsAbove);
         const hit = (this.shellSpans || []).find((span) => row >= span.start && row < span.end);
         if (hit) {
@@ -1704,7 +978,7 @@ export class Ui {
     for (let i = index; i < this.log.length; i++) rows += this.rowsOf(this.log[i]);
     // 和 eraseLive 同一种数法：输入框开着时光标在框里那一行，上面还隔着框的上边框（原来少数了这一行，
     // Ctrl+O / 点开长命令时从下一行开始擦，旧的那行留在屏幕上）
-    const below = () => (this.usesComposer() ? 1 + (this.composerDirty ? this.rl.getCursorPos().rows : 0) : this.rl.getCursorPos().rows);
+    const below = () => this.composerRows() || this.rl.getCursorPos().rows;
     if (this.live) rows += this.live.rowsAbove + (this.rl ? below() : 0);
     else if (this.rl && this.usesComposer()) rows += below();
     return rows;
@@ -1738,179 +1012,6 @@ export class Ui {
   // 原来 Ctrl+O 是原地擦了重画：终端一有输出就把视图拉回最下面，滚出屏幕的又够不着（用户：「Ctrl+O 有时候会直接回到最下方对话框，上面也没有展开」）。
   // ZHIQU_MOUSE=1 时点日志里那一条，原地换成灰底的详情、再点收回（鼠标默认留给终端选字复制）。
 
-  shellBlockLines(entry, open, dot = this.stepDot('run')) {
-    const opts = { cols: this.cols(), now: monotonic(), dot, paint: this.paint, color: this.color };
-    return open ? shellDetailLines(entry, opts) : shellSummaryLines(entry, opts);
-  }
-
-  shellLiveLines(entry) {
-    const blink = !this.color ? '⏺' : this.stepDot('run', Math.floor((monotonic() - entry.started) / 500) % 2 === 0);
-    if (entry.open) return shellDetailLines(entry, { cols: this.cols(), now: monotonic(), dot: blink, paint: this.paint, color: this.color });
-    return shellSummaryLines(entry, { cols: this.cols(), now: monotonic(), dot: blink, paint: this.paint, canBackground: Boolean(entry.onBackground) });
-  }
-
-  /**
-   * 开始跑一条命令。label：不是交互终端时照旧打的那一行（「运行 npm test」）。
-   * onBackground：给了就能按 Ctrl+B 转到后台（返回 { id } 或 { error }）。返回这条命令的记录，跑完交给 endShell。
-   */
-  startShell(command, { label, timeoutMs, onBackground } = {}) {
-    const entry = { command: String(command ?? ''), label: '运行', state: 'running', started: monotonic(), ended: null, timeoutMs, onBackground: onBackground || null, tail: [] };
-    this.shells.push(entry);
-    if (this.shells.length > 200) this.shells.shift();
-    if (!this.interactive || !this.live) {
-      this.step(label || `运行 ${entry.command}`);
-      entry.plain = true;
-      return entry;
-    }
-    this.settleStep('plain');
-    this.runShells.push(entry);
-    if (this.thinking) this.renderThinking();
-    this.frame(() => { this.eraseLive(); this.drawLive(); });
-    if (!this.shellTimer) {
-      let last = '';
-      this.shellTimer = setInterval(() => {
-        if (!this.runShells.length || this.closed) { clearInterval(this.shellTimer); this.shellTimer = null; return; }
-        if (this.detail || !this.live) return;
-        const sig = this.runShells.map((e) => this.shellLiveLines(e).join('\n')).join('\n');
-        if (sig === last) return;
-        last = sig;
-        this.frame(() => { this.eraseLive(); this.drawLive(); });
-      }, 250);
-      if (this.shellTimer.unref) this.shellTimer.unref();
-    }
-    return entry;
-  }
-
-  /** 跑完了（r：commitShell / commitRun 的结果；没有就是中途出了错）。落进日志，点等 result 来定颜色。 */
-  endShell(entry, r) {
-    if (!entry) return;
-    entry.ended = monotonic();
-    entry.onBackground = null;
-    if (r && r.detached) { entry.state = 'background'; entry.jobId = r.jobId; } else entry.state = 'done';
-    entry.summary = r ? r.summary : '没跑完';
-    entry.tail = outputTail(r && r.output);
-    if (this.detail) this.renderDetail();
-    if (entry.plain) return;
-    this.runShells = this.runShells.filter((e) => e !== entry);
-    if (this.thinking) this.renderThinking();
-    this.emitShell(entry);
-  }
-
-  emitShell(entry) {
-    const dot = this.stepDot('run');
-    const lines = this.shellBlockLines(entry, false, dot);
-    const start = this.log.length;
-    // 活动区先擦掉再写（write 自己会擦、再画），一次写完这几行
-    this.write(`${lines.join('\n')}\n`);
-    const count = this.log.length - start;
-    if (count > 0) this.blocks.push({ shell: entry, open: false, lineStart: start, lineCount: count, dot });
-    this.trackStep(lines[0]);
-  }
-
-  /** Ctrl+B：最近那条能转的转到后台。没有在跑的就不接这个键（交给输入框：光标左移） */
-  backgroundShell() {
-    const entry = [...this.runShells].reverse().find((e) => e.onBackground);
-    if (!entry) return false;
-    const r = entry.onBackground();
-    if (r && r.error) this.flashStatus(`没能转到后台：${r.error}`);
-    return true;
-  }
-
-  flashStatus(text) {
-    if (!this.live) return;
-    this.setStatus(this.paint.yellow(text));
-  }
-
-  /** 没在这里跑的命令（要先问、出错、replay、background: true）：只列出来，点 / Ctrl+O 照样看全文 */
-  command(text) {
-    const safe = termSafe(String(text ?? ''), { singleLine: true });
-    if (!this.interactive) { this.step(safe); return; }
-    const { label, body } = commandBody(safe);
-    const entry = { command: body, label, state: 'listed', started: monotonic(), ended: monotonic(), tail: [] };
-    this.shells.push(entry);
-    if (this.shells.length > 200) this.shells.shift();
-    this.settleStep('plain');
-    this.emitShell(entry);
-  }
-
-  // ── Ctrl+O 的详情页 ────────────────────────────────────────────────────
-
-  openDetail() {
-    if (this.detail || !this.interactive || this.closed) return;
-    const out = this.output;
-    const own = Object.prototype.hasOwnProperty.call(out, 'write');
-    const realWrite = out.write;
-    const buffered = [];
-    // 详情页开着时，别处要写的（模型的回答、计时）先攒着：写进备用屏会画乱，回到主屏再按原样写出去
-    out.write = (chunk, enc, cb) => {
-      buffered.push(chunk);
-      const done = typeof enc === 'function' ? enc : cb;
-      if (typeof done === 'function') done();
-      return true;
-    };
-    this.detail = { realWrite: (t) => realWrite.call(out, t), own, original: realWrite, buffered, scroll: 0, timer: null };
-    this.detail.realWrite('\u001b[?1049h\u001b[?25l');
-    this.renderDetail();
-    this.detail.timer = setInterval(() => { if (this.detail && this.shells.some((e) => e.state === 'running')) this.renderDetail(); }, 1000);
-    if (this.detail.timer.unref) this.detail.timer.unref();
-  }
-
-  closeDetail() {
-    const d = this.detail;
-    if (!d) return;
-    clearInterval(d.timer);
-    this.detail = null;
-    if (d.own) this.output.write = d.original; else delete this.output.write;
-    d.realWrite(this.cursorHidden ? '\u001b[?1049l' : '\u001b[?1049l\u001b[?25h');
-    for (const chunk of d.buffered) this.output.write(chunk);
-    if (d.resized && this.resizeListener) this.resizeListener();
-  }
-
-  detailLines() {
-    const cols = this.cols();
-    const lines = [];
-    if (!this.shells.length) lines.push(this.paint.dim('这一段还没有运行过命令。'));
-    this.shells.forEach((entry, i) => {
-      if (i) lines.push('');
-      lines.push(...shellDetailLines(entry, { cols, now: monotonic(), color: this.color, paint: this.paint,
-        dot: entry.state === 'running' ? this.stepDot('run') : this.stepDot(entry.state === 'done' && /退出码 0/.test(entry.summary || '') ? 'ok' : 'plain') }));
-    });
-    return lines;
-  }
-
-  renderDetail() {
-    const d = this.detail;
-    if (!d) return;
-    const rows = Math.max(3, this.output.rows || 24);
-    const body = this.detailLines();
-    const hints = ['↑↓ 翻页', 'Ctrl+O / Esc 返回'];
-    if (this.runShells.some((e) => e.onBackground)) hints.push('Ctrl+B 转到后台');
-    const head = wrapWidth(`命令详情 · ${this.shells.length} 条 · ${hints.join(' · ')}`, this.cols() - 1).slice(0, rows - 1).map((line) => this.paint.dim(line));
-    const room = rows - head.length;
-    const maxScroll = Math.max(0, body.length - room);
-    d.scroll = Math.min(Math.max(0, d.scroll), maxScroll);
-    const end = body.length - d.scroll;
-    const shown = body.slice(Math.max(0, end - room), end);
-    d.realWrite(`\u001b[H\u001b[2J${[...head, ...shown].join('\r\n')}`);
-  }
-
-  detailKey(_s, key) {
-    const d = this.detail;
-    if (!d) return;
-    if ((key.ctrl && key.name === 'o') || key.name === 'escape' || key.name === 'q') { this.closeDetail(); return; }
-    if (key.ctrl && key.name === 'c') { this.closeDetail(); if (this.onInterrupt) this.onInterrupt(); return; }
-    if (key.ctrl && key.name === 'b') { this.backgroundShell(); setTimeout(() => this.renderDetail(), 50); return; }
-    const page = Math.max(1, (this.output.rows || 24) - 3);
-    if (key.name === 'up') d.scroll += 1;
-    else if (key.name === 'down') d.scroll -= 1;
-    else if (key.name === 'pageup') d.scroll += page;
-    else if (key.name === 'pagedown') d.scroll -= page;
-    else if (key.name === 'home') d.scroll = Infinity;
-    else if (key.name === 'end') d.scroll = 0;
-    else return;
-    this.renderDetail();
-  }
-
   redrawFrom(index, up = this.rowsAboveCursorFrom(index)) {
     this.frame(() => {
       if (this.live) this.live.drawn = false;
@@ -1941,3 +1042,16 @@ export class Ui {
     for (const b of this.blocks) b.lineStart -= drop;
   }
 }
+
+// 搬走的那些方法挂回原型：Ui 还是一个类，外部拿到的东西（Ui 实例、它的字段、它的方法）一个都没变。
+Object.assign(Ui.prototype, {
+  setLine, setLineQuiet, pasteKey, insertPaste, quietly, pasteSlot, unqueue, expandPastes, enqueue, takeQueued, drainSupplements, steer, steerDelivered, reclaimSteers,
+  menuKey, atMainPrompt, afterKey, menuLines, repaint,
+  pick, pickKey, setPickerPrompt, repaintPicker, pickerLines, finishPick,
+  decide, decideNow, decisionEntries, decisionFocus, decisionKey, acceptDecision, advanceDecision, setDecisionPrompt, repaintDecision, decisionLines, finishDecision, choose, cancelQuestion, dropQuestion,
+  openDetail, closeDetail, detailLines, renderDetail, detailKey,
+  shellBlockLines, shellLiveLines, startShell, endShell, emitShell, backgroundShell, flashStatus, command,
+  watchTasks, pokeTasks, collectTasks, taskLines, toggleTask, refreshTasks, footerLines, setFooterProvider, paintTasksUnderPrompt,
+  usesComposer, composerRows, composerPrompt, composerLabel, composerResizeRows, modalPrompt, showTerminalCursor, paintComposerTail, askComposer, refreshComposer,
+  searchStart, searchKey, searchRefresh, searchLines, repaintSearch, stashDraft, editExternal, flushNow,
+});
