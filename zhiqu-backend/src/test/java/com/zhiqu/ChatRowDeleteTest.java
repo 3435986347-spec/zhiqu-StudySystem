@@ -96,4 +96,12 @@ class ChatRowDeleteTest {
                 Path.of("src/main/resources/static/assets/pages/ai-assistant.js")),
                 "上一段对话的文件挂到了别的对话上");
     }
+
+    @Test
+    @DisplayName("空白对话和本机记录不读默认对话，切到本机记录时上一段的计划收起来")
+    void 会话不串默认对话() throws Exception {
+        assertTrue(NodeRunner.run(Path.of("src/test/resources/js/session-scope-check.js"),
+                Path.of("src/main/resources/static/assets/pages/ai-assistant.js")),
+                "空白对话或本机记录读进了默认对话，或计划留在了别的会话上");
+    }
 }
