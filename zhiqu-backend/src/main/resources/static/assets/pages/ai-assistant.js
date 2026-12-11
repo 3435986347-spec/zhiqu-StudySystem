@@ -412,14 +412,23 @@ var AI_EFFORT_DESC = {
   extra: '想得更久，更慢、更费 token。有的模型到 high 就是顶了。',
   max: '能想多久想多久，最慢、最费 token。',
 };
+var AI_EFFORT_HINT = {
+  instant: '不思考，最快',
+  medium: '想一下再答',
+  high: '仔细想，慢一些',
+  extra: '想得更久',
+  max: '能想多久想多久',
+};
 var aiEffort = 'instant';
 function paintEffort(effort) {
   aiEffort = effort;
   var btn = $('#zq-effort'), name = $('#zq-effort-name');
-  if (!btn || !name) return;
-  name.textContent = effort;
-  btn.classList.toggle('is-on', effort !== 'instant');
-  btn.title = '思考档位：' + AI_EFFORT_DESC[effort];
+  if (btn && name) {
+    name.textContent = effort;
+    btn.classList.toggle('is-on', effort !== 'instant');
+    btn.title = '思考档位：' + AI_EFFORT_DESC[effort];
+  }
+  if (typeof paintModelButton === 'function') paintModelButton();
 }
 function reasoningModeForRequest() {
   return aiEffort === 'instant' ? 'OFF' : aiEffort.toUpperCase();
@@ -434,7 +443,7 @@ function toggleEffortMenu() {
   var menu = $('#zq-effort-menu'), btn = $('#zq-effort');
   if (wsMenuOpen && wsMenuOpen.menu === menu) { closeWorkspaceMenu(); return; }
   menu.innerHTML = AI_EFFORTS.map(function (e) {
-    return tierChoice('data-effort="' + e + '"', e, AI_EFFORT_DESC[e], e === aiEffort);
+    return '<button type="button" role="menuitemradio" class="zq-tier-item" data-effort="' + e + '" aria-checked="' + (e === aiEffort) + '" title="' + esc(AI_EFFORT_DESC[e]) + '">' + esc(e) + '</button>';
   }).join('');
   $all('[data-effort]', menu).forEach(function (b) {
     b.onclick = function () { chooseEffort(b.getAttribute('data-effort')); };
@@ -676,17 +685,47 @@ function paintModelButton() {
   var sel = $('#zq-model'), name = $('#zq-model-name');
   if (!name || !sel) return;
   var opt = sel.options[sel.selectedIndex];
-  name.textContent = opt ? opt.textContent : '默认模型';
+  var label = opt ? opt.textContent : '默认模型';
+  name.textContent = label + ' · ' + aiEffort;
+}
+function alignEffortFlyout(menu) {
+  var row = menu.querySelector('[data-model][aria-checked="true"]');
+  var fly = menu.querySelector('.zq-effort-flyout');
+  if (!row || !fly) return;
+  var list = menu.querySelector('.zq-model-list');
+  fly.hidden = false;
+  menu.style.right = '';
+  menu.style.bottom = '';
+  fly.style.top = Math.max(0, row.offsetTop - (list ? list.scrollTop : 0) - 5) + 'px';
+  var pad = 12;
+  var flyBox = fly.getBoundingClientRect();
+  var menuBox = menu.getBoundingClientRect();
+  var overflowRight = Math.max(menuBox.right, flyBox.right) - (window.innerWidth - pad);
+  if (overflowRight > 0) menu.style.right = Math.ceil(overflowRight) + 'px';
+  flyBox = fly.getBoundingClientRect();
+  var overflowBottom = flyBox.bottom - (window.innerHeight - pad);
+  if (overflowBottom > 0) menu.style.bottom = 'calc(100% + 6px + ' + Math.ceil(overflowBottom) + 'px)';
 }
 function toggleModelMenu() {
   var menu = $('#zq-model-menu'), btn = $('#zq-model-btn'), sel = $('#zq-model');
   if (!menu || !btn || !sel) return;
   if (wsMenuOpen && wsMenuOpen.menu === menu) { closeWorkspaceMenu(); return; }
   var current = sel.value;
-  menu.innerHTML = Array.prototype.map.call(sel.options, function (opt) {
+  var rows = Array.prototype.map.call(sel.options, function (opt) {
     var hint = opt.getAttribute('data-model-name') || '';
-    return tierChoice('data-model="' + esc(opt.value) + '"', opt.textContent, hint, opt.value === current);
+    var on = opt.value === current;
+    var side = on
+      ? '<span class="zq-menu-side">' + esc(aiEffort) + icon('chevron-right') + '</span>'
+      : '<span class="zq-menu-mark"></span>';
+    return '<button type="button" role="menuitemradio" class="zq-tier-item" data-model="' + esc(opt.value) + '" aria-checked="' + on + '" title="' + esc(hint || opt.textContent) + '">'
+      + '<span class="zq-menu-label">' + esc(opt.textContent) + '</span>'
+      + (hint ? '<span class="zq-menu-hint">' + esc(hint) + '</span>' : '')
+      + side + '</button>';
   }).join('');
+  var fly = '<div class="zq-effort-flyout" role="menu" aria-label="思考档位">' + AI_EFFORTS.map(function (e) {
+    return tierChoice('data-effort="' + e + '"', e, AI_EFFORT_HINT[e], e === aiEffort, AI_EFFORT_DESC[e]);
+  }).join('') + '</div>';
+  menu.innerHTML = '<div class="zq-model-list">' + rows + '</div>' + fly;
   $all('[data-model]', menu).forEach(function (b) {
     b.onclick = function () {
       sel.value = b.getAttribute('data-model');
@@ -694,7 +733,14 @@ function toggleModelMenu() {
       closeWorkspaceMenu();
     };
   });
-  openWorkspaceMenu(menu, btn, '[aria-checked="true"]');
+  $all('.zq-effort-flyout [data-effort]', menu).forEach(function (b) {
+    b.onclick = function (e) {
+      e.stopPropagation();
+      chooseEffort(b.getAttribute('data-effort'));
+    };
+  });
+  openWorkspaceMenu(menu, btn, '[data-model][aria-checked="true"]');
+  alignEffortFlyout(menu);
 }
 async function loadAiModelSelect() {
   var sel = $('#zq-model'); if (!sel) return;
@@ -4544,6 +4590,7 @@ function paintWorkspaceChoice() {
     : toArtifact ? '没选文件夹：文件生成到产物，能预览、下载（点开选一个文件夹）' : '选择项目：AI 只读写这一个文件夹；不选就生成到产物';
   $('#zq-tier-name').textContent = WS_MODE_NAME[mode] || mode;
   $('#zq-tier').title = '代码工作区的档位：' + (WS_MODE_DESC[mode] || '');
+  if (typeof paintModelButton === 'function') paintModelButton();
 }
 
 function titleRollHtml(text) {

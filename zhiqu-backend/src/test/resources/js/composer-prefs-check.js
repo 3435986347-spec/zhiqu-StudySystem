@@ -55,7 +55,7 @@ function select() {
     // 浏览器的行为：设成没有的值，选中项变成 -1，下拉是空白的
     get value() { return index < 0 ? '' : options[index]; },
     set value(v) { index = options.indexOf(String(v)); },
-    set innerHTML(html) { options = [...html.matchAll(/<option value="([^"]*)">/g)].map((m) => m[1]); index = 0; this.html = html; },
+    set innerHTML(html) { options = [...html.matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]); index = 0; this.html = html; },
     get innerHTML() { return this.html; },
   };
 }
