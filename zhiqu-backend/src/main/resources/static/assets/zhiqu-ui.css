@@ -891,10 +891,19 @@ textarea#zq-ask-input{min-height:100px;}   /* 单行的输入框也是这个 id�
 .zq-tier .zq-icon{width:12px;height:12px;}
 .zq-tier[aria-expanded="true"]{background:var(--zq-sb-active-bg);color:var(--zq-text);}
 .zq-tier.is-on{border-color:var(--zq-tint-strong);background:var(--zq-tint);color:var(--zq-primary);}
-.zq-tier-menu{position:absolute;left:0;bottom:calc(100% + 6px);z-index:30;width:150px;padding:5px;border:1px solid var(--zq-border);border-radius:var(--zq-rl);background:var(--zq-card);box-shadow:var(--zq-sh2);animation:zqPullUp .14s ease-out;}
-.zq-tier-item{display:block;width:100%;padding:8px 10px;border:none;border-radius:var(--zq-rs);background:transparent;color:var(--zq-text);font-size:var(--zq-fs-sm);text-align:left;cursor:pointer;}
-.zq-tier-item:hover{background:var(--zq-card-soft);}
+.zq-tier-menu{position:absolute;left:0;bottom:calc(100% + 6px);z-index:30;width:min(280px,calc(100vw - 32px));max-height:min(360px,50vh);overflow:auto;padding:5px;border:1px solid var(--zq-border);border-radius:var(--zq-rl);background:var(--zq-card);box-shadow:var(--zq-sh2);animation:zqPullUp .14s ease-out;}
+.zq-tier-item{display:grid;grid-template-columns:minmax(0,1fr) 16px;column-gap:8px;align-items:center;width:100%;padding:7px 10px;border:none;border-radius:var(--zq-rs);background:transparent;color:var(--zq-text);font-size:var(--zq-fs-sm);font-weight:var(--zq-fw-regular);text-align:left;cursor:pointer;}
+.zq-tier-item:hover{background:color-mix(in srgb, var(--zq-text) 5%, transparent);}
 .zq-tier-item[aria-checked="true"]{background:var(--zq-tint);}
+.zq-menu-label{grid-column:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.zq-menu-hint{grid-column:1;margin-top:2px;color:var(--zq-text3);font-size:var(--zq-fs-2xs);font-weight:var(--zq-fw-regular);line-height:1.35;}
+.zq-menu-mark{grid-column:2;grid-row:1 / span 2;width:14px;height:14px;color:var(--zq-text2);}
+.zq-menu-mark .zq-icon{width:14px;height:14px;}
+.zq-model-pick{margin-left:auto;min-width:0;max-width:220px;}
+.zq-model-pick .zq-tier-menu{left:auto;right:0;}
+.zq-model-pick .zq-tier{max-width:100%;}
+#zq-model-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.zq-composer-model{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip:rect(0 0 0 0);border:0;pointer-events:none;}
 @keyframes zqPullUp{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:none;}}
 @media (prefers-reduced-motion:reduce){.zq-tier-menu{animation:none;}}
 /* 拖文件进对话这一栏时整栏盖的那一层（ai-assistant.js 的 bindAiDropZone 给 #zq-chat-col 加 is-dragging） */

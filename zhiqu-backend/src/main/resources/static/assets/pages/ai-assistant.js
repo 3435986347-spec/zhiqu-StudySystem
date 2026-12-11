@@ -21,6 +21,8 @@ async function bootAiAssistant() {
   restoreSendQueue();
   var effortBtn = $('#zq-effort'), sendBtn = $('#zq-send'), draft = $('#zq-draft');
   if (effortBtn) effortBtn.onclick = toggleEffortMenu;
+  var modelBtn = $('#zq-model-btn');
+  if (modelBtn) modelBtn.onclick = toggleModelMenu;
   var ctxBtn = $('#zq-ctx');
   if (ctxBtn) ctxBtn.onclick = function () { toggleContextPanel(); };
   // 必须包一层：直接写 sendBtn.onclick = sendAiMessage 会把点击事件当成 queuedText，
@@ -422,11 +424,17 @@ function paintEffort(effort) {
 function reasoningModeForRequest() {
   return aiEffort === 'instant' ? 'OFF' : aiEffort.toUpperCase();
 }
+function tierChoice(attrs, label, hint, checked, title) {
+  return '<button type="button" role="menuitemradio" class="zq-tier-item" ' + attrs + ' aria-checked="' + (checked ? 'true' : 'false') + '" title="' + esc(title || hint || label) + '">'
+    + '<span class="zq-menu-label">' + esc(label) + '</span>'
+    + (hint ? '<span class="zq-menu-hint">' + esc(hint) + '</span>' : '')
+    + '<span class="zq-menu-mark">' + (checked ? icon('check') : '') + '</span></button>';
+}
 function toggleEffortMenu() {
   var menu = $('#zq-effort-menu'), btn = $('#zq-effort');
   if (wsMenuOpen && wsMenuOpen.menu === menu) { closeWorkspaceMenu(); return; }
   menu.innerHTML = AI_EFFORTS.map(function (e) {
-    return '<button type="button" role="menuitemradio" class="zq-tier-item" data-effort="' + e + '" aria-checked="' + (e === aiEffort) + '" title="' + esc(AI_EFFORT_DESC[e]) + '">' + e + '</button>';
+    return tierChoice('data-effort="' + e + '"', e, AI_EFFORT_DESC[e], e === aiEffort);
   }).join('');
   $all('[data-effort]', menu).forEach(function (b) {
     b.onclick = function () { chooseEffort(b.getAttribute('data-effort')); };
@@ -664,19 +672,46 @@ async function askLocalContext(key) {
   if (ctxKey() !== key) return;
   if (result && result.contextUsage) rememberContextUsage(result.contextUsage, key, 'desktop');
 }
+function paintModelButton() {
+  var sel = $('#zq-model'), name = $('#zq-model-name');
+  if (!name || !sel) return;
+  var opt = sel.options[sel.selectedIndex];
+  name.textContent = opt ? opt.textContent : '默认模型';
+}
+function toggleModelMenu() {
+  var menu = $('#zq-model-menu'), btn = $('#zq-model-btn'), sel = $('#zq-model');
+  if (!menu || !btn || !sel) return;
+  if (wsMenuOpen && wsMenuOpen.menu === menu) { closeWorkspaceMenu(); return; }
+  var current = sel.value;
+  menu.innerHTML = Array.prototype.map.call(sel.options, function (opt) {
+    var hint = opt.getAttribute('data-model-name') || '';
+    return tierChoice('data-model="' + esc(opt.value) + '"', opt.textContent, hint, opt.value === current);
+  }).join('');
+  $all('[data-model]', menu).forEach(function (b) {
+    b.onclick = function () {
+      sel.value = b.getAttribute('data-model');
+      sel.dispatchEvent(new Event('change'));
+      closeWorkspaceMenu();
+    };
+  });
+  openWorkspaceMenu(menu, btn, '[aria-checked="true"]');
+}
 async function loadAiModelSelect() {
   var sel = $('#zq-model'); if (!sel) return;
-  sel.onchange = function () { saveComposerPref('model', sel.value); };
+  sel.onchange = function () { saveComposerPref('model', sel.value); paintModelButton(); };
   try {
     var models = normalizeModelList(await api.get('/ai/models'));
     // 一个能用的模型都没有时不能再写「默认模型」—— 像是有一个；新用户发出第一句才看到一行红字（2026-10-03 走主流程）
     state.aiNoModel = !(models || []).length;
     sel.innerHTML = '<option value="">' + (state.aiNoModel ? '还没有可用的模型' : '默认模型') + '</option>' + (models || []).map(function (m) {
-      return '<option value="' + m.id + '">' + esc(m.label || m.displayName || m.modelName) + '</option>';
+      var label = m.label || m.displayName || m.modelName;
+      var hint = m.modelName && m.modelName !== label ? m.modelName : '';
+      return '<option value="' + m.id + '"' + (hint ? ' data-model-name="' + esc(hint) + '"' : '') + '>' + esc(label) + '</option>';
     }).join('');
     // 记的那个被删了就回到默认（不去选一个不存在的项）；取列表失败走不到这里，记的不会被擦掉
     var want = String(composerPrefs().model || '');
     if ((models || []).some(function (m) { return String(m.id) === want; })) sel.value = want;
+    paintModelButton();
     if (!(state.messages || []).length) renderAiMessages();
   } catch (e) { /* 保持默认项 */ }
 }
@@ -4133,6 +4168,11 @@ var WS_MODE_DESC = {
   WRITE: '能改文件，每一处改动都要你在草稿里确认后才落盘；命令还是只读的。',
   EXEC: '能改文件，还能自己跑命令：命令关在系统沙箱里（只能写这个文件夹、断网、读不到家目录），写的东西直接落盘；AI 用编辑工具改的照样要你确认。没有系统沙箱的电脑退回白名单命令。仅本机自用。'
 };
+var WS_MODE_HINT = {
+  READ: '先出计划，批准了再改',
+  WRITE: '改文件之前先问你',
+  EXEC: '自己做，做完再给你看'
+};
 // 最近用过的项目只记在这台浏览器里（每个人自己的方便，不是要存的状态）；存不了就当没有
 var WS_RECENT_KEY = 'zq.ws.recent';
 function recentProjects() {
@@ -5455,6 +5495,11 @@ function openWorkspaceMenu(menu, btn, focusSelector) {
   function away(e) { if (!menu.contains(e.target) && !btn.contains(e.target)) closeWorkspaceMenu(); }
   function onKey(e) {
     if (e.key === 'Escape') { closeWorkspaceMenu(); btn.focus(); return; }
+    if (e.key === 'Enter' && menu.contains(document.activeElement) && document.activeElement !== btn) {
+      e.preventDefault();
+      document.activeElement.click();
+      return;
+    }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     var items = $all('button', menu), at = items.indexOf(document.activeElement);
     if (!items.length) return;
@@ -5471,7 +5516,11 @@ function toggleTierMenu() {
   if (wsMenuOpen && wsMenuOpen.menu === menu) { closeWorkspaceMenu(); return; }
   var current = wsStatus.selectedMode || 'OFF';
   menu.innerHTML = WS_MODE_CHOICES.map(function (m) {
-    return '<button type="button" role="menuitemradio" class="zq-tier-item" data-ws-mode="' + m + '" aria-checked="' + (m === current) + '" title="' + esc(WS_MODE_DESC[m]) + '">' + esc(WS_MODE_NAME[m]) + '</button>';
+    var on = m === current;
+    return '<button type="button" role="menuitemradio" class="zq-tier-item" data-ws-mode="' + m + '" aria-checked="' + on + '" title="' + esc(WS_MODE_DESC[m]) + '">'
+      + '<span class="zq-menu-label">' + esc(WS_MODE_NAME[m]) + '</span>'
+      + '<span class="zq-menu-hint">' + esc(WS_MODE_HINT[m]) + '</span>'
+      + '<span class="zq-menu-mark">' + (on ? icon('check') : '') + '</span></button>';
   }).join('');
   $all('[data-ws-mode]', menu).forEach(function (b) {
     b.onclick = function () { chooseTier(b.getAttribute('data-ws-mode')); };
