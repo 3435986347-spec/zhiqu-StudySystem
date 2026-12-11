@@ -1707,7 +1707,9 @@ function chatTurnFilesHtml(files) {
  * 不是当前这一段的，一律不显示。
  */
 function filesBelongHere() {
-  return !state.transcriptOnly && String(state.filesOf) === String(state.notebookId);
+  // 两边都空时 String(null)===String(null)，空白对话会把上一段留下的文件认成自己的
+  if (state.transcriptOnly || state.notebookId == null || state.filesOf == null) return false;
+  return String(state.filesOf) === String(state.notebookId);
 }
 function allTurnFiles() {
   var list = [];
@@ -2042,15 +2044,18 @@ async function renderAgentPanels() {
   if (!$('#zq-artifacts')) return;
   var nbId = state.notebookId;
   var revision = state.agentArtifactRevision || 0;
-  var runs = await safe('执行轨迹', function () { return api.get('/ai/agent-runs' + (nbId ? '?notebookId=' + nbId : '')); });
-  if (!nbId && Array.isArray(runs)) {
-    // 空 Notebook 工作区只展示真正不绑定 Notebook 的普通聊天 Run，
-    // 避免已删除 Notebook 的历史轨迹重新出现在右侧。
-    runs = runs.filter(function (run) { return run.notebookId == null; });
+  if (nbId == null) {
+    state.generatedFiles = [];
+    state.filesOf = null;
+    state.sideFiles = [];
+    state.sideFileCount = 0;
+    renderArtifacts([]);
+    return;
   }
+  var runs = await safe('执行轨迹', function () { return api.get('/ai/agent-runs?notebookId=' + nbId); });
   var latest = runs && runs.length ? runs[0] : null;
   var detail = latest ? await safe('执行详情', function () { return api.get('/ai/agent-runs/' + latest.id); }) : null;
-  var generated = await safe('生成的文件', function () { return api.get('/ai/generated-files' + (nbId ? '?notebookId=' + nbId : '')); });
+  var generated = await safe('生成的文件', function () { return api.get('/ai/generated-files?notebookId=' + nbId); });
   if (nbId !== state.notebookId || revision !== (state.agentArtifactRevision || 0)) return;
   state.generatedFiles = Array.isArray(generated) ? generated : [];
   state.filesOf = nbId;
@@ -3028,8 +3033,7 @@ async function loadAiSources() {
   (state.sourcePreviewUrls || []).forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} });
   state.sourcePreviewUrls = [];
   if (!state.notebookId) {
-    host.innerHTML = state.sideFileCount ? '' : sourceEmpty();
-    if (Array.isArray(state.sideFiles)) attachSideFiles(state.sideFiles);
+    host.innerHTML = sourceEmpty();
     return;
   }
   var nbId = state.notebookId;
@@ -5563,6 +5567,7 @@ function openLocalChat(id, folderHint) {
     return;
   }
   state.transcriptOnly = true;
+  state.notebookId = null;
   // 这段记录只在本机：圆圈上要的是它的数，不是上一段对话的（第二百六十九轮）；数从本机宿主来（和命令行 /usage 同一个口径）
   paintContextUsage(true);
   refreshContextUsage().catch(function () { /* 圆圈不更新而已 */ });

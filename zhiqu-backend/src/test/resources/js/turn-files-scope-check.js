@@ -18,6 +18,10 @@ globalThis.URL.createObjectURL = () => 'blob:x';
   Object.assign(state, { notebookId: 42, filesOf: 41, transcriptOnly: false, generatedFiles: exam, agentArtifacts: [], messages: guandan });
   assert.deepEqual(mod.filesForTurn(guandan[1], 1), [], '上一段对话的文件挂到了这一段的最后一条回答上');
 
+  // 还没建对话（两边都是空）时，手里残留的文件不能因为 String(null)===String(null) 算成这一段的
+  Object.assign(state, { notebookId: null, filesOf: null, transcriptOnly: false, generatedFiles: exam, agentArtifacts: [], messages: guandan });
+  assert.deepEqual(mod.filesForTurn(guandan[1], 1), [], '空白对话挂上了别的会话留下的文件');
+
   // 命令行的记录：不是这个应用的对话，没有产物
   Object.assign(state, { notebookId: 41, filesOf: 41, transcriptOnly: true });
   assert.deepEqual(mod.filesForTurn(guandan[1], 1), [], '命令行的记录上挂了产物');
