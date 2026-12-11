@@ -9,3 +9,11 @@
 应用的代码模式原来把档位写死成 auto：plan 档没有 `exit_plan_mode`，模型只能去试写文件。现在跟命令行同一个词（READ → plan，WRITE → ask，EXEC → auto）。计划用 `exit_plan_mode` 交上来，右侧弹出计划和同样的三项（全自动 / 每步确认 / 接着改）。批准之后才给写文件。换会话时先清掉右侧文件，不再把上一段的文件留在这一段。
 
 缓存令牌 `20261211-r296`。宿主判据：plan 档只给只读工具和 `exit_plan_mode`，交计划时问页面，批准成 ask 之后才有 `write_file`。工作区档位判据全绿。
+
+## 发布与部署（2026-12-11，桌面 2.0.2）
+
+- PR #13（第二百九十五轮，发送键）和 PR #14（本轮）已合并；PR #14 合并前把 master 的第二百九十五轮记录保留，
+  并补上本轮 `plain=1` / `contextSource` 的判据（合并时 `AiContextUsageTest`、`context-usage-check.js` 跟着新行为对齐）。
+- 桌面应用：`2.0.2` 已重打（包内 `zhiqu-cli` 仍 1.4.3），sha256 `5a4925309d59180114ef2a5df13f23499cfbf655bf4c7c9ad89c7848fe825cc6`，已上传；
+  `/api/desktop/downloads` 的 `macos.version` = 2.0.2。
+- 后端：已部署；页面缓存令牌 `20261211-r296`，网站 200、服务 `active`，`/api/harness/meta` 的 `cliLatest` 仍 1.4.3。
