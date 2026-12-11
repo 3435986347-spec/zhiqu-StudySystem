@@ -183,7 +183,7 @@ export function copyAllow(allow) {
  * 子 agent 的终端：每一行前面标上是谁；不边收边打、不画自己的「思考中」（主 agent 那个一直在转，状态行写着哪个子 agent 在做什么）；
  * 确认问题标上是谁，停下了就不再问（问出去的回答回来时已经停了，也按不同意）。
  */
-export function agentUi(ui, label, stopped, signal = null) {
+export function agentUi(ui, label, stopped, signal = null, onActivity = null) {
   const tag = `[${label}]`;
   const quietMd = { feed() {}, finish() {}, wroteAnything: false };
   return new Proxy(ui, {
@@ -203,7 +203,11 @@ export function agentUi(ui, label, stopped, signal = null) {
         };
         case 'markdown': return () => quietMd;
         case 'startThinking': case 'stopThinking': return () => {};
-        case 'setActivity': return (t) => target.setActivity(`${label}：${t || '等模型'}`);
+        case 'setActivity': return (t) => {
+          const text = t || '等模型';
+          if (typeof onActivity === 'function') onActivity(text);
+          target.setActivity(`${label}：${text}`);
+        };
         case 'status': return { set() {}, clear() {} };
         default: {
           const v = target[key];
@@ -493,7 +497,7 @@ export class SubAgents {
     const explorer = agent.role === 'explorer';
     return {
       ...parent,
-      ui: agentUi(parent.ui, agent.id, () => !agent.controller || agent.controller.signal.aborted, () => agent.controller && agent.controller.signal),
+      ui: agentUi(parent.ui, agent.id, () => !agent.controller || agent.controller.signal.aborted, () => agent.controller && agent.controller.signal, (text) => { agent.activity = text; }),
       mode: explorer ? 'plan' : parent.mode,
       execReadOnly: explorer ? true : parent.execReadOnly,
       exec: true,                 // 结论不当成回答打出来：交回主 agent
@@ -638,6 +642,17 @@ export class SubAgents {
     if (agent.changedFiles.size) lines.push(`改过的文件：${[...agent.changedFiles].join('、')}`);
     if (agent.jobsStopped.length) lines.push(`它起的后台命令 ${agent.jobsStopped.join('、')} 在它停下时还在跑，已经停掉了（要一直跑的，比如 dev server，你自己起）。`);
     return lines.join('\n');
+  }
+
+  /** 输入框下面那一行：还在跑的子 agent，以及它此刻在做什么。 */
+  runningViews() {
+    return this.running().map((agent) => ({
+      id: agent.id,
+      command: `${ROLES[agent.role].label} ${agent.id}：${agent.activity || firstLine(agent.task, 40)}`,
+      millis: Math.max(0, this.now() - agent.startedAt),
+      running: true,
+      output: agent.activity || '',
+    }));
   }
 
   /** /agents 里的一行 */

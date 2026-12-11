@@ -45,6 +45,7 @@ import { AGENT_TOOLS, agentSchemas, describeAgentCall, sharedSchemas } from './s
 import { judgmentText, listDetail, patchDetail, redact, runDetail, writeDetail } from './steps.js';
 import { Inbox, steerMessage } from './steer.js';
 import { askUserSchema, formatDecisionResult, normalizeDecisionAnswers, normalizeDecisionQuestions } from './decisions.js';
+import { runHookEvent } from './hooks.js';
 
 export const REMOTE_READ_TOOLS = new Set(['search_wiki', 'read_wiki_page', 'read_memory', 'list_tasks']);
 /** 远程工具里**直接生效**的（不是草稿）：plan 档不给，ask 档先问（第二十九轮，用户定的「改状态直接做」）。 */
@@ -853,13 +854,41 @@ async function confirmMcp(ctx, name) {
   return pick === 'y' || pick === 'a';
 }
 
-/** plan 档交上来的计划：交互终端和 /mode 一样上下选一项、回车生效；管道里仍是一行 [a]/[y]/[n]。 */
+/** plan 档交上来的计划。交互终端上下选；管道和脚本看同一份编号（1 / 2 / 3，或 auto / ask / revise）。 */
 export function planChoices() {
   return [
     { label: '开始，全自动（auto）', value: 'auto', description: '写文件、跑命令不再逐个问' },
     { label: '开始，每步确认（ask）', value: 'ask', description: '写文件、跑命令会逐个确认' },
     { label: '先不，接着改计划', value: 'revise', description: '留在 plan 档，接着说要改哪里' },
   ];
+}
+
+/** 管道、脚本、以及旧的 a / y / n。认不出就当先不。 */
+export function resolvePlanChoice(line) {
+  const s = String(line == null ? '' : line).trim().toLowerCase();
+  if (s === '1' || s === 'auto' || s === 'a') return 'auto';
+  if (s === '2' || s === 'ask' || s === 'y') return 'ask';
+  return null;
+}
+
+function writeSubmittedPlan(ctx, plan) {
+  if (!ctx.root) return null;
+  try {
+    const dir = path.join(ctx.root, '.zhiqu', 'plans');
+    fs.mkdirSync(dir, { recursive: true });
+    const gi = path.join(ctx.root, '.zhiqu', '.gitignore');
+    if (fs.existsSync(gi)) {
+      const old = fs.readFileSync(gi, 'utf8');
+      if (!old.split('\n').includes('plans/')) fs.appendFileSync(gi, `${old.endsWith('\n') || old === '' ? '' : '\n'}plans/\n`);
+    }
+    const id = String((ctx.session && ctx.session.id) || 'plan').replace(/[^\w.-]/g, '').slice(0, 64) || 'plan';
+    const file = path.join(dir, `${id}.md`);
+    const body = String(plan);
+    fs.writeFileSync(file, body.endsWith('\n') ? body : `${body}\n`);
+    return path.relative(ctx.root, file);
+  } catch {
+    return null;
+  }
 }
 
 function planReply(ctx, mode, note) {
@@ -877,6 +906,8 @@ export async function approvePlan(ctx, plan) {
   const md = ui.markdown();
   md.feed(`${plan}\n`);
   md.finish();
+  const saved = writeSubmittedPlan(ctx, plan);
+  if (saved) ui.note(`计划写在 ${saved}`);
   if (ui.interactive && typeof ui.pick === 'function') {
     if (typeof ui.pauseThinking === 'function') ui.pauseThinking();
     let picked = null;
@@ -888,10 +919,12 @@ export async function approvePlan(ctx, plan) {
     if (picked === 'auto' || picked === 'ask') return planReply(ctx, picked, '');
     return planReply(ctx, null, '');
   }
-  const pick = await ui.choose('按这个计划开始做吗？', [
-    { key: 'a', label: '开始，全自动（auto）' }, { key: 'y', label: '开始，每步确认（ask）' }, { key: 'n', label: '先不，接着改计划' },
-  ], 'n');
-  if (pick === 'a' || pick === 'y') return planReply(ctx, pick === 'a' ? 'auto' : 'ask', '');
+  const items = planChoices();
+  ui.line('按这个计划开始做吗？');
+  items.forEach((item, i) => ui.line(`${i + 1}. ${item.label}  ${item.description}`));
+  const line = await ui.ask('编号，或 auto / ask / revise › ');
+  const picked = line == null ? null : resolvePlanChoice(line);
+  if (picked === 'auto' || picked === 'ask') return planReply(ctx, picked, '');
   return planReply(ctx, null, '');
 }
 
@@ -1135,17 +1168,32 @@ const runReminder = (line) => (n) => `同一条命令 ${line} 已经连续 ${n} 
  * 一次工具调用记成一步（第一百二十七轮）：开始一条、结束一条。各分支用 ctx.stepNote({...}) 补结果 / detail，
  * 没补的就按给模型的那句话当小结。没有 ctx.stepLog（命令行的终端）就什么都不做 —— 终端的显示不变。
  */
+async function finishHooks(ctx, name, args, content) {
+  if (!ctx.hooks || !name) return content;
+  const post = await runHookEvent(ctx.hooks, 'PostToolUse', { name, args, root: ctx.root, output: content });
+  return post.note ? `${content}\n（hook）${post.note}` : content;
+}
+
 async function executeTool(ctx, call, offered, signal) {
   ctx.lastTool = call.function && call.function.name;   // 进程没了时记进退出原因（exitlog.js）
-  const log = ctx.stepLog;
-  if (!log) return runTool(ctx, call, offered, signal);
   const name = call.function && call.function.name;
-  const parsed = parseArgs(call.function.arguments);
-  const step = log.start(name || '', parsed.ok ? parsed.value : {});
+  const parsedArgs = parseArgs(call.function && call.function.arguments);
+  const hookArgs = parsedArgs.ok ? parsedArgs.value : {};
+  if (ctx.hooks && name) {
+    const pre = await runHookEvent(ctx.hooks, 'PreToolUse', { name, args: hookArgs, root: ctx.root });
+    if (pre.deny) {
+      const msg = `hook 拦住了，没有执行 ${name}：${pre.reason}`;
+      if (ctx.ui && ctx.ui.result) ctx.ui.result(msg, false);
+      return msg;
+    }
+  }
+  const log = ctx.stepLog;
+  if (!log) return finishHooks(ctx, name, hookArgs, await runTool(ctx, call, offered, signal));
+  const step = log.start(name || '', parsedArgs.ok ? parsedArgs.value : {});
   let note = null;
   ctx.stepNote = (n) => { note = { ...(note || {}), ...n }; };
   try {
-    const content = await runTool(ctx, call, offered, signal);
+    const content = await finishHooks(ctx, name, hookArgs, await runTool(ctx, call, offered, signal));
     const n = note || {};
     log.finish(step, { summary: n.summary ?? firstLineOf(content), ok: n.ok ?? true, detail: n.detail, kind: n.kind, title: n.title });
     return content;

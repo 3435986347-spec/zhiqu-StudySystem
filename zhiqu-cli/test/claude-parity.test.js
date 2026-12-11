@@ -178,6 +178,28 @@ test('底部状态行右边用绿色写「新版本已下载」', async () => {
   ui.close();
 });
 
+test('管道里的计划审批也是这三项，不再是一行 [a]/[y]/[n]', async () => {
+  const { approvePlan } = await import('../src/agent.js');
+  const { fakeUi, tmpdir } = await import('./helpers.js');
+  const root = tmpdir();
+  const ui = fakeUi(['1']);
+  const ctx = { ui, mode: 'plan', store: null, session: { id: 's1' }, root };
+  const yes = await approvePlan(ctx, '1. 写 a.js\n');
+  assert.equal(ctx.mode, 'auto');
+  assert.match(yes, /现在是 auto 档/);
+  const text = ui.text();
+  assert.match(text, /1\. 开始，全自动/);
+  assert.match(text, /2\. 开始，每步确认/);
+  assert.match(text, /3\. 先不/);
+  assert.doesNotMatch(text, /\[a\]/);
+  assert.ok(fs.existsSync(path.join(root, '.zhiqu', 'plans', 's1.md')));
+  const revise = fakeUi(['revise']);
+  const back = { ui: revise, mode: 'plan', store: null, session: null };
+  const no = await approvePlan(back, 'p');
+  assert.equal(back.mode, 'plan');
+  assert.match(no, /还在 plan 档/);
+});
+
 test('plan 审批和 /mode 一样上下选：Enter 选中的那一项生效，Esc 留在 plan 档', async () => {
   const { approvePlan } = await import('../src/agent.js');
   const seen = [];

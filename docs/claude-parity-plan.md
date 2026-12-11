@@ -103,11 +103,9 @@ zhiqu 的会话文件（`.zhiqu/sessions/<id>.jsonl`）本来就是按条追加�
 zhiqu 已有 `setActivity`（「正在做什么」），也已经有 `startRun`（命令在跑时状态行换成「运行中 N 秒 · 命令」）。
 读文件、搜索这些不留成行的动作，状态行用 `describeCall` 那句（「读取 src/app.js」）。命令在跑时仍走原来的「运行中 N 秒」。
 
-### 四、/context 的图例照 Claude Code 那样
+### 四、/context 的图例照 Claude Code 那样——做完（第二百九十二轮）
 
-zhiqu 的 `/usage` 已经按类别分了（系统提示 / 工具 / 消息 / 工具调用与结果 / 图片），也有长条和逐类说明。
-Claude Code 的差别是：百分比直接标在条上、明细默认展开、每类能点。
-这条是「锦上添花」，不是缺功能 —— 除非实测有人看不懂 zhiqu 现在那张图，否则先不动。
+`/usage` 的长条这一行标着总百分比，下面每一类的色块、token 和百分比默认展开。终端里没有鼠标点击；类别已经列在框里。
 
 ### 五、几个 Claude Code 有、zhiqu 没有的小键——能做的做完了（第二百九十二轮）
 
@@ -117,11 +115,11 @@ Claude Code 的差别是：百分比直接标在条上、明细默认展开、�
 - **`@` 引用文件时能打字缩小范围**：文件清单开了筛选（包含或不连续的字母都认）。
 - **Ctrl+T**：列出这段会话的任务清单，和 `/todos` 同一份。
 
-### 六、还没做的、但值不值得做要再掂量
+### 六、hook、子 agent 界面、计划文件——做完（第二百九十二轮）
 
-- **hook**（Claude Code 的 hooks）：在工具前后跑用户自己的脚本。zhiqu 有 skill、有 MCP，hook 是第三种扩展点 —— 但 zhiqu 的扩展面已经不少，先不做。
-- **子 agent 的界面**：Claude Code 会在界面上标出「哪个子 agent 在干什么」。zhiqu 有 `/agents` 查，界面上不显示 —— 中等价值。
-- **计划的 plan 文件**：Claude Code 把计划写进 plan.md 方便 review。zhiqu 直接显示在会话里，各有各的好处。
+- **hook**：`PreToolUse` / `PostToolUse`。用户级写在 `~/.zhiqu/config.json`，项目级写在 `.zhiqu/settings.json`，项目这份要先 `zhiqu trust`。退出码 2 或 JSON 里 `permissionDecision: "deny"` 拦住这次工具；`additionalContext` 附在结果后面。
+- **子 agent 的界面**：还在跑的出现在输入框下面，写出角色和此刻在做的事。`/agents` 仍能看结论。
+- **计划文件**：交上来的计划写进 `.zhiqu/plans/<会话>.md`（`.gitignore` 里有 `plans/`）。交互和管道都先看到这份计划，再选同一套三项。
 
 ## 不能动的
 
