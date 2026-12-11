@@ -853,19 +853,20 @@ textarea#zq-ask-input{min-height:100px;}   /* 单行的输入框也是这个 id�
 .zq-composer-model{margin-left:auto;flex:0 1 auto;width:auto;min-width:0;max-width:170px;height:28px;padding:0 8px;border-color:transparent;background-color:transparent;color:var(--zq-text2);font-size:var(--zq-fs-xs);cursor:pointer;}
 .zq-composer-model:hover{background-color:var(--zq-sb-active-bg);}
 .zq-composer-model:focus{border-color:var(--zq-border);}
-.zq-send{width:32px;height:32px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0;border:none;border-radius:999px;background:#18181B;color:#fff;cursor:pointer;transition:background .16s ease,color .16s ease;}
-.zq-send .zq-icon{width:16px;height:16px;}
-.zq-send:hover{background:#000;}
+/* 发送键照 Claude 网页现在的那颗：28px、圆角 8px、陶土色 #C6613F、白箭头。浅色和深色都是这一颗，不反色。 */
+.zq-send{width:28px;height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0;border:none;border-radius:8px;background:#C6613F;color:#fff;cursor:pointer;transition:background .16s ease,opacity .16s ease;}
+.zq-send .zq-icon{width:16px;height:16px;stroke-width:2;}
+.zq-send:hover{background:#B45436;}
 .zq-send:active:not(.is-busy){transform:none;}
-html[data-zq-mode="dark"] .zq-send{background:#F4F4F5;color:#18181B;}
-html[data-zq-mode="dark"] .zq-send:hover{background:#fff;}
+html[data-zq-mode="dark"] .zq-send{background:#C6613F;color:#fff;}
+html[data-zq-mode="dark"] .zq-send:hover{background:#D4714E;}
 @media (prefers-reduced-motion:reduce){
   .zq-btn:active,.zq-task-status:active,.zq-send:active{transform:none;}
   .zq-nav a,.zq-btn,.zq-btn-ghost,.zq-chip,.zq-send,.zq-day,.zq-agenda-row,.zq-task-line,.zq-icon-btn,.zq-composer,.zq-task-status,.zq-seg>button,.zq-chat-row,.zq-chat-row-name,.zq-chat-row-more,.zq-local-folder-add{transition:none;}
 }
-/* 输入框空着时箭头变淡（点了也不会发 —— sendAiMessage 先看有没有字） */
-.zq-composer:has(#zq-draft:placeholder-shown) .zq-send:not(.is-busy){background:color-mix(in srgb, var(--zq-text) 10%, transparent);color:color-mix(in srgb, var(--zq-text) 55%, transparent);}
-.zq-composer:has(#zq-draft:placeholder-shown) .zq-send:not(.is-busy):hover{background:color-mix(in srgb, var(--zq-text) 16%, transparent);color:var(--zq-text);}
+/* 输入框空着时同一颗陶土按钮变淡（点了也不会发 —— sendAiMessage 先看有没有字） */
+.zq-composer:has(#zq-draft:placeholder-shown) .zq-send:not(.is-busy){background:#C6613F;color:#fff;opacity:.42;}
+.zq-composer:has(#zq-draft:placeholder-shown) .zq-send:not(.is-busy):hover{background:#C6613F;opacity:.7;}
 .zq-send.is-busy{cursor:default;}
 .zq-send.is-busy .zq-icon{display:none;}
 .zq-send.is-busy::after{content:"";width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:zqSpin .8s linear infinite;}
