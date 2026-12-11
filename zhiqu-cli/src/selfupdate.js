@@ -1,6 +1,7 @@
 // zhiqu update（第一百二十六轮，用户要的）：问 npm 最新版、是 npm 全局装的就替人 npm i -g zhiqu@<版本>，装完核对版本。
 //
-// 不做静默自动更新：全局安装常要权限，换掉正在跑的程序可能半路坏掉。这里只在用户明确敲了 zhiqu update 时才装。
+// 用户敲 zhiqu update 时立刻装。用着的时候也可以在后台装（startBackgroundUpdate）：
+// 只装 npm 全局那一份，不 sudo，源码目录不动；装好了由界面在右下角说「退出再打开就会用上」，这一轮继续用已经载入的代码。
 //   - 只认 npm 全局装的那一份（npm root -g 下的 zhiqu）：npm link 的源码目录、别处拷来的，不动，照实说怎么更新
 //     —— 替一个 git 检出跑 npm i -g 会把它换成 npm 上的包，改了一半的代码就不在 PATH 上了。
 //   - 没权限（EACCES）不替人 sudo：说清楚、给出命令，让人自己决定。
@@ -139,15 +140,49 @@ export function otherCopiesOnPath({ packageRoot = PACKAGE_ROOT, env = process.en
  * zhiqu update。返回退出码：0 已是最新 / 更新好了；1 没更新成（说了为什么、怎么办）。
  * npm：跑 npm 的函数（测试换成桩），签名同 runNpm。
  */
-/** PATH 上还有别的 zhiqu 时说清楚：谁排在前面、版本是几。 */
-function copiesNotice(others) {
+/**
+ * PATH 上还有别的 zhiqu 时说清楚。
+ * 排在前面的会盖住刚更新的这一份；排在后面的是另一个 Node 的全局目录，这次安装不会盖掉它。
+ * updated：刚装上的版本。不传就不说「刚更新到」。
+ */
+function copiesNotice(others, { updated = '' } = {}) {
   if (!others || !others.length) return '';
-  const list = others.map((o) => `${o.path}（${o.version || '版本认不出'}）`).join('、');
+  const fmt = (o) => `${o.path}（${o.version || '版本认不出'}）`;
   const ahead = others.filter((o) => o.ahead);
-  return `PATH 上还有另一份 zhiqu：${list}。`
-    + (ahead.length
-      ? '它排在前面 —— 新开的终端跑的是那一份；zsh 里 hash -r 可以立刻换过来。\n'
-      : '现在跑的还是这一份。\n');
+  const behind = others.filter((o) => !o.ahead);
+  const parts = [];
+  if (ahead.length) {
+    parts.push(`PATH 上还有另一份 zhiqu：${ahead.map(fmt).join('、')}。它排在前面 —— 新开的终端跑的是那一份；zsh 里 hash -r 可以立刻换过来。`);
+  }
+  if (behind.length) {
+    const which = updated ? `刚更新到 ${updated}` : '正在跑的这一份';
+    parts.push(`另外还有一份装在别的 Node 里：${behind.map(fmt).join('、')}。npm 全局安装只换正在跑的这一个前缀（${which}），不会把另一处的旧包装盖掉。它排在后面，所以现在跑的是${updated ? `刚更新的 ${updated}` : '正在跑的这一份'}。`);
+  }
+  return `${parts.join('\n')}\n`;
+}
+
+/**
+ * 用着的时候在后台把新版本装上（Claude Code 右下角那句绿字）。
+ * 不是全局安装、已经最新、问不到版本、装不上：返回 null，不挡当前这一轮。
+ * 返回的那句交给界面画在状态行右边。
+ */
+export async function startBackgroundUpdate({ current = VERSION, packageRoot = PACKAGE_ROOT, npmAt = npmAtPrefix, env = process.env, platform = process.platform } = {}) {
+  if (env && env.ZHIQU_NO_UPDATE) return null;
+  const owner = owningNpm(packageRoot, { platform });
+  if (!owner) return null;
+  const runner = npmAt(owner.npm, { env, platform });
+  const root = await runner(['root', '-g']);
+  if (!isGlobalInstall(root.code === 0 ? root.out : '', packageRoot)) return null;
+  const view = await runner(['view', PACKAGE, 'version']);
+  const latest = String(view.out || '').trim().split('\n').pop().trim();
+  if (view.code !== 0 || !/^\d+\.\d+\.\d+/.test(latest)) return null;
+  if (compareVersions(current, latest) >= 0) return null;
+  const install = await runner(['install', '-g', `${PACKAGE}@${latest}`]);
+  if (install.code !== 0) return null;
+  let now = null;
+  try { now = JSON.parse(fs.readFileSync(path.join(root.out.trim(), PACKAGE, 'package.json'), 'utf8')).version; } catch { return null; }
+  if (now !== latest) return null;
+  return `新版本 ${latest} 已下载，退出再打开就会用上`;
 }
 
 export async function selfUpdate({ write = (s) => process.stdout.write(s), npm = runNpm, current = VERSION, packageRoot = PACKAGE_ROOT, npmAt = npmAtPrefix, env = process.env, platform = process.platform } = {}) {
@@ -190,6 +225,6 @@ export async function selfUpdate({ write = (s) => process.stdout.write(s), npm =
     return 1;
   }
   write(`✓ 已更新：${current} → ${latest}\n`);
-  write(copiesNotice(otherCopiesOnPath({ packageRoot, env, platform })));
+  write(copiesNotice(otherCopiesOnPath({ packageRoot, env, platform }), { updated: latest }));
   return 0;
 }

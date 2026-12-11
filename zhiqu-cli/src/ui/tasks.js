@@ -1,7 +1,7 @@
 // 后台任务条（贴在输入框下面）和底部状态行。
 // 两者都是「每隔几秒问一次、画几行」，都由计时器驱动。
 import { taskBlockLines } from "../render/tasks.js";
-import { fitText } from '../render/term.js';
+import { displayWidth, fitText } from '../render/term.js';
 
 /** 输入框在的整段时间里，隔几秒看一眼后台任务：分钟变了、新起了、结束了，才重画。 */
 export function watchTasks(provider) {
@@ -69,13 +69,27 @@ export function refreshTasks() {
  * （Claude Code 那样的 footer）。没有 provider 就不画。
  */
 export function footerLines() {
-  if (!this.footerProvider) return [];
-  let text;
-  try { text = this.footerProvider(); } catch { return []; }
-  if (!text) return [];
-  const line = String(text).replace(/\s+/g, ' ').trim();
-  if (!line) return [];
-  return [this.paint.dim(fitText(line, Math.max(8, this.cols() - 1)))];
+  const cols = Math.max(8, this.cols() - 1);
+  const notice = typeof this.updateNotice === 'string' ? this.updateNotice.trim() : '';
+  let text = '';
+  if (this.footerProvider) {
+    try { text = String(this.footerProvider() || ''); } catch { text = ''; }
+  }
+  text = text.replace(/\s+/g, ' ').trim();
+  if (!text && !notice) return [];
+  if (!notice) return [this.paint.dim(fitText(text, cols))];
+  const rightW = displayWidth(notice);
+  if (rightW >= cols) return [this.paint.green(fitText(notice, cols))];
+  const leftRoom = Math.max(0, cols - rightW - 2);
+  const left = fitText(text, leftRoom);
+  const pad = Math.max(2, cols - displayWidth(left) - rightW);
+  return [this.paint.dim(left) + ' '.repeat(pad) + this.paint.green(notice)];
+}
+
+/** 右下角那句绿字（新版本已经在后台装好）。空字符串就拿掉。 */
+export function setUpdateNotice(text) {
+  this.updateNotice = text ? String(text) : '';
+  this.refreshTasks();
 }
 
 /** 装上底部状态行：provider 每次重画时问一次要显示什么（返回空字符串就不显示）。 */

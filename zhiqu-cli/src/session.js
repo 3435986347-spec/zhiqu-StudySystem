@@ -197,6 +197,45 @@ export class SessionStore {
     return path.join(this.sessionsDir, `${id}.jsonl`);
   }
 
+  /**
+   * 人说的每一句，以及它前面的字节数、开工时的文件快照下标。
+   * /rewind 用 keepBytes 把记录截到这句之前。
+   */
+  userTurns(id) {
+    const turns = [];
+    let bytes = 0;
+    let pending = null;
+    eachLine(this.file(id), (line) => {
+      const width = Buffer.byteLength(line, 'utf8') + 1;
+      let e = null;
+      try { e = line.trim() ? JSON.parse(line) : null; } catch { e = null; }
+      if (e && e.type === 'snapshot' && Number.isInteger(e.at)) pending = e.at;
+      const msg = e && e.type === 'message' ? e.message : null;
+      const content = msg && msg.role === 'user' && !e.origin && typeof msg.content === 'string' && !generatedOrigin(msg.content)
+        ? msg.content : null;
+      if (content != null) {
+        turns.push({
+          n: turns.length + 1,
+          text: content.replace(/\s+/g, ' ').trim().slice(0, 80),
+          keepBytes: bytes,
+          snapshotAt: pending,
+        });
+        pending = null;
+      }
+      bytes += width;
+    });
+    return turns;
+  }
+
+  /** 把会话文件截到 keepBytes。0 就是清空记录（索引里的这段会话还在）。 */
+  cutTo(id, keepBytes) {
+    const file = this.file(id);
+    const n = Math.max(0, Number(keepBytes) || 0);
+    const fd = fs.openSync(file, 'r+');
+    try { fs.ftruncateSync(fd, n); } finally { fs.closeSync(fd); }
+    this.mark(id);
+  }
+
   /** 这段会话的图放哪：sessions/<id>/blobs/（跟着 sessions/ 一起被 .gitignore 忽略） */
   blobDir(id) {
     return path.join(this.file(id).slice(0, -'.jsonl'.length), 'blobs');

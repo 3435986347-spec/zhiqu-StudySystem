@@ -44,7 +44,7 @@ import { monotonic } from './clock.js';
 import { AGENT_TOOLS, agentSchemas, describeAgentCall, sharedSchemas } from './subagents.js';
 import { judgmentText, listDetail, patchDetail, redact, runDetail, writeDetail } from './steps.js';
 import { Inbox, steerMessage } from './steer.js';
-import { askUserSchema, formatDecisionResult, normalizeDecisionAnswers, normalizeDecisionQuestions } from './decisions.js';
+import { OTHER_OPTION, askUserSchema, formatDecisionResult, normalizeDecisionAnswers, normalizeDecisionQuestions } from './decisions.js';
 
 export const REMOTE_READ_TOOLS = new Set(['search_wiki', 'read_wiki_page', 'read_memory', 'list_tasks']);
 /** 远程工具里**直接生效**的（不是草稿）：plan 档不给，ask 档先问（第二十九轮，用户定的「改状态直接做」）。 */
@@ -853,20 +853,48 @@ async function confirmMcp(ctx, name) {
   return pick === 'y' || pick === 'a';
 }
 
-async function approvePlan(ctx, plan) {
+/** plan 档交上来的计划：交互终端用决策面板（选项带说明，退回可以写下要改的地方）；管道里仍是一行 [a]/[y]/[n]。 */
+export function planQuestion() {
+  return {
+    id: 'plan',
+    header: '计划',
+    question: '按这个计划开始做吗？',
+    allowOther: true,
+    options: [
+      { id: 'auto', label: '开始，全自动（auto）', description: '批准后写文件、跑命令不再逐个问' },
+      { id: 'ask', label: '开始，每步确认（ask）', description: '批准后写文件、跑命令仍逐个确认' },
+      { id: 'revise', label: '先不，接着改计划', description: '留在 plan 档。要写修改意见，选「其他输入」' },
+    ],
+  };
+}
+
+function planReply(ctx, mode, note) {
+  if (mode) {
+    setMode(ctx, mode);
+    return `用户批准了计划，现在是 ${ctx.mode} 档（${ctx.mode === 'auto' ? '写文件、跑命令不再逐个问' : '写文件、跑命令会逐个确认'}）。请按计划开始做，做完再汇报。`;
+  }
+  const extra = note ? `用户的修改意见：${note}` : '请根据用户接下来的意见继续完善计划，或者回答用户的问题。';
+  return `用户暂时不执行这个计划，还在 plan 档。${extra}`;
+}
+
+export async function approvePlan(ctx, plan) {
   const ui = ctx.ui;
   ui.line(ui.paint.bold('── 计划'));
   const md = ui.markdown();
   md.feed(`${plan}\n`);
   md.finish();
+  if (ui.interactive && typeof ui.decide === 'function') {
+    const outcome = await ui.decide([planQuestion()]);
+    const answer = outcome && !outcome.cancelled && Array.isArray(outcome.answers) ? outcome.answers[0] : null;
+    if (answer && (answer.optionId === 'auto' || answer.optionId === 'ask')) return planReply(ctx, answer.optionId === 'auto' ? 'auto' : 'ask', '');
+    const note = answer && answer.optionId === OTHER_OPTION ? String(answer.otherText || '').trim() : '';
+    return planReply(ctx, null, note);
+  }
   const pick = await ui.choose('按这个计划开始做吗？', [
     { key: 'a', label: '开始，全自动（auto）' }, { key: 'y', label: '开始，每步确认（ask）' }, { key: 'n', label: '先不，接着改计划' },
   ], 'n');
-  if (pick === 'a' || pick === 'y') {
-    setMode(ctx, pick === 'a' ? 'auto' : 'ask');
-    return `用户批准了计划，现在是 ${ctx.mode} 档（${ctx.mode === 'auto' ? '写文件、跑命令不再逐个问' : '写文件、跑命令会逐个确认'}）。请按计划开始做，做完再汇报。`;
-  }
-  return '用户暂时不执行这个计划，还在 plan 档。请根据用户接下来的意见继续完善计划，或者回答用户的问题。';
+  if (pick === 'a' || pick === 'y') return planReply(ctx, pick === 'a' ? 'auto' : 'ask', '');
+  return planReply(ctx, null, '');
 }
 
 export function setMode(ctx, mode) {
@@ -1263,6 +1291,8 @@ async function runTool(ctx, call, offered, signal) {
   }
   const args = checked.args;
   const said = describeCall(name, args);
+  // 读文件、搜索这些安静模式下不留成行的动作，状态行要说正在看哪个文件（Claude Code 那样）
+  if (name !== 'shell' && name !== 'run_command' && ctx.ui && typeof ctx.ui.setActivity === 'function') ctx.ui.setActivity(said);
   // 这一轮模型一个字都没写（常见：内容全在 reasoning 里，content 是空的）时，读 / 搜 / 列目录这些
   // 安静模式下被藏起来的动作至少留一行 —— 否则一整轮屏幕上只有动画和最后那句，看着像卡死
   // （用户 2026-11-12：「cli 还是没有显示」；翻了会话记录，19 次调工具 18 次没写字）
@@ -2044,6 +2074,7 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
       ctx.snapshotWarned = true;
       ctx.ui.warn(saved.error);
     }
+    if (saved.commit && ctx.store && ctx.session) ctx.store.append(ctx.session.id, { type: 'snapshot', commit: saved.commit, at: saved.at });
   }
   ctx.steps = [];
   // 网页存档的步骤每一轮（主 agent）重开一份：上一轮被 Ctrl+C 打断 / 模型出错时 archiveTurn 没跑，

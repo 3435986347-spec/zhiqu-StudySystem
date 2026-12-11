@@ -86,9 +86,10 @@ export class WorkspaceSnapshots {
       const commit = this.head();
       if (!commit) return { error: '快照提交后拿不到版本号' };
       const stack = this.stack();
+      const at = stack.length;
       stack.push(commit);
       this.saveStack(stack);
-      return { commit };
+      return { commit, at };
     } catch (e) {
       return { error: `快照没存成：${e.message}` };
     }
@@ -125,6 +126,28 @@ export class WorkspaceSnapshots {
       }
     }
     return removed;
+  }
+
+  /** 回到某一轮开工时的那次快照（/rewind）。at 是当时压进清单的下标。 */
+  restore(at) {
+    const problem = this.ensure();
+    if (problem) return { error: problem };
+    try {
+      const stack = this.stack();
+      if (!Number.isInteger(at) || at < 0 || at >= stack.length) return { error: '这一轮没有文件快照' };
+      const commit = stack[at];
+      const untracked = this.untracked();
+      if (untracked.error) return { error: `恢复前检查新文件失败：${untracked.error}` };
+      const tree = this.treeFiles(commit);
+      if (tree.error) return { error: `快照 ${commit.slice(0, 8)} 读不了：${tree.error}` };
+      const restored = this.run(['reset', '--hard', commit]);
+      if (restored.error || restored.status !== 0) return { error: `恢复快照失败：${restored.error?.message || restored.stderr.trim()}` };
+      this.removeUntracked(untracked.files, tree.files);
+      this.saveStack(stack.slice(0, at));
+      return { commit };
+    } catch (e) {
+      return { error: `恢复没做完：${e.message}` };
+    }
   }
 
   undo() {

@@ -2,6 +2,7 @@
 //
 // 每一项都是「照着 Claude Code 的实际行为写」，不是照着印象写：
 // 差距表在 docs/claude-parity-plan.md，Claude Code 那边对着官方文档核过。
+import './xterm-env.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough, Writable } from 'node:stream';
@@ -155,6 +156,68 @@ test('/todos：没有清单就说没有，不报错', async () => {
   ctx.todos = [];
   await slash(ctx, '/todos');
   assert.match(ctx.ui.text(), /还没有清单/);
+});
+
+test('底部状态行右边用绿色写「新版本已下载」', async () => {
+  const vt = new Vt(80);
+  const input = new PassThrough();
+  input.isTTY = true;
+  let raw = '';
+  const output = new Writable({ write(chunk, _e, cb) { const s = chunk.toString(); raw += s; vt.feed(s); cb(); } });
+  output.columns = 80; output.rows = 24; output.isTTY = true;
+  const ui = new Ui({ input, output, color: true, interactive: true, composer: true, commands: SLASH_COMMANDS });
+  ui.start();
+  ui.setFooterProvider(() => '档位 plan · 模型 甲 · 上下文 12%');
+  ui.setUpdateNotice('新版本 1.4.3 已下载，退出再打开就会用上');
+  ui.askComposer();
+  await tick();
+  const all = vt.lines().join('\n');
+  assert.match(all, /档位 plan/);
+  assert.match(all, /新版本 1\.4\.3 已下载，退出再打开就会用上/);
+  assert.match(raw, /\u001b\[32m新版本 1\.4\.3 已下载，退出再打开就会用上/);
+  ui.close();
+});
+
+test('plan 审批是带说明的面板：选全自动就切到 auto，选退回时把修改意见交回去', async () => {
+  const { approvePlan } = await import('../src/agent.js');
+  const seen = [];
+  const ui = {
+    interactive: true,
+    paint: { bold: (s) => s },
+    line() {},
+    markdown() { return { feed() {}, finish() {} }; },
+    decide: async (qs) => { seen.push(qs); return { cancelled: false, answers: [{ questionId: 'plan', optionId: 'auto' }] }; },
+  };
+  const ctx = { ui, mode: 'plan', store: null, session: null };
+  const yes = await approvePlan(ctx, '1. 写 a.js');
+  assert.equal(ctx.mode, 'auto');
+  assert.match(yes, /用户批准了计划，现在是 auto 档/);
+  assert.equal(seen[0][0].options.length, 3);
+  assert.ok(seen[0][0].options.every((o) => o.description), '每个选项都要有说明');
+  const revise = {
+    ...ui,
+    decide: async () => ({ cancelled: false, answers: [{ questionId: 'plan', optionId: '__other__', otherText: '先补测试再写' }] }),
+  };
+  const back = { ui: revise, mode: 'plan', store: null, session: null };
+  const no = await approvePlan(back, '1. 写 a.js');
+  assert.equal(back.mode, 'plan');
+  assert.match(no, /先补测试再写/);
+});
+
+test('Ctrl+T 列出清单，不把控制字符写进输入行', async () => {
+  const { ui, vt, input } = tty(70);
+  let shown = 0;
+  ui.onTodos = () => { shown += 1; ui.note('清单：补一条判据'); };
+  ui.askComposer();
+  await tick();
+  input.write('先打几个字');
+  await tick();
+  input.write('\u0014');
+  await tick(); await tick();
+  assert.equal(shown, 1);
+  assert.equal(ui.rl.line, '先打几个字', `Ctrl+T 不该进输入行：${JSON.stringify(ui.rl.line)}`);
+  assert.match(vt.lines().join('\n'), /补一条判据/);
+  ui.close();
 });
 
 test('「@」插文件引用：选中的文件回到输入行（Claude Code 那样）', async () => {

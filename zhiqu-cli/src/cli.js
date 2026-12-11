@@ -52,6 +52,7 @@ import { Ui, briefInput } from './ui.js';
 import { ensureLocalServer } from './desktop.js';
 import { setWindow, windowLine } from './window.js';
 import { checkForUpdate, updateMessage } from './update.js';
+import { startBackgroundUpdate } from './selfupdate.js';
 import { VERSION } from './version.js';
 import { monotonic } from './clock.js';
 
@@ -696,7 +697,7 @@ async function runAgent(cwd, flags) {
     ctx.goal = newGoal(flags.goal);
     recordGoal(ctx);
   }
-  const updateCheck = checkForUpdate(api).then((v) => updateMessage(v)).catch(() => null);
+  const updateCheck = checkForUpdate(api).catch(() => ({ level: 'none' }));
 
   if (flags.exec) {
     await startMcp(ctx, flags);
@@ -719,10 +720,19 @@ async function runAgent(cwd, flags) {
   }
 
   banner(ctx);
+  // 全局安装才在后台装新版本；装好了右下角绿字，这一轮继续用已经载入的代码。
+  // 装不上、或者这一份不是 npm 全局装的，才退回原来那句「运行 zhiqu update」。
+  const download = startBackgroundUpdate().catch(() => null);
+  download.then((notice) => {
+    if (notice && ctx.ui && !ctx.ui.closed) ctx.ui.setUpdateNotice(notice);
+  });
   // MCP 在后台连：用户打第一句话的这段时间里它就连好了；第一轮开始前再等它（见 turn）
   ctx.mcpReady = startMcp(ctx, flags).catch((e) => ui.warn(`MCP 启动失败：${e.message}`));
-  const updateNote = await Promise.race([updateCheck, new Promise((r) => setTimeout(() => r(null), 1500).unref())]);
-  if (updateNote) ui.warn(updateNote);
+  const verdict = await Promise.race([updateCheck, new Promise((r) => setTimeout(() => r(null), 1500).unref())]);
+  if (verdict && verdict.level === 'required') ui.warn(updateMessage(verdict));
+  else if (verdict && verdict.level === 'available') {
+    download.then((notice) => { if (!notice && ctx.ui && !ctx.ui.closed) ui.warn(updateMessage(verdict)); });
+  }
   const onUnhandled = (e) => ui.error(`内部错误（会话没有受影响）：${e && e.message ? e.message : e}`);
   process.on('unhandledRejection', onUnhandled);
   const code = await repl(ctx, flags);
@@ -811,7 +821,7 @@ export function interruptHandler(ui, running, clock = Date.now) {
     if (now - lastAbort < STOP_GRACE_MS) return;
     if (now - lastHint < 2000) { ui.close(); return; }
     lastHint = now;
-    ui.line(ui.paint.dim('\n（再按一次 Ctrl+C 退出，或者输入 /exit）'));
+    ui.line(ui.paint.dim('\n（再按一次 Esc 或 Ctrl+C 退出，或者输入 /exit）'));
   };
 }
 
@@ -819,6 +829,11 @@ async function repl(ctx, flags = {}) {
   const { ui } = ctx;
   let running = null;
   ui.onInterrupt = interruptHandler(ui, () => running);
+  ui.onTodos = () => {
+    const todos = ctx.todos || [];
+    if (!todos.length) { ui.note('这段会话还没有清单（模型做三步以上的活时会自己列）。'); return; }
+    for (const line of todoLines(todos, ui.paint)) ui.note(line);
+  };
   if (flags.goal) {
     await pursue(ctx, (c) => { running = c; });
     running = null;
@@ -893,7 +908,7 @@ function bindRunningInput(ctx, inbox) {
   ctx.ui.onMention = async () => {
     const files = mentionFiles(ctx);
     if (!files.length) { ctx.ui.note('这个工作区里没有可以引用的文件'); ctx.ui.insertMention('@'); return; }
-    const picked = await ctx.ui.pick({ title: '引用哪个文件？（选中后插到输入行）', items: files.map((f) => ({ label: f, value: f })) });
+    const picked = await ctx.ui.pick({ title: '引用哪个文件？（选中后插到输入行）', filterable: true, items: files.map((f) => ({ label: f, value: f })) });
     ctx.ui.insertMention(picked ? `@${picked}` : '@');
   };
 }
@@ -1208,6 +1223,48 @@ export async function slash(ctx, text) {
       ctx.changedFiles = new Set();
       if (ctx.local && ctx.local.known) ctx.local.known.clear();
       ui.line(`已回到上一轮开始前的快照 ${r.commit.slice(0, 8)}（只恢复文件，会话记录保留；没进快照的忽略文件不动）`);
+      return null;
+    }
+    case '/rewind': {
+      if (!ctx.store || !ctx.session || !ctx.session.id) { ui.error('这段会话还没开，没法退回'); return null; }
+      const turns = ctx.store.userTurns(ctx.session.id);
+      if (!turns.length) { ui.line('还没有可以退回的话'); return null; }
+      let turn = null;
+      if (/^\d+$/.test(arg)) {
+        turn = turns.find((t) => t.n === Number(arg));
+        if (!turn) { ui.error(`没有第 ${arg} 句`); return null; }
+      } else if (canPick(ui)) {
+        turn = await ui.pick({
+          title: '退回到哪一句之前？',
+          items: turns.map((t) => ({ label: `${t.n}. ${t.text || '（空）'}`, value: t, description: t.snapshotAt == null ? '没有文件快照' : '文件也会回到当时' })),
+        });
+        if (!turn) return null;
+      } else {
+        for (const t of turns) ui.line(`${t.n}. ${t.text || '（空）'}`);
+        const picked = await ui.ask('退回到哪一句之前？输入编号（回车取消）› ');
+        const n = Number(String(picked || '').trim());
+        turn = turns.find((t) => t.n === n);
+        if (!turn) return null;
+      }
+      ctx.store.cutTo(ctx.session.id, turn.keepBytes);
+      if (turn.snapshotAt != null && ctx.snapshots) {
+        const r = ctx.snapshots.restore(turn.snapshotAt);
+        if (r.error) ui.warn(r.error);
+        else if (r.commit) ui.line(`文件回到这一句开工时的快照 ${r.commit.slice(0, 8)}`);
+      } else ui.note('这一句没有文件快照，只把对话退回去了');
+      try {
+        const loaded = ctx.store.load(ctx.session.id);
+        ctx.messages = loaded.messages;
+        ctx.todos = loaded.todos || [];
+        ctx.goal = loaded.goal || null;
+        if (loaded.mode && MODES.includes(loaded.mode)) ctx.mode = loaded.mode;
+        ctx.store.touch(ctx.session.id, { messages: ctx.messages.length });
+      } catch (e) {
+        ui.warn(`对话截断了，但读不回来：${e.message}`);
+      }
+      ctx.changedFiles = new Set();
+      if (ctx.local && ctx.local.known) ctx.local.known.clear();
+      ui.line(`已退到这句之前：${turn.text || '（空）'}`);
       return null;
     }
     case '/resume': case '/sessions': {

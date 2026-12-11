@@ -135,6 +135,13 @@ export function editExternal() {
  * 立刻把排队的和正在打的发出去（Ctrl+Enter / Ctrl+X Ctrl+S）：
  * 先把排队的取出来、连同当前这句放回队列最前面，再打断这一轮 —— 下一轮第一个就发它。
  */
+/** Ctrl+T：把这段会话的任务清单列出来（/todos 的键）。没接 onTodos 就不当这个键管。 */
+export function showTodos() {
+  if (typeof this.onTodos !== 'function') return false;
+  try { this.onTodos(); } catch { /* 清单画不出来不挡输入 */ }
+  return true;
+}
+
 export function flushNow() {
   if (!this.rl || this.closed) return false;
   const draft = this.rl.line;
