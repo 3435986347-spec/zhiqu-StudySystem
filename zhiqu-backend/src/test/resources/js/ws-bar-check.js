@@ -351,7 +351,7 @@ check('生成到产物：没选项目开档位不弹框，直接开（root 是�
   assert.deepEqual(u.puts, [{ mode: 'WRITE', root: '' }], '档位不变，只把文件夹去掉');
 
   const v = setup({ status: { selectedMode: 'READ', selectedRoot: '', enabled: true, artifactMode: true } });
-  assert.equal(v.note.textContent, '文件会生成到产物里，能预览、下载');
+  assert.equal(v.note.textContent, '', '网页上不再写「文件会生成到产物里」');
   v.project.onclick();
   assert.ok(/data-ws-artifact="1" aria-current="true"/.test(v.projectMenu.innerHTML), '正在生成到产物：当前项是它');
   v.artifact().onclick();
@@ -373,7 +373,7 @@ check('服务器上（artifactOnly）：没有项目按钮；close 时那一条�
   t.api.paintWorkspaceBar({ selectedMode: 'EXEC', selectedRoot: '', enabled: true, artifactOnly: true, artifactMode: true });
   assert.equal(t.project.hidden, true);
   assert.equal(t.bar.hidden, false);
-  assert.equal(t.note.textContent, '文件会生成到产物里，能预览、下载');
+  assert.equal(t.note.textContent, '', '网页上不再写「文件会生成到产物里」');
   t.api.paintWorkspaceBar({ selectedMode: 'READ', selectedRoot: '/w', enabled: true });
   assert.equal(t.project.hidden, true, '网页上没有选择文件夹，就算本机后端给了路径也不露');
 });

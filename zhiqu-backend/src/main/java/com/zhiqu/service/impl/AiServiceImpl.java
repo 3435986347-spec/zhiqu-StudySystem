@@ -953,6 +953,7 @@ public class AiServiceImpl implements AiService {
             // 代码模式的上下文占用（第二百六十五轮）：宿主交回的拆分，页面拿它画「上下文」面板
             if (state.codeContextUsage != null) {
                 done.put("contextUsage", state.codeContextUsage);
+                done.put("contextSource", "host");
                 // 按对话存一份：页面空闲时「工具」那一类要用它（第二百六十五轮）
                 Long conversationId = completion.assistantMessage() == null ? null : completion.assistantMessage().getConversationId();
                 if (conversationId != null) {
@@ -961,6 +962,8 @@ public class AiServiceImpl implements AiService {
                 }
             } else if (state.chatContextUsage != null) {
                 // 普通聊天这一轮：最终回答那次请求实际带了多少（检索资料、数据块、图片都算进去了）
+                done.put("contextUsage", state.chatContextUsage);
+                done.put("contextSource", "chat");
                 Long conversationId = completion.assistantMessage() == null ? null : completion.assistantMessage().getConversationId();
                 if (conversationId != null) {
                     saveLastContextUsage(conversationId, state.userId, state.chatContextUsage, "chat",
@@ -3559,7 +3562,7 @@ public class AiServiceImpl implements AiService {
      * 系统提示（长期记忆）+ 滚动摘要 + 预算内的聊天记录；普通聊天的请求<b>不带工具表</b>，所以「工具」那几类是 0。
      */
     @Override
-    public Map<String, Object> contextUsage(Long userId, Long notebookId, Long modelConfigId) {
+    public Map<String, Object> contextUsage(Long userId, Long notebookId, Long modelConfigId, boolean plainChat) {
         requireOwnedNotebookIfPresent(userId, notebookId);
         AiModelConfig config;
         try {
@@ -3573,7 +3576,8 @@ public class AiServiceImpl implements AiService {
         AiMessage newest = conversation == null ? null : newestMessage(userId, conversation.getId());
         // 宿主 / 命令行 / 这一轮实际请求报的那一份（第二百六十九轮）：对这段对话还成立就直接给它。之后又在普通聊天里说过话就照旧估算。
         Map<String, Object> reported = reportedContextUsage(conversation, newest);
-        if (reported != null) {
+        // 纯聊天：上一次代码循环 / 命令行报的工具表这一轮不带，拿它来画就是把占用说大了
+        if (reported != null && ChatContextUsage.fitsRequest(reported, plainChat)) {
             return reported;
         }
         List<AiMessage> history = conversation == null ? List.of()

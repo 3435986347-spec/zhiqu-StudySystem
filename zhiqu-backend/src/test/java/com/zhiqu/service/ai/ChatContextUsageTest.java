@@ -189,6 +189,11 @@ class ChatContextUsageTest {
         assertEquals(100_000, out.get("window"));
         assertEquals(Boolean.TRUE, out.get("available"));
         assertEquals("cli", out.get("reportedBy"), "没告诉页面是谁报的");
+        assertTrue(ChatContextUsage.fitsRequest(out, false), "代码模式仍用命令行报的那份");
+        assertFalse(ChatContextUsage.fitsRequest(out, true), "纯聊天不该拿命令行的工具表来画");
+        Map<String, Object> chatReport = new java.util.LinkedHashMap<>(out);
+        chatReport.put("reportedBy", "chat");
+        assertTrue(ChatContextUsage.fitsRequest(chatReport, true), "纯聊天用自己上一轮实际请求的那份");
         assertEquals("lastRun", out.get("toolsFrom"));
         assertEquals("2026-12-07T10:00:00", out.get("reportedAt"));
         assertNull(ChatContextUsage.reported(row, 8L, at.plusMinutes(5)), "之后又说过话：那份报告不该再拿来画");
