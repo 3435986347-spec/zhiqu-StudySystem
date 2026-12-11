@@ -14,7 +14,10 @@ export function pick(options) {
       this.setLine('');
       this.menu = null;
       const selected = Number.isInteger(options.selected) ? options.selected : 0;
-      this.picker = { ...options, items, index: (selected + items.length) % items.length, draft, resolve, done: false };
+      this.picker = {
+        ...options, items, all: items.slice(), query: '', filterable: Boolean(options.filterable),
+        index: (selected + items.length) % items.length, draft, resolve, done: false,
+      };
       if (!this.live) this.idle = { partial: '', status: '', question: null, drawn: false, rowsAbove: 0 };
       this.setPickerPrompt();
       this.eraseLive();
@@ -23,10 +26,39 @@ export function pick(options) {
   });
 }
 
+function filterPickerItems(all, query) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return all.slice();
+  const scored = [];
+  for (const entry of all) {
+    const label = String(entry.label || '').toLowerCase();
+    if (label.includes(q)) { scored.push({ entry, rank: 0 }); continue; }
+    let i = 0;
+    for (const ch of label) if (ch === q[i]) i += 1;
+    if (i === q.length) scored.push({ entry, rank: 1 });
+  }
+  scored.sort((a, b) => a.rank - b.rank);
+  return scored.map((s) => s.entry);
+}
+
 export function pickKey(_s, key) {
   const p = this.picker;
   if (!p) return false;
   if (key.ctrl && (key.name === 'c' || key.name === 'd')) return false;
+  if (p.filterable && !key.ctrl && !key.meta && key.name !== 'escape' && key.name !== 'return' && key.name !== 'enter'
+    && key.name !== 'up' && key.name !== 'down' && key.name !== 'left' && key.name !== 'right') {
+    if (key.name === 'backspace') p.query = p.query.slice(0, -1);
+    else if (typeof _s === 'string' && _s && [..._s].every((ch) => ch >= ' ' && ch !== '\u007f')) p.query += _s;
+    else return true;
+    p.items = filterPickerItems(p.all, p.query);
+    p.index = 0;
+    this.repaintPicker();
+    return true;
+  }
+  if (!p.items.length) {
+    if (key.name === 'escape') { this.finishPick(null); return true; }
+    return true;
+  }
   if (key.name === 'up' || key.name === 'down') {
     const delta = key.name === 'up' ? -1 : 1;
     p.index = (p.index + delta + p.items.length) % p.items.length;
@@ -72,6 +104,12 @@ export function pickerLines() {
   const room = this.cols() - 1;
   const safeFit = (value) => fitText(termSafe(String(value), { singleLine: true }), room);
   const lines = [this.paint.bold(safeFit(p.title || '请选择'))];
+  if (p.filterable) lines.push(this.paint.dim(safeFit(p.query ? `筛选：${p.query}` : '打字缩小范围')));
+  if (!p.items.length) {
+    lines.push(this.paint.dim(safeFit('没有对得上的')));
+    lines.push(this.paint.dim(safeFit('Esc 取消')));
+    return lines;
+  }
   const start = p.index >= MENU_ROWS ? p.index - MENU_ROWS + 1 : 0;
   p.items.slice(start, start + MENU_ROWS).forEach((entry, i) => {
     const at = start + i, on = at === p.index;

@@ -13,6 +13,7 @@ export function decide(questions, { signal } = {}) {
 
 export function decideNow(questions, { signal } = {}) {
   if (!this.interactive || this.closed) return Promise.resolve({ cancelled: true, answers: [] });
+  this.pauseThinking();
   this.start();
   return new Promise((resolve) => {
     const draft = this.rl.line;
@@ -234,6 +235,7 @@ export function finishDecision(outcome) {
       if (this.live) { if (!this.live.drawn) this.drawLive(); }
       else this.promptAgain();
     }
+    this.resumeThinking();
     d.resolve(outcome);
   });
 }

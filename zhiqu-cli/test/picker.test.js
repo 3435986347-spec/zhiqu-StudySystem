@@ -76,6 +76,26 @@ test('超过 8 行滚动、当前项不丢；24 列标题和说明不折行', as
   ui.close();
 });
 
+test('选择器开了筛选：打字只留下路径对得上的，回车选中它', async () => {
+  const { ui, vt, input } = tty();
+  const pending = ui.pick({
+    title: '引用哪个文件？', filterable: true,
+    items: [
+      { label: 'src/app.js', value: 'src/app.js' },
+      { label: 'src/ui.js', value: 'src/ui.js' },
+      { label: 'README.md', value: 'README.md' },
+    ],
+  });
+  await tick();
+  await type(input, 'readme');
+  const screen = vt.lines().join('\n');
+  assert.match(screen, /README\.md/);
+  assert.doesNotMatch(screen, /src\/app\.js/);
+  await type(input, '\r');
+  assert.equal(await pending, 'README.md');
+  ui.close();
+});
+
 test('空闲输入行上的选择器：异步输出不丢当前项，Ctrl+C 取消并恢复输入', async () => {
   const first = tty();
   first.ui.rl.setPrompt('› '); first.ui.rl.prompt();

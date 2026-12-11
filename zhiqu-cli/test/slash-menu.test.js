@@ -200,10 +200,10 @@ test('菜单开着时有东西要打印（比如 Ctrl+C 的提示）：菜单收
   const got = ui.ask('› ');
   await tick();
   await type(input, '/mo');
-  ui.line('（再按一次 Ctrl+C 退出，或者输入 /exit）');
+  ui.line('（再按一次 Esc 或 Ctrl+C 退出，或者输入 /exit）');
   const lines = vt.lines();
   assert.equal(menuRows(vt).length, 0, `菜单还在：\n${lines.join('\n')}`);
-  assert.ok(lines.includes('（再按一次 Ctrl+C 退出，或者输入 /exit）'), lines.join('\n'));
+  assert.ok(lines.includes('（再按一次 Esc 或 Ctrl+C 退出，或者输入 /exit）'), lines.join('\n'));
   assert.equal(lines.at(-1), '› /mo', '正在打的字要画回来');
   assert.equal(lines.filter((l) => l.startsWith('› ')).length, 1, `留下了碎片：\n${lines.join('\n')}`);
   ui.close();

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isGlobalInstall, npmEnv, otherCopiesOnPath, runNpm, selfUpdate } from '../src/selfupdate.js';
+import { isGlobalInstall, npmEnv, otherCopiesOnPath, runNpm, selfUpdate, startBackgroundUpdate } from '../src/selfupdate.js';
 import { updateMessage } from '../src/update.js';
 import { tmpdir } from './helpers.js';
 
@@ -153,6 +153,65 @@ test('PATH 上还有另一份 zhiqu：说出来 —— 路径、版本、排在�
   assert.match(r.out, /PATH 上还有另一份 zhiqu/);
   assert.match(r.out, /1\.3\.0/, '要说出另一份的版本');
   assert.match(r.out, /它排在前面/, '要说出它排在前面（它盖住正在跑的这一份）');
+});
+
+test('另一份排在后面：说清它是另一个 Node 的全局目录，不会被这次安装盖掉，现在跑的是刚更新的这一份', async () => {
+  const g = prefixInstall('1.4.1');
+  fs.mkdirSync(path.join(g.pkg, 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(g.pkg, 'bin', 'zhiqu.js'), '//');
+  fs.symlinkSync(path.join(g.pkg, 'bin', 'zhiqu.js'), path.join(g.prefix, 'bin', 'zhiqu'));
+  const other = tmpdir();
+  const otherPkg = path.join(other, 'pkg');
+  fs.mkdirSync(path.join(otherPkg, 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(otherPkg, 'package.json'), JSON.stringify({ name: 'zhiqu', version: '1.1.2' }));
+  fs.writeFileSync(path.join(otherPkg, 'bin', 'zhiqu.js'), '//');
+  const otherBin = path.join(other, 'bin');
+  fs.mkdirSync(otherBin, { recursive: true });
+  fs.symlinkSync(path.join(otherPkg, 'bin', 'zhiqu.js'), path.join(otherBin, 'zhiqu'));
+  const { npm } = fakeNpm({ latest: '1.4.2', root: g.root,
+    onInstall: () => fs.writeFileSync(path.join(g.pkg, 'package.json'), JSON.stringify({ name: 'zhiqu', version: '1.4.2' })) });
+  const r = await run({
+    npm, npmAt: () => npm, current: '1.4.1', packageRoot: g.pkg,
+    env: { PATH: `${path.join(g.prefix, 'bin')}:${otherBin}` },
+  });
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /1\.1\.2/);
+  assert.match(r.out, /别的 Node/);
+  assert.match(r.out, /不会把另一处的旧包装盖掉/);
+  assert.match(r.out, /刚更新到 1\.4\.2/);
+  assert.doesNotMatch(r.out, /现在跑的还是这一份/);
+});
+
+test('后台下载：全局安装且有新版本就装上，装好了说退出再打开就会用上；已经最新、或不是全局安装，不装', async () => {
+  const g = prefixInstall('1.4.1');
+  const calls = [];
+  const runner = async (args) => {
+    calls.push(args.join(' '));
+    if (args[0] === 'view') return { code: 0, out: '1.4.2\n', err: '' };
+    if (args[0] === 'root') return { code: 0, out: `${g.root}\n`, err: '' };
+    if (args[0] === 'install') {
+      fs.writeFileSync(path.join(g.pkg, 'package.json'), JSON.stringify({ name: 'zhiqu', version: '1.4.2' }));
+      return { code: 0, out: '', err: '' };
+    }
+    return { code: 1, out: '', err: '' };
+  };
+  const notice = await startBackgroundUpdate({
+    current: '1.4.1', packageRoot: g.pkg, npmAt: () => runner, env: { PATH: '/usr/bin' },
+  });
+  assert.equal(notice, '新版本 1.4.2 已下载，退出再打开就会用上');
+  assert.ok(calls.includes('install -g zhiqu@1.4.2'), calls.join(' | '));
+  const same = await startBackgroundUpdate({
+    current: '1.4.2', packageRoot: g.pkg, npmAt: () => runner, env: { PATH: '/usr/bin' },
+  });
+  assert.equal(same, null);
+  const src = tmpdir();
+  fs.writeFileSync(path.join(src, 'package.json'), JSON.stringify({ name: 'zhiqu', version: '1.4.1' }));
+  const linked = await startBackgroundUpdate({
+    current: '1.4.1', packageRoot: src,
+    npm: async () => { throw new Error('源码目录不该问 npm'); },
+    env: { PATH: '/usr/bin' },
+  });
+  assert.equal(linked, null);
 });
 
 test('源码目录（npm link）：照旧说 git pull，并说清 PATH 上还有哪几份', async () => {

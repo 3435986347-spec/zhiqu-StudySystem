@@ -132,6 +132,16 @@ test('纯文字被截断：让模型接着说，最多两次，不无限循环',
   assert.equal(ctx.api.requests.length, 3);
 });
 
+test('读文件时状态行拿到正在读的路径', async () => {
+  const root = tmpdir();
+  write(root, 'src/app.js', 'ok\n');
+  const ctx = makeCtx({ root, replies: [{ calls: [{ name: 'read_file', args: { path: 'src/app.js' } }] }, { text: '好' }] });
+  const seen = [];
+  ctx.ui.setActivity = (t) => { seen.push(t); };
+  await runTurn(ctx, '读一下');
+  assert.ok(seen.some((t) => /读取/.test(String(t)) && String(t).includes('src/app.js')), seen.join(' | '));
+});
+
 test('plan：交计划 → 用户选 a → 切到 auto，下一次请求就有写工具了', async () => {
   const ctx = makeCtx({ mode: 'plan', answers: ['a'], replies: [
     { calls: [{ name: 'exit_plan_mode', args: { plan: '1. 写 a.js' } }] },

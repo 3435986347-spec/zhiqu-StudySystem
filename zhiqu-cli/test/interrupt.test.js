@@ -81,7 +81,7 @@ test('连按 Ctrl+C 想让它停下：第一下停下这一轮，紧跟着的几
   now += 100; onCtrlC();
   assert.equal(closed, 0, `停下之后 ${STOP_GRACE_MS}ms 内的 Ctrl+C 是同一次「停下」，不该退出`);
   now += STOP_GRACE_MS; onCtrlC();
-  assert.equal(lines.at(-1), '（再按一次 Ctrl+C 退出，或者输入 /exit）');
+  assert.equal(lines.at(-1), '（再按一次 Esc 或 Ctrl+C 退出，或者输入 /exit）');
   now += 500; onCtrlC();
   assert.equal(closed, 1, '空闲时两秒内按两下照样退出');
 });

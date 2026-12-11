@@ -146,7 +146,7 @@ export function loadProjectSettings(root) {
 // 改允许的命令；.zhiqu/mcp.json 一启动就拉起进程；.zhiqu/skills、.zhiqu/system.md 进系统提示。没信任过的项目这些一律不认。
 // 信任记录只在用户级的 ~/.zhiqu/trusted.json（项目里写一份不算），按真实路径认（软链、结尾的 / 都是同一个）。
 /** 项目设置里要信任才认的键；sandboxNetwork、agents 这些本来就只认用户级 */
-export const TRUSTED_KEYS = ['mode', 'server', 'model', 'effort', 'maxRounds', 'execTimeoutMs', 'allowedCommands', 'extensions'];
+export const TRUSTED_KEYS = ['mode', 'server', 'model', 'effort', 'maxRounds', 'execTimeoutMs', 'allowedCommands', 'extensions', 'hooks'];
 const trustFile = () => path.join(userDir(), 'trusted.json');
 const realDir = (dir) => { try { return fs.realpathSync(path.resolve(dir)); } catch { return path.resolve(dir); } };
 

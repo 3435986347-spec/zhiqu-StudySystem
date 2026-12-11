@@ -90,9 +90,14 @@ export function contextBarLines(usage, { cols = 80, color = false } = {}) {
     fmtPercent(usage.used, usage.window),
   ].find((s) => displayWidth(s) <= inner);
 
-  const seg = contextSegments(usage, inner);
-  const bar = seg.cells.map((c) => paint(CATEGORY_COLORS[c.key], color, FULL.repeat(c.cells))).join('')
-    + paint(FREE_COLOR, color, EMPTY.repeat(Math.max(0, inner - seg.filled)));
+  const pct = fmtPercent(usage.used, usage.window);
+  const tag = ` ${pct}`;
+  const tagW = displayWidth(tag);
+  const barInner = inner >= tagW + 8 ? inner - tagW : inner;
+  const seg = contextSegments(usage, barInner);
+  const blocks = seg.cells.map((c) => paint(CATEGORY_COLORS[c.key], color, FULL.repeat(c.cells))).join('')
+    + paint(FREE_COLOR, color, EMPTY.repeat(Math.max(0, barInner - seg.filled)));
+  const bar = barInner < inner ? blocks + tag : blocks;
 
   const body = [summary, bar];
   const withAll = 2 + labelWidth + 2 + tokenWidth + 2 + pctWidth <= inner;

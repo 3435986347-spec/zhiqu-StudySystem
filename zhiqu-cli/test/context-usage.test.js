@@ -152,6 +152,7 @@ test('分色：长条上每一类一种颜色，图例的色块和长条上那�
   });
   assert.equal(new Set(swatches).size, CATEGORIES.length, `五类要五种颜色：${swatches.join(' ')}`);
   assert.equal(new Set(colored.map((l) => displayWidth(l))).size, 1, '80 列时框的各行不等宽');
+  assert.match(bar.replace(/\u001b\[[0-9;]*m/g, ''), /\d+%/, '百分比标在长条这一行上');
   const plain = contextBarLines(u, { cols: 80, color: false });
   assert.ok(!plain.some((l) => l.includes('\u001b')), '没有颜色时不能带转义符');
   assert.equal(plain.length, colored.length);

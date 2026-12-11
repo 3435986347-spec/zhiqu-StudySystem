@@ -510,6 +510,17 @@ test('真的命令行入口（zhiqu exec）：建好了子 agent，默认只读�
   assert.ok(!off.seen[0].tools.some((x) => x.function.name === 'spawn_agent'), '关掉了还下发');
 });
 
+test('还在跑的子 agent 出现在输入框下面：名字和它此刻在做的事', () => {
+  const box = new SubAgents({ runTurn: async () => ({}), now: () => 5000 });
+  box.agents.set('explorer-1', {
+    id: 'explorer-1', role: 'explorer', task: '找登录从哪进来', status: 'running', startedAt: 0, activity: '读取 src/app.js',
+  });
+  const [view] = box.runningViews();
+  assert.equal(view.id, 'explorer-1');
+  assert.match(view.command, /只读探索 explorer-1：读取 src\/app.js/);
+  assert.equal(view.running, true);
+});
+
 test('服务器上（没下发 background）：模型照别处的说法传了 background: true，也只当前台命令跑、不起后台命令', async () => {
   const { ArtifactTools } = await import('../src/tools/drafts.js');
   const root = tmpdir();

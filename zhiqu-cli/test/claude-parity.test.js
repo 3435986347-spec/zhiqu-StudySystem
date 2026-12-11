@@ -2,6 +2,7 @@
 //
 // 每一项都是「照着 Claude Code 的实际行为写」，不是照着印象写：
 // 差距表在 docs/claude-parity-plan.md，Claude Code 那边对着官方文档核过。
+import './xterm-env.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough, Writable } from 'node:stream';
@@ -155,6 +156,102 @@ test('/todos：没有清单就说没有，不报错', async () => {
   ctx.todos = [];
   await slash(ctx, '/todos');
   assert.match(ctx.ui.text(), /还没有清单/);
+});
+
+test('底部状态行右边用绿色写「新版本已下载」', async () => {
+  const vt = new Vt(80);
+  const input = new PassThrough();
+  input.isTTY = true;
+  let raw = '';
+  const output = new Writable({ write(chunk, _e, cb) { const s = chunk.toString(); raw += s; vt.feed(s); cb(); } });
+  output.columns = 80; output.rows = 24; output.isTTY = true;
+  const ui = new Ui({ input, output, color: true, interactive: true, composer: true, commands: SLASH_COMMANDS });
+  ui.start();
+  ui.setFooterProvider(() => '档位 plan · 模型 甲 · 上下文 12%');
+  ui.setUpdateNotice('新版本 1.4.3 已下载，退出再打开就会用上');
+  ui.askComposer();
+  await tick();
+  const all = vt.lines().join('\n');
+  assert.match(all, /档位 plan/);
+  assert.match(all, /新版本 1\.4\.3 已下载，退出再打开就会用上/);
+  assert.match(raw, /\u001b\[32m新版本 1\.4\.3 已下载，退出再打开就会用上/);
+  ui.close();
+});
+
+test('管道里的计划审批也是这三项，不再是一行 [a]/[y]/[n]', async () => {
+  const { approvePlan } = await import('../src/agent.js');
+  const { fakeUi, tmpdir } = await import('./helpers.js');
+  const root = tmpdir();
+  const ui = fakeUi(['1']);
+  const ctx = { ui, mode: 'plan', store: null, session: { id: 's1' }, root };
+  const yes = await approvePlan(ctx, '1. 写 a.js\n');
+  assert.equal(ctx.mode, 'auto');
+  assert.match(yes, /现在是 auto 档/);
+  const text = ui.text();
+  assert.match(text, /1\. 开始，全自动/);
+  assert.match(text, /2\. 开始，每步确认/);
+  assert.match(text, /3\. 先不/);
+  assert.doesNotMatch(text, /\[a\]/);
+  assert.ok(fs.existsSync(path.join(root, '.zhiqu', 'plans', 's1.md')));
+  const revise = fakeUi(['revise']);
+  const back = { ui: revise, mode: 'plan', store: null, session: null };
+  const no = await approvePlan(back, 'p');
+  assert.equal(back.mode, 'plan');
+  assert.match(no, /还在 plan 档/);
+});
+
+test('plan 审批和 /mode 一样上下选：Enter 选中的那一项生效，Esc 留在 plan 档', async () => {
+  const { approvePlan } = await import('../src/agent.js');
+  const seen = [];
+  const ui = {
+    interactive: true,
+    paint: { bold: (s) => s },
+    line() {},
+    markdown() { return { feed() {}, finish() {} }; },
+    pick: async (opts) => { seen.push(opts); return 'auto'; },
+  };
+  const ctx = { ui, mode: 'plan', store: null, session: null };
+  const yes = await approvePlan(ctx, '1. 写 a.js');
+  assert.equal(ctx.mode, 'auto');
+  assert.match(yes, /用户批准了计划，现在是 auto 档/);
+  assert.equal(seen[0].items.length, 3);
+  assert.ok(seen[0].items.every((o) => o.description), '每个选项都要有说明');
+  assert.ok(!seen[0].items.some((o) => /其他输入/.test(o.label)));
+  const { ui: ttyUi, vt, input } = tty(70);
+  ttyUi.beginLive();
+  const planCtx = { ui: ttyUi, mode: 'plan', store: null, session: null };
+  const pending = approvePlan(planCtx, '1. 写 a.js');
+  await tick(); await tick();
+  const screen = vt.lines().join('\n');
+  assert.match(screen, /开始，全自动/);
+  assert.match(screen, /↑↓ 选择/);
+  assert.doesNotMatch(screen, /提交答案/);
+  input.write('\u001b[B\r');
+  await tick(); await tick();
+  const ask = await pending;
+  assert.equal(planCtx.mode, 'ask');
+  assert.match(ask, /现在是 ask 档/);
+  ttyUi.close();
+  const stay = { ui: { ...ui, pick: async () => null }, mode: 'plan', store: null, session: null };
+  const no = await approvePlan(stay, '1. 写 a.js');
+  assert.equal(stay.mode, 'plan');
+  assert.match(no, /还在 plan 档/);
+});
+
+test('Ctrl+T 列出清单，不把控制字符写进输入行', async () => {
+  const { ui, vt, input } = tty(70);
+  let shown = 0;
+  ui.onTodos = () => { shown += 1; ui.note('清单：补一条判据'); };
+  ui.askComposer();
+  await tick();
+  input.write('先打几个字');
+  await tick();
+  input.write('\u0014');
+  await tick(); await tick();
+  assert.equal(shown, 1);
+  assert.equal(ui.rl.line, '先打几个字', `Ctrl+T 不该进输入行：${JSON.stringify(ui.rl.line)}`);
+  assert.match(vt.lines().join('\n'), /补一条判据/);
+  ui.close();
 });
 
 test('「@」插文件引用：选中的文件回到输入行（Claude Code 那样）', async () => {

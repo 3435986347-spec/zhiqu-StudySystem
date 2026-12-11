@@ -67,9 +67,9 @@ import { menuKey, atMainPrompt, afterKey, menuLines, repaint } from './ui/menu.j
 import { pick, pickKey, setPickerPrompt, repaintPicker, pickerLines, finishPick } from './ui/picker.js';
 import { decide, decideNow, decisionEntries, decisionFocus, decisionKey, acceptDecision, advanceDecision, setDecisionPrompt, repaintDecision, decisionLines, finishDecision, choose, cancelQuestion, dropQuestion } from './ui/decision.js';
 import { shellBlockLines, shellLiveLines, startShell, endShell, emitShell, backgroundShell, flashStatus, command } from './ui/shell.js';
-import { watchTasks, pokeTasks, collectTasks, taskLines, toggleTask, refreshTasks, footerLines, setFooterProvider, paintTasksUnderPrompt } from './ui/tasks.js';
+import { watchTasks, pokeTasks, collectTasks, taskLines, toggleTask, refreshTasks, footerLines, setFooterProvider, setUpdateNotice, paintTasksUnderPrompt } from './ui/tasks.js';
 import { usesComposer, composerRows, composerPrompt, composerLabel, composerResizeRows, modalPrompt, showTerminalCursor, paintComposerTail, askComposer, refreshComposer } from './ui/composer.js';
-import { editExternal, flushNow, repaintSearch, searchKey, searchLines, searchRefresh, searchStart, stashDraft } from './ui/keys.js';
+import { editExternal, flushNow, repaintSearch, searchKey, searchLines, searchRefresh, searchStart, showTodos, stashDraft } from './ui/keys.js';
 
 export class Ui {
   constructor({ input = process.stdin, output = process.stdout, color, interactive, commands = [], composer = false } = {}) {
@@ -195,6 +195,7 @@ export class Ui {
       // ── 第 4 步的那几个键（docs/claude-parity-plan.md）──
       if (this.search) { if (this.searchKey(s, key || {})) return; }
       const k4 = key || {};
+      if (k4.ctrl && !k4.meta && k4.name === 't') { if (this.showTodos()) return; }
       if (k4.ctrl && !k4.meta && k4.name === 'r') { if (this.searchStart()) return; }
       if (k4.ctrl && !k4.meta && k4.name === 's') {
         if (this.chord === 'x') { this.chord = null; if (this.flushNow()) return; }
@@ -1083,7 +1084,7 @@ Object.assign(Ui.prototype, {
   pick, pickKey, setPickerPrompt, repaintPicker, pickerLines, finishPick,
   decide, decideNow, decisionEntries, decisionFocus, decisionKey, acceptDecision, advanceDecision, setDecisionPrompt, repaintDecision, decisionLines, finishDecision, choose, cancelQuestion, dropQuestion,
   shellBlockLines, shellLiveLines, startShell, endShell, emitShell, backgroundShell, flashStatus, command,
-  watchTasks, pokeTasks, collectTasks, taskLines, toggleTask, refreshTasks, footerLines, setFooterProvider, paintTasksUnderPrompt,
+  watchTasks, pokeTasks, collectTasks, taskLines, toggleTask, refreshTasks, footerLines, setFooterProvider, setUpdateNotice, paintTasksUnderPrompt,
   usesComposer, composerRows, composerPrompt, composerLabel, composerResizeRows, modalPrompt, showTerminalCursor, paintComposerTail, askComposer, refreshComposer,
-  searchStart, searchKey, searchRefresh, searchLines, repaintSearch, stashDraft, editExternal, flushNow,
+  searchStart, searchKey, searchRefresh, searchLines, repaintSearch, stashDraft, editExternal, flushNow, showTodos,
 });

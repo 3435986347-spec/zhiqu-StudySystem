@@ -105,6 +105,21 @@ test('runTurn 开工前自动快照，/undo 撤掉这一轮的文件改动但不
   assert.match(ctx.ui.text(), /回到上一轮/);
 });
 
+test('/rewind：退到某一句之前，文件回到那一句开工时的快照，后面的话不再留在会话里', async () => {
+  const ctx = makeCtx([{ text: '第一句做完' }]);
+  write(ctx.root, 'keep.txt', 'base\n');
+  await runTurn(ctx, '先留着这个文件');
+  write(ctx.root, 'keep.txt', 'after first\n');
+  ctx.api = fakeApi([{ calls: [{ name: 'write_file', args: { path: 'later.txt', content: 'gone\n' } }] }, { text: '第二句做完' }]);
+  await runTurn(ctx, '再写一个文件');
+  assert.equal(read(ctx.root, 'later.txt'), 'gone\n');
+  await slash(ctx, '/rewind 1');
+  assert.equal(exists(ctx.root, 'later.txt'), false, '第二句新建的文件要收回去');
+  assert.equal(read(ctx.root, 'keep.txt'), 'base\n', '文件要回到第一句开工时');
+  assert.equal(ctx.messages.filter((m) => m.role === 'user' && m.content === '再写一个文件').length, 0);
+  assert.match(ctx.ui.text(), /先留着这个文件/);
+});
+
 test('/undo 在命令菜单里；没有快照时照实说，不叫模型', async () => {
   assert.ok(SLASH_COMMANDS.some((c) => c.name === '/undo'));
   const ctx = makeCtx([{ text: '不该调用' }]);
