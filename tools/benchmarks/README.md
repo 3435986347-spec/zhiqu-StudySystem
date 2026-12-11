@@ -171,6 +171,47 @@ key 放在单独的文件里，不进 setup.json、不进结果。直连 OpenAI 
 node tools/benchmarks/ruler/ruler.mjs --cli zhiqu-cli --setup setup.json --window 32000 --tasks long-shop,inventory,user-cache --runs 3 --label now --out ruler.jsonl
 ```
 
+## RoadmapBench 长任务 pilot
+
+`roadmap/` 用生产 `runTurn`、`LocalTools` 和 `SubAgents` 跑真实版本演进题；不是补全代理。公开任务源和选题见 [长任务任务源](../../docs/benchmarks/long-horizon-20261120/sources.md)。
+
+```bash
+# 固定公开说明、隐藏测试与参考答案的数据版本
+python3 tools/benchmarks/roadmap/download_controls.py \
+  --tasks vbt-1.2.0-roadmap,plr-1.39.0-roadmap \
+  --out benchmark-work/roadmapbench/controls
+
+# 每题先验证 empty=0、gold=1；失败时拒绝进入模型生成
+python3 tools/benchmarks/roadmap/run_pilot.py controls \
+  --tasks vbt-1.2.0-roadmap,plr-1.39.0-roadmap
+
+# 两题串行各跑一次；真实登录只经 stdin 给 worker，不写入协议或报告
+python3 tools/benchmarks/roadmap/run_pilot.py candidate --task vbt-1.2.0-roadmap
+python3 tools/benchmarks/roadmap/run_pilot.py candidate --task plr-1.39.0-roadmap
+```
+
+默认使用模型 ID 5 / `deepseek-flash`、high 思考、主 agent 最多 80 轮、单题 1800 秒。Valibot 的执行白名单在默认命令上增加 `pnpm,npx`，因为官方镜像没有 bubblewrap，生产工具会退回白名单模式；这属于评测环境配置，不修改生产工具规则。Polars 官方镜像没有 Node，生成镜像只补入 Node 20 可执行文件，评分仍回到原官方镜像。
+
+`benchmark-work/` 被 Git 忽略：控制数据、临时登录副本、逐轮请求、session、候选补丁、测试日志和 `reward.json` 都在其中。两个官方 `test.sh` 都固定退出 0，评分只读取奖励 JSON。两题 pilot 不能外推为全量 RoadmapBench 成绩，也不能从单遍结果推断子代理的因果收益。
+
+### 单代理／多代理三遍对照
+
+`run_matrix.py` 复用首遍多代理结果，再串行执行十遍，使两题都形成 `multi` 与 `single` 各三遍。单代理臂的 `ctx.agents` 为 `null`，模型工具表不包含 `spawn_agent`、`wait_agent`、`send_input`、`close_agent`，请求拦截器还会拒绝任何子代理工具。除分工说明外，公开题目、模型、80 轮上限、容器和评分协议不变。
+
+```bash
+# 不调用模型：原多代理提示词逐字兼容，单代理工具面隔离
+node tools/benchmarks/roadmap/protocol-test.mjs
+
+# 固定十遍新增计划；正式运行遇基础设施错误即停止，不自动重复扣费
+python3 tools/benchmarks/roadmap/run_matrix.py --plan-only
+python3 tools/benchmarks/roadmap/run_matrix.py
+
+# 十二遍齐全后汇总；single 臂会再次核验零子代理请求
+node tools/benchmarks/roadmap/compare.mjs
+```
+
+默认结果位于 `benchmark-work/roadmapbench/replication-20261120/`。首遍复用的多代理提示词已做逐字比较，但 worker harness 比后续运行早，报告保留其独立 hash。三遍样本只用于描述稳定性和本次观察差值，不作强统计显著性结论；缺失 usage 和供应商账单限制也不能被均值掩盖。
+
 ## Hard 50：coding agent 的困难任务集（第一百五十轮）
 
 `hard50/` 是 50 道基础题加 6 道 E0 判别题（共 56 道）的本地评测，跑真实 `zhiqu-cli` agent（生产系统提示、本地工具、直连模型），

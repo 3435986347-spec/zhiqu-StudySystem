@@ -92,9 +92,21 @@ export function repoCheck(root) {
   return { ok: true };
 }
 
+/**
+ * 分支名要能当 git ref 用：ref 里不能有 '..'、不能以 '.' 结尾、不能以 '.lock' 结尾（第二百九十轮）。
+ * 标题里的「……」原来会变成 '...' —— 整段被中文换掉后只剩三个点，slug 成了 '...'，分支名含 '..'，git 直接拒绝，
+ * 那一件被跳过，只报一行错。
+ */
+export function batchSlug(name, index) {
+  let slug = String(name || '').trim().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  slug = slug.replace(/\.{2,}/g, '.').replace(/\.+$/, '');        // '..' 和结尾的点
+  if (/\.lock$/i.test(slug)) slug = slug.slice(0, -5);              // 结尾的 .lock
+  return slug || `unit-${index + 1}`;
+}
+
 /** 给一件建一个 worktree（分支和目录都带序号）。 */
 export function addWorktree(root, name, index) {
-  const slug = String(name || '').trim().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || `unit-${index + 1}`;
+  const slug = batchSlug(name, index);
   const branch = `zhiqu/batch-${index + 1}-${slug}`;
   const dir = path.join(root, BATCH_DIR, `${index + 1}-${slug}`);
   fs.mkdirSync(path.dirname(dir), { recursive: true });

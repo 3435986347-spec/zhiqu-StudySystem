@@ -100,6 +100,9 @@ export function finishPick(value) {
     if (this.live) this.live.question = null;
     if (this.idle) this.idle = null;
     this.picker = null;
+    // 提示词也要清：composerLabel() 读的就是它（第二百八十八轮）。不清的话输入框一直显示
+    // 「请选择」、框的几何也按它算 —— 用户 /mode 选完档位就打不了字了。
+    this.setPickerPrompt();
     if (!this.closed) {
       // setLineQuiet：setLine 走 rl.write，readline 会顺手把旧提示符（「请选择 › 」）
       // 重画在光标处，接着画的框顶就接在它后面，框顶被劈成两行（跟 finishDecision 一样用安静的写法）

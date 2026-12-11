@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { runTurn, systemText } from '../src/agent.js';
+import { recordGoal, runTurn, systemText } from '../src/agent.js';
 import { applyGoalUpdate, goalBlock, goalCriteriaNote, newGoal } from '../src/goal.js';
 import { childEnv } from '../src/tools/exec.js';
 import { LocalTools } from '../src/tools/local.js';
@@ -53,6 +53,30 @@ test('目标那块：不变的部分（目标那句话、怎么停）在系统�
   assert.match(sys, /## 当前目标（最高优先级）/);
   assert.match(sys, /做一个能跑的贪吃蛇并验证/);
   assert.match(goalBlock(ctx.goal, { canAsk: true }), /goal_update/);
+});
+
+const criteriaCount = (ctx) => ctx.messages.filter((m) => typeof m.content === 'string' && m.content.includes('验收标准（已经定下')).length;
+
+test('验收标准只说一遍：连续两轮也不重复追加（第二百九十轮）', async () => {
+  const ctx = ctxWith([{ text: '好' }, { text: '还是好' }]);
+  applyGoalUpdate(ctx.goal, { status: 'progress', summary: '定了标准', criteria: '六幕都能滚动切换' });
+  recordGoal(ctx);
+  assert.equal(criteriaCount(ctx), 1, '定标准时没说要紧');
+  await runTurn(ctx, '看看');
+  assert.equal(criteriaCount(ctx), 1, '第一轮又追加了一条一样的验收标准');
+  await runTurn(ctx, '接着看');
+  assert.equal(criteriaCount(ctx), 1, '第二轮又追加了一条一样的验收标准');
+});
+
+test('压缩掉的验收标准会补发（/resume 接过一段压缩过的会话；第二百九十轮）', async () => {
+  const ctx = ctxWith([{ text: '好' }]);
+  applyGoalUpdate(ctx.goal, { status: 'progress', summary: '定了标准', criteria: '六幕都能滚动切换' });
+  recordGoal(ctx);
+  // 压缩：验收标准那条不在历史里了；/resume 之后 goalSaidNote 也没有了（状态没存进会话记录）
+  ctx.messages = ctx.messages.filter((m) => !String(m.content || '').includes('验收标准（已经定下'));
+  ctx.goalSaidNote = undefined;
+  await runTurn(ctx, '接着做');
+  assert.equal(criteriaCount(ctx), 1, '压缩掉的验收标准没有补发，模型这一轮看不到验收标准');
 });
 
 test('第二次空回复：空的 assistant 消息不进历史、也不进会话记录', async () => {

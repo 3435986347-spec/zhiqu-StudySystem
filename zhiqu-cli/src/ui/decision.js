@@ -224,6 +224,7 @@ export function finishDecision(outcome) {
     if (this.live) this.live.question = null;
     if (this.idle) this.idle = null;
     this.decision = null;
+    this.setDecisionPrompt();   // 提示词也要清（第二百八十八轮，和选择器同一个毛病）
     const summary = `${lines.map((line) => termSafe(line)).join('\n')}\n`;
     if (this.live) this.writeNow(summary);
     else this.output.write(summary);

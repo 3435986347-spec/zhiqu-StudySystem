@@ -2166,8 +2166,11 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
     if (unfinished(ctx.todos).length && !todoInHistory(ctx.messages)) {
       record(ctx, { role: 'user', content: `（任务清单里还有 ${unfinished(ctx.todos).length} 项没做完，对话压缩过，再说一遍）\n\n${todoBlock(ctx.todos)}` }, 'system');
     }
-    // 验收标准也不在系统提示里（改了会废掉缓存前缀）—— 压缩过之后同样要再说一遍
-    if (rewrote && ctx.goalSaidNote) { ctx.goalSaidNote = null; announceGoalCriteria(ctx); }
+    // 验收标准也不在系统提示里（改了会废掉缓存前缀）—— 压缩过之后历史里可能没了，要再说一遍。
+    // 判「历史里还有没有」交给 announceGoalCriteria 自己看（第���九十轮）：原来这里先把 goalSaidNote 清空，
+    // 于是每一轮都追加一条同样的验收标准（1 → 2 → 3）；反过来 /resume 时 goalSaidNote 是 undefined，条件不成立，
+    // 压缩过的会话就彻底看不到验收标准。
+    if (rewrote) announceGoalCriteria(ctx);
     // 整份内容已经不在历史里的文件降成「没读全」（第二百轮，M6）：只在这一句的第一轮（历史可能是压缩过的、接回来的）和这一轮清过 / 压过时对账
     if (rewrote && ctx.local && ctx.local.forgetUnseen) ctx.local.forgetUnseen(visibleFullFiles(ctx.messages));
     const tools = toolset(ctx);
@@ -2662,10 +2665,18 @@ export function recordGoal(ctx) {
 export function announceGoalCriteria(ctx) {
   if (!ctx.goal || !ctx.ui) return;
   const note = goalCriteriaNote(ctx.goal, { canAsk: Boolean(ctx.decide && !ctx.subagent && !ctx.exec) });
-  if (!note || ctx.goalSaidNote === note) return;
+  if (!note) return;
+  // 历史里已经有同一段话了：不说第二遍（第二百九十轮）。压缩掉了才补一条 —— 和任务清单那套一样。
+  if (goalNoteInHistory(ctx.messages, note)) { ctx.goalSaidNote = note; return; }
   ctx.goalSaidNote = note;
   // origin 用 goal：这是目标自己推的话，/resume 回放时不能冒充用户说的话
   record(ctx, { role: 'user', content: note }, 'goal');
+}
+
+/** 这段验收标准在历史里吗（压缩掉了就补一条）。 */
+function goalNoteInHistory(messages, note) {
+  if (!note) return false;
+  return (messages || []).some((m) => typeof m.content === 'string' && m.content.includes(note));
 }
 
 /**

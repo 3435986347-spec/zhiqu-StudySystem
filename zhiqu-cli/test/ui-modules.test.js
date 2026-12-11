@@ -15,6 +15,12 @@ const SRC = fileURLToPath(new URL('../src', import.meta.url));
 const uiFile = path.join(SRC, 'ui.js');
 const uiDir = path.join(SRC, 'ui');
 
+// 注释里提到一个名字，不等于用了它（第二百八十八轮：一句注释就把这条判据撞红了）。
+// 源码断言之前先去掉注释 —— 仓库的规矩（CLAUDE.md「判据的纪律」第三条）。
+const stripComments = (src) => src
+  .replace(/\/\*[\s\S]*?\*\//g, ' ')
+  .replace(/(^|[^:])\/\/[^\n]*/g, (m, p1) => p1);
+
 const importNames = (src) => {
   const out = new Set();
   for (const m of src.matchAll(/^import \{ ([^}]+) \} from/gm)) for (const n of m[1].split(',')) out.add(n.trim());
@@ -31,13 +37,14 @@ test('每个模块用到的库级名字都是自己 import 的（搬代码最常
   for (const f of files) {
     const src = fs.readFileSync(path.join(SRC, f), 'utf8');
     const own = importNames(src);
+    const code = stripComments(src);   // 注释里提到名字不算用
     const missing = [];
     for (const name of vocab) {
       if (own.has(name)) continue;
       // 本文件里自己定义了就没事
-      if (new RegExp('(?:function|const|let|var|export function|export const) ' + name + '\\b').test(src)) continue;
+      if (new RegExp('(?:function|const|let|var|export function|export const) ' + name + '\\b').test(code)) continue;
       // this.name(...) 是原型上的方法；...name(...) 是模块级调用（要查）
-      const stripped = src.split('this.' + name + '(').join('').split('this.' + name + ' (').join('').split('...' + name + '(').join(name + '(');
+      const stripped = code.split('this.' + name + '(').join('').split('this.' + name + ' (').join('').split('...' + name + '(').join(name + '(');
       if (!new RegExp('(?<![\\w$.])' + name + '\\s*\\(').test(stripped)) continue;
       missing.push(name);
     }

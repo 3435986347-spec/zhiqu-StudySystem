@@ -39,7 +39,8 @@ test('模型想收尾但没宣告：自动让它接着做；宣告达成 + 核�
   const ctx = ctxWith([{ text: '接下来你可以自己运行一下。' }, ACHIEVED, { text: '做完了，snake.js 可以玩了。' }, VERIFIED]);
   const outcome = await runGoal(ctx);
   assert.equal(outcome, 'achieved');
-  assert.match(userTexts(ctx)[1], /目标还没有宣告完成/);
+  // 验收标准那段（第二百九十轮：现在开工前就会说一次）会占掉前面一条 —— 按内容断言，不按下标
+  assert.ok(userTexts(ctx).some((t) => /目标还没有宣告完成/.test(t)), '没有告诉它接着做：' + JSON.stringify(userTexts(ctx)));
   const verify = ctx.api.requests.at(-1);
   assert.equal(verify.tools.length, 0, '核对不带工具');
   assert.match(verify.messages[1].content, /跑了 node snake\.js，输出 ok/);

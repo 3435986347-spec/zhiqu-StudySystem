@@ -434,6 +434,23 @@ test('/batch：批准了就在 git 仓库里建 worktree、每个派一个子 ag
   assert.ok(list.includes('.zhiqu/batch'), `worktree 没登记上：${list}`);
 });
 
+test('/batch：标题带省略号也能建出 worktree（分支名要能当 git ref 用，第二百九十轮）', async () => {
+  const ctx = base();
+  ctx.root = gitRepo();
+  ctx.local.root = ctx.root;
+  ctx.api = fakeApi([{ text: '[{"title":"修复登录...","task":"把登录改成短信验证码"}]' }]);
+  const spawned = [];
+  ctx.agents = { spawn: (parent, args) => { spawned.push({ parent, args }); return { content: 'ok' }; } };
+  ctx.ui.ask = async () => 'y';
+  await slash(ctx, '/batch 修登录');
+  const all = ctx.ui.text();
+  assert.equal(spawned.length, 1, `这一件被跳过了：\n${all}`);
+  const dir = spawned[0].parent.root;
+  assert.ok(fs.existsSync(dir), `worktree 没建出来：${dir}`);
+  const branch = execFileSync('git', ['-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim();
+  assert.doesNotMatch(branch, /\.\./, `分支名不合法：${branch}`);
+});
+
 test('/batch：模型没给出可用的 JSON 就照实说，不硬做', async () => {
   const ctx = base();
   ctx.root = gitRepo();

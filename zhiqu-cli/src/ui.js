@@ -27,7 +27,7 @@ import { blockRows, colorEnabled, dumbTerminal, fitText, painter, rowsIn, termSa
 import { COMPOSER_MARK, composerFrame, composerWindow } from './render/composer.js';
 import { hitLogIndex } from "./render/command-fold.js";
 import { taskHit } from "./render/tasks.js";
-import { isImmediateMode } from "./commands.js";
+import { isImmediateCommand } from "./commands.js";
 import { monotonic } from './clock.js';
 
 // 同步输出（DEC 2026）：支持的终端在 h 与 l 之间攒着不画，整块换帧；不支持的按规矩忽略不认识的私有模式。
@@ -340,8 +340,8 @@ export class Ui {
         w.resolve(line);
         return;
       }
-      // /mode 马上换档，不等这一轮结束。其它 / 开头的仍排队。
-      if (!this.live.question && this.onLiveSlash && isImmediateMode(line)) {
+      // /mode、/usage 这类只读命令马上出结果，不等这一轮结束。其它 / 开头的仍排队。
+      if (!this.live.question && this.onLiveSlash && isImmediateCommand(line)) {
         const text = line.trim();
         const fn = this.onLiveSlash;
         this.drawLive();
@@ -442,10 +442,12 @@ export class Ui {
         fresh: fresh && this.interactive,
         resolve: (line) => {
           if (!this.interactive && line != null) this.output.write(`${line}\n`);
+          this.resumeThinking();   // 问完了：「思考中」接着转
           resolve(line);
         },
       };
       this.waiters.push(waiter);
+      this.pauseThinking();   // 等用户回答时别让状态行一直转
       if (this.live) {
         this.frame(() => {
           this.eraseLive();
@@ -471,7 +473,9 @@ export class Ui {
    * 按 y 也算不同意，接着打的下一句话被当成回答吃掉。
    */
   async chooseNow(question, options, fallback, { signal } = {}) {
-    const asked = this.ask(`${question} ${options.map((o) => this.paint.bold(`[${o.key}]`) + ` ${o.label}`).join('  ')} › `, { fresh: true });
+    // 提示词里不许带 ANSI：ask() 会对整段做 termSafe（模型给的路径里可能有 ESC），
+    // 带上的话粗体码会被转义成字面的「\x1b[1m」打在屏幕上（第二百九十轮）。
+    const asked = this.ask(`${question} ${options.map((o) => `[${o.key}] ${o.label}`).join('  ')} › `, { fresh: true });
     let onAbort = null;
     if (signal) {
       const waiter = this.waiters[this.waiters.length - 1];
@@ -615,7 +619,7 @@ export class Ui {
 
   startThinking() {
     if (!this.interactive || !this.live || this.thinking) return;
-    this.thinking = { started: monotonic(), tick: 0, activity: '' };
+    this.thinking = { started: monotonic(), tick: 0, activity: '', paused: false };
     this.renderThinking();
     this.thinkingTimer = setInterval(() => this.thinkingTick(), THINKING_FRAME_MS);
     if (this.thinkingTimer.unref) this.thinkingTimer.unref();
@@ -668,6 +672,23 @@ export class Ui {
     const secs = Math.floor((monotonic() - t.started) / 1000);
     const act = t.activity ? ` · ${t.activity}` : '';
     this.setStatus(`${this.paint.cyan(pixelFrame(t.tick))} ${this.paint.dim(fitText(`思考中 ${secs}s${act}`, Math.max(10, room)))}`);
+  }
+
+  /** 问用户的时候别让「思考中」一直转（第二百九十轮：等计划批准时那行还在跑，像卡住了）。 */
+  pauseThinking() {
+    if (!this.thinking) return;
+    if (this.thinkingTimer) clearInterval(this.thinkingTimer);
+    this.thinkingTimer = null;
+    this.thinking.paused = true;
+    this.setStatus('');
+  }
+
+  resumeThinking() {
+    if (!this.thinking || !this.thinking.paused) return;
+    this.thinking.paused = false;
+    this.renderThinking();
+    this.thinkingTimer = setInterval(() => this.thinkingTick(), THINKING_FRAME_MS);
+    if (this.thinkingTimer.unref) this.thinkingTimer.unref();
   }
 
   stopThinking() {

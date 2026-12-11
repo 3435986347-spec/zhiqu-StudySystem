@@ -78,3 +78,6 @@ application-local.yml
 # Python benchmark runtime cache
 tools/benchmarks/__pycache__/
 .zhiqu/progress.md
+
+# 长任务评测的下载数据、容器日志和临时凭据
+benchmark-work/

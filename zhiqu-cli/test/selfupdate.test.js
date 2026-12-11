@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isGlobalInstall, npmEnv, selfUpdate } from '../src/selfupdate.js';
+import { isGlobalInstall, npmEnv, otherCopiesOnPath, runNpm, selfUpdate } from '../src/selfupdate.js';
 import { updateMessage } from '../src/update.js';
 import { tmpdir } from './helpers.js';
 
@@ -162,6 +162,26 @@ test('源码目录（npm link）：照旧说 git pull，并说清 PATH 上还有
   assert.equal(r.code, 1);
   assert.match(r.out, /不是 npm 全局装的/);
   assert.match(r.out, /git pull/);
+});
+
+test('装不上时能读到 npm 的报错：实时显示的那份也要留下来（EACCES 的提示靠它，第二百九十轮）', async () => {
+  const dir = tmpdir();
+  const fake = path.join(dir, 'npm');
+  fs.writeFileSync(fake, '#!/bin/sh\necho "npm ERR! code EACCES" >&2\nexit 1\n');
+  fs.chmodSync(fake, 0o755);
+  const res = await runNpm(['install', '-g', 'zhiqu@1.0.0'], { env: { PATH: dir }, inherit: true });
+  assert.equal(res.code, 1);
+  assert.match(res.err, /EACCES/, `没读到 npm 的报错：${JSON.stringify(res)}`);
+});
+
+test('Windows 的 npm shim：自己不会被报成「另一份 zhiqu」（第二百九十轮）', () => {
+  const prefix = tmpdir();
+  const pkg = path.join(prefix, 'node_modules', 'zhiqu');
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: 'zhiqu', version: '1.3.0' }));
+  fs.writeFileSync(path.join(prefix, 'zhiqu.cmd'), '@echo off\r\n');
+  const others = otherCopiesOnPath({ packageRoot: pkg, env: { PATH: prefix }, platform: 'win32' });
+  assert.deepEqual(others, [], '自己被报成另一份：' + JSON.stringify(others));
 });
 
 test('npm 的环境不带令牌和别的凭据（只带 npm 用得到的）', () => {

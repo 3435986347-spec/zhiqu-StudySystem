@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough, Writable } from 'node:stream';
 import { slash } from '../src/cli.js';
-import { isImmediateMode } from '../src/commands.js';
+import { isImmediateCommand } from '../src/commands.js';
 import { runGoal } from '../src/agent.js';
 import { bannerLines, PIXEL_MARK, wrapPath } from '../src/render/banner.js';
 import { composerFrame } from '../src/render/composer.js';
@@ -521,21 +521,38 @@ test('短命令不折叠；点在命令那一行才命中', () => {
   assert.equal(hitLogIndex({ logHeights: heights, liveAbove: 3, delta: 3 }), -1);
   assert.equal(hitLogIndex({ logHeights: heights, liveAbove: 3, delta: 4 }), 2);
   assert.equal(hitLogIndex({ logHeights: heights, liveAbove: 3, delta: 6 }), 1);
-  assert.equal(isImmediateMode('/mode'), true);
-  assert.equal(isImmediateMode('/mode auto'), true);
-  assert.equal(isImmediateMode('/model'), false);
-  assert.equal(isImmediateMode('/mode'), true);
+  // 干活途中马上执行的：只读的那些（用户 2026-12-11：/usage 之类的要立马出结果，不要排队）
+  assert.equal(isImmediateCommand('/mode'), true);
+  assert.equal(isImmediateCommand('/mode auto'), true);
+  assert.equal(isImmediateCommand('/usage'), true);
+  assert.equal(isImmediateCommand('/context'), true);
+  assert.equal(isImmediateCommand('/cost'), true);
+  assert.equal(isImmediateCommand('/status'), true);
+  assert.equal(isImmediateCommand('/todos'), true);
+  assert.equal(isImmediateCommand('/ps'), true);
+  assert.equal(isImmediateCommand('/permissions'), true);
+  assert.equal(isImmediateCommand('/help'), true);
+  assert.equal(isImmediateCommand('/model'), false);      // 要开选择器：正在跑的时候不动
+  assert.equal(isImmediateCommand('/compact'), false);    // 改历史
+  assert.equal(isImmediateCommand('/clear'), false);
+  assert.equal(isImmediateCommand('/usage 1m'), false);   // 带参数的不立刻执行
 });
 
-test('harness 跑着时 /mode 马上换档，其它命令仍排队', async () => {
-  const { ui, input } = tty();
+test('harness 跑着时 /mode、/usage 这类只读命令马上出结果，其它命令仍排队', async () => {
+  const { ui, input, vt } = tty();
   ui.beginLive();
-  const ctx = { ui, mode: 'ask', allow: { write: true, run: true } };
+  const ctx = { ui, mode: 'ask', allow: { write: true, run: true }, todos: [] };
   ui.onLiveSlash = (text) => slash(ctx, text);
   await type(input, '/mode auto\r');
   await tick();
   assert.equal(ctx.mode, 'auto');
   assert.deepEqual(ui.queue, []);
+  // 只读命令：结果当场出来，不进队列
+  await type(input, '/todos\r');
+  await tick();
+  assert.deepEqual(ui.queue, [], '只读命令排队了');
+  assert.ok(vt.lines().some((l) => l.includes('还没有清单')), vt.lines().join('\n'));
+  // 改状态的仍然排队
   await type(input, '/compact\r');
   assert.deepEqual(ui.queue, ['/compact']);
   ui.close();

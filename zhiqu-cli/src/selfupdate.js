@@ -42,15 +42,20 @@ export function runNpm(args, { env = process.env, platform = process.platform, k
     let err = '';
     let child;
     try {
-      child = spawn(plan.binary, plan.args, { env: npmEnv(env), stdio: ['ignore', inherit ? 'inherit' : 'pipe', inherit ? 'inherit' : 'pipe'], windowsHide: true, shell: false });
+      // 就算 inherit 也用管道：输出要一边给用户看、一边留下来（认 EACCES 那段提示靠的就是它，
+      // 原来 inherit 时不挂监听，install.out / install.err 永远是空的，「没有写权限」的提示永远出不来 —— 第二百九十轮）。
+      child = spawn(plan.binary, plan.args, { env: npmEnv(env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, shell: false });
     } catch (e) {
       resolve({ code: -1, out: '', err: e.message });
       return;
     }
-    if (!inherit) {
-      child.stdout.on('data', (d) => { out += d; });
-      child.stderr.on('data', (d) => { err += d; });
-    }
+    const KEEP = 64 * 1024;   // 装包时 npm 的输出可能很长：留一段尾巴，够认错误就行
+    const tail = (buf, chunk) => {
+      const next = buf + chunk.toString();
+      return next.length > KEEP ? next.slice(next.length - KEEP) : next;
+    };
+    child.stdout.on('data', (d) => { out = tail(out, d); if (inherit) process.stdout.write(d); });
+    child.stderr.on('data', (d) => { err = tail(err, d); if (inherit) process.stderr.write(d); });
     const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* 已经退出 */ } }, killAfterMs);
     child.on('error', (e) => { clearTimeout(timer); resolve({ code: -1, out, err: err + e.message }); });
     child.on('close', (code) => { clearTimeout(timer); resolve({ code: code == null ? -1 : code, out, err }); });
@@ -114,7 +119,13 @@ export function otherCopiesOnPath({ packageRoot = PACKAGE_ROOT, env = process.en
       let st = null;
       try { st = fs.lstatSync(bin); } catch { continue; }
       if (!st.isFile() && !st.isSymbolicLink()) continue;
-      const pkgRoot = path.dirname(path.dirname(real(bin)));   // <pkg>/bin/zhiqu.js → <pkg>
+      // Unix：<pkg>/bin/zhiqu 是软链 → 往上一级就是包目录。
+      // Windows：全局 npm 放的是 <prefix>\zhiqu.cmd，包在 <prefix>\node_modules\zhiqu ——
+      // 按软链那套算会算到 prefix 的**父**目录，读不到 package.json，于是把自己报成「另一份」（第二百九十轮）。
+      const winPkg = platform === 'win32' ? path.join(dir, 'node_modules', PACKAGE) : null;
+      const pkgRoot = winPkg && fs.existsSync(path.join(winPkg, 'package.json'))
+        ? winPkg
+        : path.dirname(path.dirname(real(bin)));
       let version = null;
       try { version = JSON.parse(fs.readFileSync(path.join(pkgRoot, 'package.json'), 'utf8')).version || null; } catch { /* 认不出 */ }
       if (real(pkgRoot) === mine) { mineAt = index; continue; }

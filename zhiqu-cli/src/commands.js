@@ -48,9 +48,27 @@ export function matchCommands(text, commands = SLASH_COMMANDS) {
   return commands.filter((c) => c.name.startsWith(prefix));
 }
 
-/** 干活途中马上执行的命令。其它 / 开头的仍排到这一轮结束。 */
-export function isImmediateMode(text) {
-  return /^\/mode(?:\s+\S[\s\S]*)?$/.test(String(text ?? '').trim());
+/**
+ * 干活途中马上执行的命令（用户 2026-12-11：「/usage 之类的命令也要能输出之后立马出现，而不是排队」）。
+ *
+ * 马上执行的只有**只读、出一段字就完**的那些：占用、状态、清单、后台任务、改动、权限……
+ * 其它 / 开头的仍排到这一轮结束 —— 它们要么改状态（/clear、/fork、/compact…），要么要开选择器
+ * （/model、/config、/stop…），正在跑的时候动这些会把这一轮弄乱。
+ */
+const IMMEDIATE_COMMANDS = new Set([
+  '/usage', '/context', '/cost', '/status', '/help', '/todos', '/ps',
+  '/diff', '/state', '/skills', '/mcp', '/permissions', '/verbose',
+]);
+
+export function isImmediateCommand(text) {
+  const s = String(text ?? '').trim();
+  if (!s.startsWith('/')) return false;
+  // 换档：跑着也能换（第二轮四十九轮起就有）
+  if (/^\/mode(?:\s+\S[\s\S]*)?$/.test(s)) return true;
+  const [cmd, ...rest] = s.split(/\s+/);
+  if (rest.length) return false;   // 带参数的不立刻执行（参数可能改状态）
+  if (cmd === '/window' || cmd === '/system') return true;   // 不带参数时只是显示
+  return IMMEDIATE_COMMANDS.has(cmd);
 }
 
 export function slashHelp(commands = SLASH_COMMANDS) {
@@ -63,7 +81,7 @@ export function slashHelp(commands = SLASH_COMMANDS) {
   }
   lines.push('输入 / 会弹出命令菜单：↑↓ 选、回车执行、Tab 补全后接着打参数、Esc 关掉。');
   lines.push('它干活时接着打字：回车 = 补充给这一轮（跑完当前这一步就读到），Tab = 排到下一轮；Ctrl+C 停下，没送到的放回输入框。');
-  lines.push('/mode 在它跑着的时候也会马上换档。追目标（/goal）时同样能补充：回车这一轮就读到，Tab 排到目标的下一轮。');
+  lines.push('/mode、/usage、/status 这类（只读、出一段字就完的）在它跑着的时候也会马上出结果，不用等这一轮结束；改状态的（/compact、/fork…）仍然排队。');
   lines.push('很长的命令先只显示一截，按 Ctrl+O 以灰底展开最近那一条，再按一次收起（鼠标留给终端选字复制；ZHIQU_MOUSE=1 才能点开）。');
   lines.push('后台任务贴在输入框下面：名字和跑了几分钟，/ps 看命令和输出（ZHIQU_MOUSE=1 时也能点名字展开）。');
   lines.push('行尾加 \\ 可以换行接着输入。Ctrl+C 打断正在做的事。');
