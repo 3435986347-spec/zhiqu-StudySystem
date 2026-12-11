@@ -44,7 +44,7 @@ import { monotonic } from './clock.js';
 import { AGENT_TOOLS, agentSchemas, describeAgentCall, sharedSchemas } from './subagents.js';
 import { judgmentText, listDetail, patchDetail, redact, runDetail, writeDetail } from './steps.js';
 import { Inbox, steerMessage } from './steer.js';
-import { OTHER_OPTION, askUserSchema, formatDecisionResult, normalizeDecisionAnswers, normalizeDecisionQuestions } from './decisions.js';
+import { askUserSchema, formatDecisionResult, normalizeDecisionAnswers, normalizeDecisionQuestions } from './decisions.js';
 
 export const REMOTE_READ_TOOLS = new Set(['search_wiki', 'read_wiki_page', 'read_memory', 'list_tasks']);
 /** 远程工具里**直接生效**的（不是草稿）：plan 档不给，ask 档先问（第二十九轮，用户定的「改状态直接做」）。 */
@@ -853,19 +853,13 @@ async function confirmMcp(ctx, name) {
   return pick === 'y' || pick === 'a';
 }
 
-/** plan 档交上来的计划：交互终端用决策面板（选项带说明，退回可以写下要改的地方）；管道里仍是一行 [a]/[y]/[n]。 */
-export function planQuestion() {
-  return {
-    id: 'plan',
-    header: '计划',
-    question: '按这个计划开始做吗？',
-    allowOther: true,
-    options: [
-      { id: 'auto', label: '开始，全自动（auto）', description: '批准后写文件、跑命令不再逐个问' },
-      { id: 'ask', label: '开始，每步确认（ask）', description: '批准后写文件、跑命令仍逐个确认' },
-      { id: 'revise', label: '先不，接着改计划', description: '留在 plan 档。要写修改意见，选「其他输入」' },
-    ],
-  };
+/** plan 档交上来的计划：交互终端和 /mode 一样上下选一项、回车生效；管道里仍是一行 [a]/[y]/[n]。 */
+export function planChoices() {
+  return [
+    { label: '开始，全自动（auto）', value: 'auto', description: '写文件、跑命令不再逐个问' },
+    { label: '开始，每步确认（ask）', value: 'ask', description: '写文件、跑命令会逐个确认' },
+    { label: '先不，接着改计划', value: 'revise', description: '留在 plan 档，接着说要改哪里' },
+  ];
 }
 
 function planReply(ctx, mode, note) {
@@ -883,12 +877,16 @@ export async function approvePlan(ctx, plan) {
   const md = ui.markdown();
   md.feed(`${plan}\n`);
   md.finish();
-  if (ui.interactive && typeof ui.decide === 'function') {
-    const outcome = await ui.decide([planQuestion()]);
-    const answer = outcome && !outcome.cancelled && Array.isArray(outcome.answers) ? outcome.answers[0] : null;
-    if (answer && (answer.optionId === 'auto' || answer.optionId === 'ask')) return planReply(ctx, answer.optionId === 'auto' ? 'auto' : 'ask', '');
-    const note = answer && answer.optionId === OTHER_OPTION ? String(answer.otherText || '').trim() : '';
-    return planReply(ctx, null, note);
+  if (ui.interactive && typeof ui.pick === 'function') {
+    if (typeof ui.pauseThinking === 'function') ui.pauseThinking();
+    let picked = null;
+    try {
+      picked = await ui.pick({ title: '按这个计划开始做吗？', items: planChoices() });
+    } finally {
+      if (typeof ui.resumeThinking === 'function') ui.resumeThinking();
+    }
+    if (picked === 'auto' || picked === 'ask') return planReply(ctx, picked, '');
+    return planReply(ctx, null, '');
   }
   const pick = await ui.choose('按这个计划开始做吗？', [
     { key: 'a', label: '开始，全自动（auto）' }, { key: 'y', label: '开始，每步确认（ask）' }, { key: 'n', label: '先不，接着改计划' },

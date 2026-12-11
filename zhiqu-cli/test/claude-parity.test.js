@@ -178,7 +178,7 @@ test('底部状态行右边用绿色写「新版本已下载」', async () => {
   ui.close();
 });
 
-test('plan 审批是带说明的面板：选全自动就切到 auto，选退回时把修改意见交回去', async () => {
+test('plan 审批和 /mode 一样上下选：Enter 选中的那一项生效，Esc 留在 plan 档', async () => {
   const { approvePlan } = await import('../src/agent.js');
   const seen = [];
   const ui = {
@@ -186,22 +186,34 @@ test('plan 审批是带说明的面板：选全自动就切到 auto，选退回�
     paint: { bold: (s) => s },
     line() {},
     markdown() { return { feed() {}, finish() {} }; },
-    decide: async (qs) => { seen.push(qs); return { cancelled: false, answers: [{ questionId: 'plan', optionId: 'auto' }] }; },
+    pick: async (opts) => { seen.push(opts); return 'auto'; },
   };
   const ctx = { ui, mode: 'plan', store: null, session: null };
   const yes = await approvePlan(ctx, '1. 写 a.js');
   assert.equal(ctx.mode, 'auto');
   assert.match(yes, /用户批准了计划，现在是 auto 档/);
-  assert.equal(seen[0][0].options.length, 3);
-  assert.ok(seen[0][0].options.every((o) => o.description), '每个选项都要有说明');
-  const revise = {
-    ...ui,
-    decide: async () => ({ cancelled: false, answers: [{ questionId: 'plan', optionId: '__other__', otherText: '先补测试再写' }] }),
-  };
-  const back = { ui: revise, mode: 'plan', store: null, session: null };
-  const no = await approvePlan(back, '1. 写 a.js');
-  assert.equal(back.mode, 'plan');
-  assert.match(no, /先补测试再写/);
+  assert.equal(seen[0].items.length, 3);
+  assert.ok(seen[0].items.every((o) => o.description), '每个选项都要有说明');
+  assert.ok(!seen[0].items.some((o) => /其他输入/.test(o.label)));
+  const { ui: ttyUi, vt, input } = tty(70);
+  ttyUi.beginLive();
+  const planCtx = { ui: ttyUi, mode: 'plan', store: null, session: null };
+  const pending = approvePlan(planCtx, '1. 写 a.js');
+  await tick(); await tick();
+  const screen = vt.lines().join('\n');
+  assert.match(screen, /开始，全自动/);
+  assert.match(screen, /↑↓ 选择/);
+  assert.doesNotMatch(screen, /提交答案/);
+  input.write('\u001b[B\r');
+  await tick(); await tick();
+  const ask = await pending;
+  assert.equal(planCtx.mode, 'ask');
+  assert.match(ask, /现在是 ask 档/);
+  ttyUi.close();
+  const stay = { ui: { ...ui, pick: async () => null }, mode: 'plan', store: null, session: null };
+  const no = await approvePlan(stay, '1. 写 a.js');
+  assert.equal(stay.mode, 'plan');
+  assert.match(no, /还在 plan 档/);
 });
 
 test('Ctrl+T 列出清单，不把控制字符写进输入行', async () => {
