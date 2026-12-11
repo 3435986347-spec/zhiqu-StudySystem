@@ -129,10 +129,21 @@ function stopPoll() {
   assert.equal(plan.hidden, false, '计划没有弹出来');
   assert.match(plan.innerHTML, /别的会话的计划正文/);
   state.localSessions = [{ id: 'cli-1', folder: '/tmp/project', title: '别的记录' }];
+  state.chatHasMore = true;
   ctx.openLocalChat('cli-1', '/tmp/project');
   assert.equal(state.transcriptOnly, true);
   assert.equal(plan.hidden, true, '切到本机记录后，上一段的计划还留在右侧');
   assert.equal(plan.innerHTML, '', '切走之后计划正文还在');
+  assert.equal(state.chatHasMore, false, '本机记录上还留着上一段的「加载更早的消息」');
+
+  state.notebookId = 42;
+  state.freshChat = false;
+  state.transcriptOnly = false;
+  state.messages = [{ role: 'user', content: '上一段' }];
+  state.chatHasMore = true;
+  ctx.openBlankChat();
+  assert.equal(state.notebookId, null);
+  assert.equal(state.chatHasMore, false, '空白对话上还留着上一段的「加载更早的消息」');
 
   console.log('ALL-GREEN');
 })().catch((e) => {

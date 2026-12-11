@@ -1159,6 +1159,8 @@ function setAiNotebookId(id) {
 }
 /** 空白新对话和只在本机的记录：没有服务器对话号。号本来就是空时也要重画，否则上一段的计划留在右侧。 */
 function showUnscopedChat() {
+  state.chatHasMore = false;
+  state.chatLoadingMore = false;
   if (state.notebookId != null) setAiNotebookId(null);
   else { syncTurnUi(); clearPlanModalQueue(); }
 }
@@ -5571,6 +5573,8 @@ function openLocalChat(id, folderHint) {
     rememberNotebook(state.notebookId);
     clearPendingSources();
     state.messages = [];
+    state.chatHasMore = false;
+    state.chatLoadingMore = false;
     renderNotebooks();
     renderAiMessages();
     renderArtifacts([]);
