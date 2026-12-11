@@ -19,7 +19,7 @@ const rows = [
   { role: 'assistant', content: '', toolCalls: [{ id: 'c9', name: 'shell', arguments: '{"command":"ls"}' }], toolResults: [{ id: 'c9', content: 'a b c' }] },
   { role: 'assistant', content: '', reasoning: '再想想' },
 ];
-const ctx = vm.createContext({ console, Date, Promise, setTimeout, clearTimeout, setInterval, clearInterval, document: {}, window: {} });
+const ctx = vm.createContext({ console, Date, Promise, setTimeout, clearTimeout, setInterval, clearInterval, document: { getElementById: () => null }, window: {} });
 vm.runInContext(src, ctx);
 ctx.bind({
   state, $: () => null, $all: () => [],
