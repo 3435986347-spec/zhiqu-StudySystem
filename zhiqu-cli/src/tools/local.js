@@ -12,7 +12,7 @@ import { StringDecoder } from 'node:string_decoder';
 import vm from 'node:vm';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { WorkspaceGuard, Reason, describe, DEFAULT_EXTENSIONS, DEFAULT_MAX_FILE_BYTES } from './guard.js';
+import { WorkspaceGuard, Reason, describe, within, DEFAULT_EXTENSIONS, DEFAULT_MAX_FILE_BYTES } from './guard.js';
 import { autorunReason } from '../autorun.js';
 import { cropPng, findChrome, forContext, isWebKitHelper, normalizeActions, portsFromJobs, previewAddress, PreviewSession, screenshotPage } from './preview.js';
 import { checkLocalCommand, describeRefusal, LOCAL_DEFAULT_COMMANDS, ExecRefusal, gitLaunch } from './execrules.js';
@@ -412,7 +412,7 @@ const lineCount = (s) => (s === '' ? 0 : s.split('\n').length - (s.endsWith('\n'
 
 export class LocalTools {
   /** sandbox：detectSandbox() 的结果；没给（null）就没有 shell，退回白名单的 run_command。sandboxNetwork 只由用户级配置和命令行参数定 */
-  constructor({ root, extensions, maxFileBytes, commands, execTimeoutMs = 120_000, sandbox = null, sandboxNetwork = 'off', sandboxSockets = [], home, rg } = {}) {
+  constructor({ root, extensions, maxFileBytes, commands, execTimeoutMs = 120_000, sandbox = null, sandboxNetwork = 'off', sandboxSockets = [], home, rg, extraRoots = [] } = {}) {
     this.sandbox = sandbox;
     this.sandboxNetwork = sandboxNetwork;
     this.sandboxSockets = sandboxSockets;
@@ -424,6 +424,7 @@ export class LocalTools {
     this.jobs = new ShellJobs();
     this.guard = new WorkspaceGuard(root, {
       extensions: extensions || DEFAULT_EXTENSIONS, maxFileBytes: maxFileBytes || DEFAULT_MAX_FILE_BYTES,
+      extraRoots: extraRoots || [],
     });
     this.root = this.guard.root;
     this.givenRoot = path.resolve(root);   // 给的那个写法（macOS 上 /tmp 和 /private/tmp 是同一处）：判绝对路径在不在工作区里两种都认
@@ -600,6 +601,39 @@ export class LocalTools {
     const shot = this.pendingImage || null;
     this.pendingImage = null;
     return shot;
+  }
+
+  /**
+   * 加一个目录进来（/add-dir）：能读、能搜；writable 才让它写。
+   * 加进来的目录自己的 .git / .zhiqu 一样不许碰（保护目录那套照旧）。
+   */
+  addRoot(dir, { writable = false } = {}) {
+    const abs = path.resolve(String(dir || '').trim());
+    let st;
+    try { st = fs.statSync(abs); } catch { return { error: `这个目录不在：${abs}` }; }
+    if (!st.isDirectory()) return { error: `不是一个目录：${abs}` };
+    let real = abs;
+    try { real = fs.realpathSync.native(abs); } catch { /* 解不开就用它自己 */ }
+    if (real === this.guard.root || within(this.guard.root, real)) return { error: '这个目录已经在工作区里了' };
+    if (this.guard.extraRoots.some((r) => r.dir === real)) return { error: '这个目录已经加过了' };
+    this.guard.extraRoots.push({ dir: real, writable: Boolean(writable) });
+    return { dir: real, writable: Boolean(writable) };
+  }
+
+  /** 去掉一个加进来的目录。 */
+  removeRoot(dir) {
+    const abs = path.resolve(String(dir || '').trim());
+    let real = abs;
+    try { real = fs.realpathSync.native(abs); } catch { /* 解不开就用它自己 */ }
+    const at = this.guard.extraRoots.findIndex((r) => r.dir === real || r.dir === abs);
+    if (at < 0) return { error: `这个目录没加进来：${abs}` };
+    const [gone] = this.guard.extraRoots.splice(at, 1);
+    return { dir: gone.dir };
+  }
+
+  /** 现在能访问哪些目录（加进来的那些）。 */
+  extraRoots() {
+    return this.guard.extraRoots.map((r) => ({ dir: r.dir, writable: r.writable }));
   }
 
   /** 这个路径有草稿就返回它的绝对路径（路径照写入的规矩判过） */
@@ -1031,10 +1065,17 @@ export class LocalTools {
 
   // ── 写 ────────────────────────────────────────────────────────────────
 
-  /** 落在 .zhiqu / .git 里就返回那个目录名。大小写不敏感：macOS 默认的文件系统上 .ZHIQU 就是 .zhiqu。 */
+  /**
+   * 落在 .zhiqu / .git 里就返回那个目录名。大小写不敏感：macOS 默认的文件系统上 .ZHIQU 就是 .zhiqu。
+   * **逐段看**（第二百八十四轮修的）：原来只看第一段，`sub/.git/hooks/pre-commit`（嵌套仓库的钩子）
+   * 就漏过去了 —— 写进去的话，下次 git commit 在沙箱外、以用户全部权限跑它。
+   */
   protectedDir(abs) {
-    const top = realRelative(this.root, abs).split('/')[0].toLowerCase();
-    return PROTECTED_DIRS.has(top) ? top : null;
+    for (const seg of realRelative(this.root, abs).split('/')) {
+      const low = seg.toLowerCase();
+      if (PROTECTED_DIRS.has(low)) return low;
+    }
+    return null;
   }
 
   protectedError(dir, rel, verb) {
@@ -1368,7 +1409,9 @@ export class LocalTools {
     if (args.args != null && !Array.isArray(args.args)) {
       return { error: 'args 必须是数组，一项一个参数（不接受一整条 shell 命令）' };
     }
-    const check = checkLocalCommand(this.commands, args.command, argv);
+    // 行内代码只有有系统沙箱时才放开（第二百八十四轮）：没沙箱时它是在用户权限下跑的，
+    // 参数检查看不到代码字符串里的路径（~/.ssh、~/.aws…）。
+    const check = checkLocalCommand(this.commands, args.command, argv, { inlineCode: Boolean(this.sandbox) });
     if (check.refusal !== ExecRefusal.OK) {
       const deleting = /^(rm|del|erase|rmdir|unlink)$/i.test(String(args.command || '').trim());
       return { error: describeRefusal(check, this.commands) + (deleting ? '删除文件用 delete_file（一次一个，删掉的挪进 .zhiqu/trash/，能恢复）。' : '') };

@@ -147,12 +147,14 @@ test('preview_page 截过的图记下来：有亮度格、连拍几张都记；�
 test('记下的命令只留最近 OBSERVED_KEEP 条、每条截到 200 字（跟着目标整份进会话记录）', async () => {
   const { OBSERVED_KEEP } = await import('../src/agent.js');
   const replies = [setCriteria('node --test 退出码 0')];
-  for (let i = 0; i < OBSERVED_KEEP + 10; i++) replies.push({ calls: [{ name: 'run_command', args: { command: 'node', args: ['-e', `0//${'x'.repeat(300)}${i}`] } }] });
+  // 命令写成文件再跑（没有系统沙箱时行内代码不放开，第二百八十四轮）；命令本身要够长，测的是它被截到 200 字
+  for (let i = 0; i < OBSERVED_KEEP + 10; i++) replies.push({ calls: [{ name: 'run_command', args: { command: 'node', args: ['noop.js', `--x${'y'.repeat(300)}${i}`] } }] });
   replies.push({ calls: [{ name: 'goal_update', args: { status: 'blocked', summary: '停', blocker: '测试用' } }] }, { text: '停了' });
   const ctx = ctxWith(replies);
+  write(ctx.root, 'noop.js', '0\n');
   ctx.maxRounds = OBSERVED_KEEP + 20;
   await runGoal(ctx, { maxTurns: 2 });
   assert.equal(ctx.goal.observed.commands.length, OBSERVED_KEEP);
   assert.ok(ctx.goal.observed.commands.every((c) => c.line.length <= 200));
-  assert.match(ctx.goal.observed.commands.at(-1).line, /node -e/);
+  assert.match(ctx.goal.observed.commands.at(-1).line, /node noop\.js/);
 });

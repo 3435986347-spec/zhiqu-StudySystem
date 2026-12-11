@@ -1,10 +1,152 @@
 {
-  "_": "命令行 compact.js 的 estimateMessage 和服务器 HarnessContext.estimateMessage 用同一份样例对拍（第一百三十七轮）：两边各抄了一份公式，只修了一份，图在客户端被按 base64 字数算了几个月。只放 content（tool_calls 两边序列化不一样，不对拍）。IMAGE_B64_CHARS 是把图的 url 换成这么多个 A。",
+  "_": "命令行 compact.js 的 estimateMessage 和服务器 HarnessContext.estimateMessage 用同一份样例对拍（第一百三十七轮；补齐是第二百八十五轮）：两边各抄了一份公式，只修了一份，图在客户端被按 base64 字数算了几个月。补齐的是最容易漂的几种形状：reasoning_content / reasoning_blocks / tool_calls / image_ref / 内容不是字符串。tool_calls 与 reasoning_blocks 两边必须序列化成同一段文字（JS 用 JSON.stringify，Java 也用 JSON）—— 对拍盯的就是这个。IMAGE_B64_CHARS 是把图的 url 换成这么多个 A。",
   "cases": [
-    { "name": "中文", "message": { "role": "user", "content": "把画面做成白天的" }, "tokens": 12 },
-    { "name": "英文", "message": { "role": "tool", "content": "abcdefg" }, "tokens": 6 },
-    { "name": "空", "message": { "role": "assistant", "content": "" }, "tokens": 4 },
-    { "name": "一张 1MB 的图 + 一句话", "imageB64Chars": 1400000, "message": { "role": "user", "content": [ { "type": "text", "text": "看图" }, { "type": "image_url", "image_url": { "url": "data:image/png;base64," } } ] }, "tokens": 1206 },
-    { "name": "两张图", "imageB64Chars": 9000000, "message": { "role": "user", "content": [ { "type": "image_url", "image_url": { "url": "data:image/png;base64," } }, { "type": "image_url", "image_url": { "url": "data:image/jpeg;base64," } } ] }, "tokens": 2404 }
+    {
+      "name": "中文",
+      "message": {
+        "role": "user",
+        "content": "把画面做成白天的"
+      },
+      "tokens": 12
+    },
+    {
+      "name": "英文",
+      "message": {
+        "role": "tool",
+        "content": "abcdefg"
+      },
+      "tokens": 6
+    },
+    {
+      "name": "空",
+      "message": {
+        "role": "assistant",
+        "content": ""
+      },
+      "tokens": 4
+    },
+    {
+      "name": "一张 1MB 的图 + 一句话",
+      "imageB64Chars": 1400000,
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "看图"
+          },
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "data:image/png;base64,"
+            }
+          }
+        ]
+      },
+      "tokens": 1206
+    },
+    {
+      "name": "两张图",
+      "imageB64Chars": 9000000,
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "data:image/png;base64,"
+            }
+          },
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "data:image/jpeg;base64,"
+            }
+          }
+        ]
+      },
+      "tokens": 2404
+    },
+    {
+      "name": "思考内容（reasoning_content）",
+      "message": {
+        "role": "assistant",
+        "content": "好",
+        "reasoning_content": "想了两步：先读文件，再改"
+      },
+      "tokens": 17
+    },
+    {
+      "name": "思考块（reasoning_blocks）",
+      "message": {
+        "role": "assistant",
+        "content": "好",
+        "reasoning_blocks": [
+          {
+            "type": "thinking",
+            "thinking": "先读文件"
+          }
+        ]
+      },
+      "tokens": 19
+    },
+    {
+      "name": "工具调用（tool_calls）",
+      "message": {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "c1",
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "arguments": "{\"path\":\"src/app.js\"}"
+            }
+          }
+        ]
+      },
+      "tokens": 34
+    },
+    {
+      "name": "图（image_ref 这种形状）",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "type": "image_ref",
+            "image_ref": {
+              "file_id": "f1"
+            }
+          }
+        ]
+      },
+      "tokens": 1204
+    },
+    {
+      "name": "内容不是字符串（对象）",
+      "message": {
+        "role": "user",
+        "content": {
+          "text": "你好"
+        }
+      },
+      "tokens": 10
+    },
+    {
+      "name": "内容块里没有文字的块",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "type": "input_audio",
+            "input_audio": {
+              "data": "AAAA"
+            }
+          }
+        ]
+      },
+      "tokens": 19
+    }
   ]
 }

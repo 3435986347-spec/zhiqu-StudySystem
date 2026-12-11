@@ -7,10 +7,12 @@
 //   - 参数不接受绝对路径与 ..：命令的作用范围跟着工作区走；
 //   - 只接受命令名 + 参数数组，不接受 shell 字符串（没有管道、重定向、$(…)）。
 // 命令行在这一套外面多放开两件（行内代码、git 的只读子命令），只在命令行那一层：见文件末尾的 checkLocalCommand。
+// 放开行内代码要付的代价：那一层还得扫一遍代码内容 —— 里面不许删东西（删除只有 delete_file 一条路，见 DELETE_CALLS）。
 export const ExecRefusal = Object.freeze({
   OK: 'OK', EMPTY: 'EMPTY', COMMAND_NOT_ALLOWED: 'COMMAND_NOT_ALLOWED', NULL_ARG: 'NULL_ARG',
   INLINE_CODE: 'INLINE_CODE', REMOTE_CODE: 'REMOTE_CODE', ABSOLUTE_PATH: 'ABSOLUTE_PATH', PARENT_ESCAPE: 'PARENT_ESCAPE',
   GIT_SUBCOMMAND: 'GIT_SUBCOMMAND', GIT_OPTION: 'GIT_OPTION',   // 只有命令行那一层（checkLocalCommand）会给
+  INLINE_DELETE: 'INLINE_DELETE',   // 只有放开行内代码的那一层会给出（命令行 + 有系统沙箱）
 });
 
 export const DEFAULT_COMMANDS = ['java', 'javac', 'python3', 'python', 'node', 'npm', 'go', 'gcc', 'g++', 'cargo', 'mvn'];
@@ -20,6 +22,55 @@ const INLINE_CODE_FLAGS = new Set(['-c', '-e', '--eval', '--command', '--exec', 
 // 各解释器自己的行内代码短参数（会被合写）。不能一刀切：go build -p 4、java -cp 都是正经参数。
 const INLINE_SHORT_LETTERS = { node: 'epi', python: 'ci', python3: 'ci' };
 const NPM_REMOTE_SUBCOMMANDS = new Set(['exec', 'x', 'create', 'init', 'dlx']);
+
+/**
+ * 删除只有一条路：delete_file（挪进 .zhiqu/trash/，能恢复）。
+ *
+ * `rm` 不在允许清单里，命令名那一层就挡住了；但行内代码是另一条路 ——
+ * `python3 -c "import shutil; shutil.rmtree('x')"`、`node -e "fs.rmSync('x')"` 删掉就没了，
+ * 绕过了「挪进回收站」这一步（审查报告 P2-3）。所以放开行内代码的那一层要再扫一遍内容。
+ *
+ * 扫的是**删除调用**，不是路径：路径扫不出来（路径藏在字符串里），能认出来的是「这个调用会删东西」。
+ */
+const DELETE_CALLS = [
+  /\bfs\.(?:promises\.)?(?:rm|rmdir|unlink)(?:Sync)?\s*\(/,   // node: fs.rm / fs.rmSync / fs.promises.rm …
+  /\b(?:rmSync|rmdirSync|unlinkSync)\s*\(/,                     // node: 解构出来的写法（const { rmSync } = require('fs')）
+  /\bos\.(?:remove|unlink|rmdir|removedirs)\s*\(/,             // python
+  /\bshutil\.rmtree\s*\(/,                                     // python
+  /\.\s*(?:unlink|rmdir)\s*\(/,                                // python: Path('x').unlink()
+  /\bos\.Remove(?:All)?\s*\(/,                                 // go
+  /\bFiles\.delete(?:IfExists)?\s*\(/,                         // java
+  /\bfile\.delete\s*\(/,                                       // java
+  /(?:^|[\s;&|(])rm\s+(?:-[a-zA-Z]*[rf]|--[a-z-]*(?:recursive|force)[a-z-]*)/,   // shell: rm -rf / rm --recursive
+];
+
+/** 代码里有没有删东西：命中就返回认出来的那一段（给模型看：它要知道是哪儿被拒了）。 */
+export function deleteCallIn(text) {
+  const s = String(text || '');
+  for (const re of DELETE_CALLS) {
+    const m = re.exec(s);
+    if (m) return m[0].trim();
+  }
+  return null;
+}
+
+/**
+ * 这条命令里哪些参数是「行内代码」：行内代码开关（-c / -e / --eval…）后面的那些参数。
+ * `--eval=…` 的代码写在同一个参数里（等号后面），合写的短参数（-pe、-Bc）后面是下一个参数。
+ */
+function inlineCodeArgs(name, list) {
+  const letters = INLINE_SHORT_LETTERS[name] || '';
+  for (let i = 0; i < list.length; i++) {
+    const arg = String(list[i]);
+    const flag = arg.startsWith('--') && arg.includes('=') ? arg.slice(0, arg.indexOf('=')) : arg;
+    if (INLINE_CODE_FLAGS.has(flag)) {
+      const eq = arg.indexOf('=');
+      return eq >= 0 ? [arg.slice(eq + 1), ...list.slice(i + 1)] : list.slice(i + 1);
+    }
+    if (letters && /^-[A-Za-z]+$/.test(arg) && [...arg.slice(1)].some((ch) => letters.includes(ch))) return list.slice(i + 1);
+  }
+  return [];
+}
 
 function escapesUp(arg) {
   const parts = arg.replace(/\\/g, '/').split('/');
@@ -59,6 +110,13 @@ export function checkCommand(allowedCommands, command, args, { inlineCode = fals
     }
     if (escapesUp(arg)) return { refusal: ExecRefusal.PARENT_ESCAPE, arg };
   }
+  // 放开行内代码的那一层（命令行 + 有系统沙箱）：代码里不许删东西 —— 删除只有 delete_file 一条路（挪进回收站）
+  if (inlineCode) {
+    for (const code of inlineCodeArgs(name, list)) {
+      const hit = deleteCallIn(code);
+      if (hit) return { refusal: ExecRefusal.INLINE_DELETE, arg: hit };
+    }
+  }
   return { refusal: ExecRefusal.OK };
 }
 
@@ -73,6 +131,7 @@ export function describeRefusal(check, allowedCommands) {
     case ExecRefusal.PARENT_ESCAPE: return `参数不接受跳出工作区的路径：${check.arg}`;
     case ExecRefusal.GIT_SUBCOMMAND: return `只能跑 git 的 ${GIT_READ_ONLY.join(' / ')}（只读；第一个参数就是子命令，前面不接受 -c、-C 这类全局参数）：${check.arg || '（没有子命令）'}`;
     case ExecRefusal.GIT_OPTION: return `git 不接受这个参数：${check.arg}（会写文件或者叫起别的程序）`;
+    case ExecRefusal.INLINE_DELETE: return `行内代码里不能删东西（${check.arg}）—— 删除只有一条路：delete_file（一次一个，删掉的挪进 .zhiqu/trash/，要恢复挪回来就行）。`;
     default: return '';
   }
 }
@@ -87,8 +146,14 @@ export const LOCAL_DEFAULT_COMMANDS = [...DEFAULT_COMMANDS, 'git'];
 export const GIT_READ_ONLY = ['status', 'diff', 'log'];
 const GIT_REFUSED_FLAGS = new Set(['--output', '--ext-diff', '--textconv', '--show-signature']);
 
-export function checkLocalCommand(allowedCommands, command, args) {
-  const check = checkCommand(allowedCommands, command, args, { inlineCode: true });
+/**
+ * inlineCode：**有系统沙箱时**才放开行内代码。
+ * 没有沙箱时那行代码是在用户自己的权限下跑的 —— `python3 -c "print(open('~/.ssh/id_rsa').read())"`
+ * 参数检查只看得到「一个参数」，看不到参数里面的路径（第二百八十四轮修的）。
+ * 这时唯一真正的安全判定是「只能跑工作区里已经存在的文件，用户看得到要跑的是什么」（CLAUDE.md 里的规矩）。
+ */
+export function checkLocalCommand(allowedCommands, command, args, { inlineCode = true } = {}) {
+  const check = checkCommand(allowedCommands, command, args, { inlineCode });
   if (check.refusal !== ExecRefusal.OK || String(command).trim() !== 'git') return check;
   const list = Array.isArray(args) ? args.map(String) : [];
   if (!GIT_READ_ONLY.includes(list[0])) return { refusal: ExecRefusal.GIT_SUBCOMMAND, arg: list[0] || '' };

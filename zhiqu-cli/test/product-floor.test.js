@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runGoal, systemText } from '../src/agent.js';
-import { acceptanceText, applyGoalUpdate, CRITERIA_MAX, goalBlock, isToolWebProduct, newGoal, toolWebFloor, verificationMaterial } from '../src/goal.js';
+import { acceptanceText, applyGoalUpdate, CRITERIA_MAX, goalBlock, goalCriteriaNote, isToolWebProduct, newGoal, toolWebFloor, verificationMaterial } from '../src/goal.js';
 import { SessionStore } from '../src/session.js';
 import { LocalTools } from '../src/tools/local.js';
 import { fakeApi, fakeUi, tmpdir } from './helpers.js';
@@ -64,12 +64,14 @@ test('那次网页版工具 agent 的目标认得出；贪吃蛇、工具栏、�
 
 test('标准还没写：提示里已经有四条底线，并且仍让模型补产品自己的标准', () => {
   const g = newGoal(INCIDENT);
-  const ask = goalBlock(g, { canAsk: true });
+  const ask = goalCriteriaNote(g, { canAsk: true });
   assert.match(ask, /先用 ask_user 问一次验收标准/);
-  for (const line of LINES) assert.ok(ask.includes(line), line);
-  const noAsk = goalBlock(g, { canAsk: false });
+  const noAsk = goalCriteriaNote(g, { canAsk: false });
   assert.ok(!noAsk.includes('ask_user'));
-  assert.match(noAsk, /语法检查不算/);
+  // 四条底线在系统提示里（不会变的那部分）
+  const pinned = goalBlock(g, { canAsk: true });
+  for (const line of LINES) assert.ok(pinned.includes(line), line);
+  assert.match(pinned, /语法检查不算/);
   assert.equal(acceptanceText(g).includes('还必须满足'), true);
   assert.match(verificationMaterial(g, []), /还必须满足：[\s\S]*语法检查不算/);
   assert.ok(!verificationMaterial(g, []).includes('没有写下来'));
@@ -79,10 +81,11 @@ test('只写了展示层：底线补在核对材料里，也补在提示里；�
   const g = newGoal(INCIDENT);
   assert.match(applyGoalUpdate(g, { status: 'progress', summary: '定了标准', criteria: DISPLAY }), /四条底线会一并核对/);
   assert.equal(g.criteria, DISPLAY, '底线不塞进 1000 字的 criteria，避免被截掉');
-  const pinned = goalBlock(g, { canAsk: true });
+  const pinned = goalCriteriaNote(g, { canAsk: true });
   assert.match(pinned, /验收标准（已经定下，照它做、照它验证，不要再问）：流式思考/);
   assert.ok(!pinned.includes('ask_user'));
-  for (const line of LINES) assert.ok(pinned.includes(line), line);
+  const block = goalBlock(g, { canAsk: true });
+  for (const line of LINES) assert.ok(block.includes(line), line);
   const material = verificationMaterial(g, []);
   assert.match(material, /【验收标准】\n流式思考/);
   for (const line of LINES) assert.ok(material.includes(line), line);

@@ -352,6 +352,9 @@ test('Linux 的 bubblewrap：断网、挡住还没有的 .git / .zhiqu、跑完�
   assert.ok(launch.args[1].includes(`rmdir '${path.join(root, '.git')}'`), '跑完要收掉占位');
   assert.ok(launch.args[1].indexOf('.zhiqu') === -1, '已有的不能收');
   assert.ok(line.includes(`--ro-bind /dev/null ${path.join(secretHome, '.ssh')}`), '密钥再挡一遍');
+  // 真家目录单独挡（第二百八十五轮，P2-2）：原来只靠「/home、/root 这两个目录名」的约定 ——
+  // 家目录在别处（/data/users/x、/srv/home）时，沙箱里读得到用户的家目录。
+  assert.ok(line.includes(`--tmpfs ${secretHome}`), `真家目录要挂一个空的 tmpfs：${line}`);
   fs.mkdirSync(path.join(root, '.git'));
   const plain = sandboxedLaunch({ kind: 'bwrap', binary: '/x/bwrap' }, { command: 'true', root, cwd: root, home: secretHome, env: { PATH: '/usr/bin' }, privateDir: priv });
   assert.equal(plain.binary, '/x/bwrap', '都有就不用包');

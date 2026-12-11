@@ -47,6 +47,7 @@ import { collectChanges, parseReviewWords, prepareReview, reportNothing, reviewI
 import { todoLines } from './todos.js';
 import { READ_ONLY, WORKSPACE_WRITE } from './tools/sandbox.js';
 import { detectSandbox } from './tools/sandbox.js';
+import { addWorktree, planBatch, removeWorktrees, repoCheck, unitContext } from './batch.js';
 import { Ui, briefInput } from './ui.js';
 import { ensureLocalServer } from './desktop.js';
 import { setWindow, windowLine } from './window.js';
@@ -489,6 +490,20 @@ export async function importConversation(ctx, row) {
   return true;
 }
 
+/** 把加进来的目录记进会话（下一段接着做时还在）。 */
+function saveExtraRoots(ctx) {
+  if (!ctx.store || !ctx.session || !ctx.session.id) return;
+  ctx.store.touch(ctx.session.id, { extraRoots: ctx.local.extraRoots() });
+}
+
+/** 会话里记着的那些目录，重新加进来（/add-dir 加的，续接时还在）。 */
+function applyExtraRoots(ctx, roots) {
+  for (const r of roots || []) {
+    const added = ctx.local.addRoot(r.dir, { writable: Boolean(r.writable) });
+    if (added.error && !/已经加过|已经在工作区/.test(added.error)) ctx.ui.warn(`· 加进来的目录用不了了：${added.error}`);
+  }
+}
+
 export function resumeInto(ctx, id) {
   if (ctx.agents) ctx.agents.forget();   // 上一段会话的子 agent 不跟过来
   const loaded = ctx.store.load(id);
@@ -497,6 +512,7 @@ export function resumeInto(ctx, id) {
   if (loaded.mode && MODES.includes(loaded.mode)) ctx.mode = loaded.mode;
   ctx.goal = loaded.goal || null;
   ctx.todos = loaded.todos || [];
+  applyExtraRoots(ctx, loaded.meta && loaded.meta.extraRoots);
   const said = ctx.store.transcript(id);
   // 用户最后一次自己说的话：对话压缩过的话它不在 messages 里了，但仍要置顶（见 agent.js requestBlock）
   const last = said.filter((e) => e.kind === 'message' && e.message.role === 'user' && !e.origin
@@ -1330,6 +1346,81 @@ export async function slash(ctx, text) {
       ctx.loopTimer = setInterval(() => { ctx.ui.enqueue(prompt); }, Math.max(1, minutes) * 60_000);
       if (ctx.loopTimer.unref) ctx.loopTimer.unref();
       ui.line(`每隔 ${minutes} 分钟把「${prompt}」再发一次（/loop stop 停掉）`);
+      return null;
+    }
+    case '/batch': {
+      if (arg === 'clean' || arg === '清理') {
+        const dir = path.join(ctx.root, '.zhiqu', 'batch');
+        let dirs = [];
+        try { dirs = fs.readdirSync(dir).map((d) => path.join(dir, d)); } catch { /* 没有这一批 */ }
+        const removed = removeWorktrees(ctx.root, dirs);
+        ui.line(removed.length ? `收掉了 ${removed.length} 个 worktree（分支还在，合并的人自己决定）` : '没有要收的 worktree');
+        return null;
+      }
+      if (!arg) { ui.line('用法：/batch <要做的事>（/batch clean 收掉上一批的 worktree）'); return null; }
+      if (!ctx.agents) { ui.error('子 agent 关着（~/.zhiqu/config.json 里 agents 是 false）：/batch 要靠它并行做事'); return null; }
+      const repo = repoCheck(ctx.root);
+      if (!repo.ok) { ui.error(repo.error); return null; }
+      ui.status.set(ui.paint.dim('… 正在把这件事拆成几件'));
+      let units;
+      try { units = await planBatch(ctx, arg); }
+      catch (e) { ui.status.clear(); ui.error(`拆解失败：${e.message}`); return null; }
+      ui.status.clear();
+      if (!units || !units.length) { ui.error('没拆出来（模型没给出可用的 JSON 数组）—— 换个说法再试，或者自己一件件做'); return null; }
+      // 同时能跑几个是配置里的上限（agents.maxConcurrent）：超出的那些派不出去，别悄悄吞掉
+      const cap = Math.max(1, Number(ctx.agents.limits && ctx.agents.limits.maxConcurrent) || 3);
+      if (units.length > cap) {
+        units = units.slice(0, cap);
+        ui.note(`同时最多跑 ${cap} 个子 agent（~/.zhiqu/config.json 里 agents.maxConcurrent），所以只做前 ${cap} 件；想多几件就把那个数调大（最多 6）`);
+      }
+      ui.line(`拆成 ${units.length} 件：`);
+      units.forEach((u, i) => ui.line(`  ${i + 1}. ${u.title}`));
+      const yes = await ui.ask('按这个计划开始做吗？每一件一个 worktree、一个子 agent。[y/N] › ');
+      if (!/^y(es)?$/i.test(String(yes || '').trim())) { ui.line('没做。'); return null; }
+      const made = [];
+      // 「一句话最多派 N 个」是给模型那一轮定的额度；/batch 是用户自己下的令，不算在那一轮里
+      if (ctx.agents.turnSpawned !== undefined) ctx.agents.turnSpawned = 0;
+      for (const [i, u] of units.entries()) {
+        let wt;
+        try { wt = addWorktree(ctx.root, u.title, i); }
+        catch (e) { ui.error(`第 ${i + 1} 件的 worktree 没建起来：${e.message}`); continue; }
+        made.push({ ...wt, unit: u });
+        const r = ctx.agents.spawn(unitContext(ctx, wt.dir), { role: 'worker', task: u.task });
+        if (r && r.error) ui.error(`第 ${i + 1} 件派不出去：${r.error}`);
+      }
+      ui.line(`派出去 ${made.length} 件，每件在自己的 worktree 里：`);
+      for (const m of made) ui.line(`  ${m.unit.title}  →  ${m.dir}  （分支 ${m.branch}）`);
+      ui.note('做完之后用 /agents 看它们的结论；合并的时候自己 git merge 那些分支（/batch clean 收掉 worktree）');
+      return null;
+    }
+    case '/add-dir': {
+      // 加一个目录进来：能读能搜；--write 才让它写；--rm 去掉
+      const flags = arg.split(/\s+/).filter(Boolean);
+      const write = flags.includes('--write');
+      const rm = flags.includes('--rm');
+      const target = flags.filter((f) => f !== '--write' && f !== '--rm').join(' ');
+      if (!target) {
+        const roots = ctx.local.extraRoots();
+        if (!roots.length) { ui.line('还没有加别的目录。/add-dir <路径>：加进来能读能搜（加 --write 才让它写；/add-dir --rm <路径> 去掉）'); return null; }
+        ui.line('加进来的目录：');
+        for (const r of roots) ui.line(`  ${r.dir}  ${r.writable ? '可读可写' : '只读'}`);
+        return null;
+      }
+      const dir = target.startsWith('~') ? path.join(os.homedir(), target.slice(1)) : target;
+      if (rm) {
+        const gone = ctx.local.removeRoot(dir);
+        if (gone.error) { ui.error(gone.error); return null; }
+        saveExtraRoots(ctx);
+        ui.line(`去掉了 ${gone.dir}`);
+        return null;
+      }
+      const added = ctx.local.addRoot(dir, { writable: write });
+      if (added.error) { ui.error(added.error); return null; }
+      saveExtraRoots(ctx);
+      ui.line(`加进来了：${added.dir}（${added.writable ? '可读可写' : '只读'}）`);
+      ui.note(added.writable
+        ? '模型现在能读它、也能往里写。它自己的 .git / .zhiqu 一样不许碰。'
+        : '模型现在能读它、能搜它。往里写要再加一次 --write（那是往工作区外面写，你自己掂量）。');
       return null;
     }
     case '/status': {

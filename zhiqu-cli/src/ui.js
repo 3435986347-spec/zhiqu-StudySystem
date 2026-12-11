@@ -66,7 +66,6 @@ import { setLine, setLineQuiet, pasteKey, insertPaste, quietly, pasteSlot, unque
 import { menuKey, atMainPrompt, afterKey, menuLines, repaint } from './ui/menu.js';
 import { pick, pickKey, setPickerPrompt, repaintPicker, pickerLines, finishPick } from './ui/picker.js';
 import { decide, decideNow, decisionEntries, decisionFocus, decisionKey, acceptDecision, advanceDecision, setDecisionPrompt, repaintDecision, decisionLines, finishDecision, choose, cancelQuestion, dropQuestion } from './ui/decision.js';
-import { openDetail, closeDetail, detailLines, renderDetail, detailKey } from './ui/detail.js';
 import { shellBlockLines, shellLiveLines, startShell, endShell, emitShell, backgroundShell, flashStatus, command } from './ui/shell.js';
 import { watchTasks, pokeTasks, collectTasks, taskLines, toggleTask, refreshTasks, footerLines, setFooterProvider, paintTasksUnderPrompt } from './ui/tasks.js';
 import { usesComposer, composerRows, composerPrompt, composerLabel, composerResizeRows, modalPrompt, showTerminalCursor, paintComposerTail, askComposer, refreshComposer } from './ui/composer.js';
@@ -118,7 +117,6 @@ export class Ui {
     this.shells = [];          // 这一段里跑过 / 列过的命令（Ctrl+O 的详情页按它画；第二百四十轮）
     this.runShells = [];       // 正在跑的：画在活动区里，计时、Ctrl+B
     this.shellTimer = null;
-    this.detail = null;        // Ctrl+O 的详情页开着时：{ realWrite, buffered, scroll, timer }
     this.log = [];
     this.hold = '';
     this.mouseBuf = '';
@@ -182,8 +180,8 @@ export class Ui {
     input.on('keypress', (s, key) => {
       if (this.closed) return;
       if (this.mouseKey(key || {})) return;
-      if (this.detail) { this.detailKey(s, key || {}); return; }
-      if (key && key.ctrl && key.name === 'o' && !key.meta) { this.openDetail(); return; }
+      // Ctrl+O：展开/收起最近那条命令的全文 —— 详情只有这一条路（和鼠标点开是同一个动作）
+      if (key && key.ctrl && key.name === 'o' && !key.meta) { this.toggleLastBlock(); return; }
       if (key && key.ctrl && key.name === 'b' && !key.meta && this.backgroundShell()) return;
       if (this.decisionKey(s, key || {})) return;
       if (this.pickKey(s, key || {})) return;
@@ -256,6 +254,22 @@ export class Ui {
   }
 
   /**
+   * Ctrl+O：展开 / 收起最近那条命令的全文（就地）。
+   *
+   * 详情只有这一条路：鼠标点开那一条命令是同一个动作（就地展开），
+   * 以前还有第二套（切到备用屏的详情页）—— 两套界面干同一件事，键和鼠标还不一样。
+   */
+  toggleLastBlock() {
+    const blocks = this.blocks || [];
+    if (!blocks.length) {
+      this.flashStatus('这一段还没有命令');
+      return true;
+    }
+    this.toggleBlock(blocks[blocks.length - 1]);
+    return true;
+  }
+
+  /**
    * 拖窗口改了终端宽度（SIGWINCH）：活动区的行数是按画它时的宽度数的，宽度一变就不对了 ——
    * 原来下一次刷状态行（思考中每 120ms 一次）就按旧行数往上挪，窄了擦不干净、宽了擦进上面的输出。
    * 现在按新宽度擦掉、重画。还在启动页时，连续尺寸变化合并成一次，停下后从启动大框
@@ -271,7 +285,6 @@ export class Ui {
     for (const listener of originals) output.removeListener('resize', listener);
     this.resizeListener = () => {
       if (this.closed) return;
-      if (this.detail) { this.detail.resized = true; this.renderDetail(); return; }
       if (this.scheduleBannerRedraw()) return;
       const l = this.live || this.idle;
       const composerRows = this.usesComposer() ? this.composerResizeRows() : null;
@@ -855,8 +868,8 @@ export class Ui {
     this.frame(() => this.output.write(`\u001b7\u001b[${up}A\r${dot}\u001b8`));
   }
 
-  markdown() {
-    return new Markdown((s) => this.write(s), this.color, this.interactive ? () => this.cols() : null);
+  markdown(options = {}) {
+    return new Markdown((s) => this.write(s), this.color, this.interactive ? () => this.cols() : null, options);
   }
 
   /** diff 分块：+ 绿、- 红、@@ 灰。最多 maxLines 行，多了说还有几行。 */
@@ -872,7 +885,6 @@ export class Ui {
   }
 
   close() {
-    if (this.detail) this.closeDetail();
     if (this.shellTimer) { clearInterval(this.shellTimer); this.shellTimer = null; }
     this.stopThinking();
     this.endLive();
@@ -944,9 +956,9 @@ export class Ui {
   }
 
   onClick(x, y) {
-    if (this.detail || this.closed || (!this.blocks.length && !this.currentTasks.length && !this.runShells.length)) return;
+    if (this.closed || (!this.blocks.length && !this.currentTasks.length && !this.runShells.length)) return;
     this.queryCursor().then((pos) => {
-      if (!pos || this.detail || this.closed) return;
+      if (!pos || this.closed) return;
       if (this.live) {
         const below = this.composerRows() || this.rl.getCursorPos().rows;
         const row = y - (pos.row - below - this.live.rowsAbove);
@@ -1049,7 +1061,6 @@ Object.assign(Ui.prototype, {
   menuKey, atMainPrompt, afterKey, menuLines, repaint,
   pick, pickKey, setPickerPrompt, repaintPicker, pickerLines, finishPick,
   decide, decideNow, decisionEntries, decisionFocus, decisionKey, acceptDecision, advanceDecision, setDecisionPrompt, repaintDecision, decisionLines, finishDecision, choose, cancelQuestion, dropQuestion,
-  openDetail, closeDetail, detailLines, renderDetail, detailKey,
   shellBlockLines, shellLiveLines, startShell, endShell, emitShell, backgroundShell, flashStatus, command,
   watchTasks, pokeTasks, collectTasks, taskLines, toggleTask, refreshTasks, footerLines, setFooterProvider, paintTasksUnderPrompt,
   usesComposer, composerRows, composerPrompt, composerLabel, composerResizeRows, modalPrompt, showTerminalCursor, paintComposerTail, askComposer, refreshComposer,

@@ -51,9 +51,33 @@
     "csv",
     "gradle",
     "makefile",
-    "dockerfile"
+    "dockerfile",
+    "mjs",
+    "cjs",
+    "gitignore",
+    "lock",
+    "env.example",
+    "svg",
+    "ini",
+    "cfg",
+    "kts",
+    "dart",
+    "lua",
+    "r",
+    "ipynb",
+    "rst",
+    "pyi",
+    "pyx",
+    "pxd",
+    "in",
+    "tex",
+    "adoc",
+    "proto",
+    "graphql",
+    "tsv",
+    "cmake"
   ],
-  "commands": [
+  "serverCommands": [
     "java",
     "javac",
     "python3",
@@ -65,6 +89,25 @@
     "g++",
     "cargo",
     "mvn"
+  ],
+  "localCommands": [
+    "java",
+    "javac",
+    "python3",
+    "python",
+    "node",
+    "npm",
+    "go",
+    "gcc",
+    "g++",
+    "cargo",
+    "mvn",
+    "git"
+  ],
+  "gitReadOnly": [
+    "status",
+    "diff",
+    "log"
   ],
   "layout": {
     "files": {
@@ -464,5 +507,22 @@
       ],
       "expect": "REMOTE_CODE"
     }
+  ],
+  "localExec": [
+    {"command":"node","args":["-e","console.log(1)"],"expect":"OK","why":"有系统沙箱时行内代码放开（第二百八十四轮）"},
+    {"command":"python3","args":["-c","print(1)"],"expect":"OK"},
+    {"command":"node","args":["-e","console.log(1)"],"inlineCode":false,"expect":"INLINE_CODE","why":"没有系统沙箱时行内代码不放：那段代码没经过任何人的眼睛"},
+    {"command":"node","args":["-e","fs.rmSync('x')"],"expect":"INLINE_DELETE","why":"行内代码里删文件：删除只有 delete_file 一条路（挪进回收站）"},
+    {"command":"node","args":["--eval=require('fs').rmSync('x')"],"expect":"INLINE_DELETE","why":"代码写在同一个参数里（带等号的长参数）"},
+    {"command":"python3","args":["-c","import shutil; shutil.rmtree('x')"],"expect":"INLINE_DELETE"},
+    {"command":"python3","args":["-c","import os; os.remove('x')"],"expect":"INLINE_DELETE"},
+    {"command":"node","args":["-e","rm -rf x"],"expect":"INLINE_DELETE","why":"代码里的 rm -rf 也是删除"},
+    {"command":"git","args":["status"],"expect":"OK","why":"git 只放 status / diff / log 三个只读子命令"},
+    {"command":"git","args":["diff"],"expect":"OK"},
+    {"command":"git","args":["log"],"expect":"OK"},
+    {"command":"git","args":["push"],"expect":"GIT_SUBCOMMAND","why":"会写远端的子命令不放"},
+    {"command":"git","args":["-c","core.pager=cat","status"],"expect":"GIT_SUBCOMMAND","why":"子命令前面不许有全局参数"},
+    {"command":"git","args":["status","--output=x"],"expect":"GIT_OPTION","why":"这个参数会写文件"},
+    {"command":"rm","args":["-rf","src"],"expect":"COMMAND_NOT_ALLOWED","why":"删除走 delete_file（挪进 .zhiqu/trash/，能恢复）"}
   ]
 }

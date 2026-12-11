@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zhiqu.service.workspace.WorkspaceExecutor;
 import com.zhiqu.service.workspace.WorkspaceGuard;
+import com.zhiqu.service.workspace.WorkspaceProperties;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -94,10 +95,27 @@ class WorkspaceRulesConformanceTest {
     }
 
     @Test
+    @DisplayName("生产的那几份清单与共用文件是同一份：改一边，另一边当场变红")
+    void 清单是同一份() throws IOException {
+        JsonNode f = fixture();
+        WorkspaceProperties props = new WorkspaceProperties();
+        assertEquals(sorted(strings(f.path("extensions"))), sorted(props.getAllowedExtensions()),
+                "WorkspaceProperties.allowedExtensions 与共用文件里的 extensions 不一样 —— 生产白名单改了，共用文件也要改");
+        assertEquals(sorted(strings(f.path("serverCommands"))), sorted(props.getAllowedCommands()),
+                "WorkspaceProperties.allowedCommands 与共用文件里的 serverCommands 不一样");
+    }
+
+    private static List<String> sorted(List<String> list) {
+        List<String> out = new ArrayList<>(list);
+        java.util.Collections.sort(out);
+        return out;
+    }
+
+    @Test
     @DisplayName("执行：命令名与参数的结论与共用用例一致")
     void 执行() throws IOException {
         JsonNode f = fixture();
-        List<String> commands = strings(f.path("commands"));
+        List<String> commands = strings(f.path("serverCommands"));
         List<String> mismatches = new ArrayList<>();
         int checked = 0;
         for (JsonNode c : f.path("exec")) {

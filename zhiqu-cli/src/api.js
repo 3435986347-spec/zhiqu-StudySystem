@@ -194,7 +194,9 @@ export class Api {
       let data;
       try { data = raw ? JSON.parse(raw) : {}; } catch { data = { raw }; }
       if (name === 'error') { serverError = data; return; }
-      if (name !== 'start') substantive = true;
+      // 只有用户看得见的输出才算「已经出过字」：思考过程终端上不显示（quiet 模式），
+      // 把它算成已出字 = 断线后一次都不重试，用户一个字都没看到（第二百八十四轮）。
+      if (name !== 'start' && name !== 'reasoning') substantive = true;
       onEvent(name, data);
     });
     try {

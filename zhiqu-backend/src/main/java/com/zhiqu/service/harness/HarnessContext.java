@@ -1,5 +1,7 @@
 package com.zhiqu.service.harness;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -63,13 +65,15 @@ public final class HarnessContext {
         n += estimateContent(m.get("content"));
         Object calls = m.get("tool_calls");
         if (calls != null) {
-            n += estimateTokens(String.valueOf(calls));
+            // 用 JSON 序列化（第二百八十五轮）：原来用 String.valueOf —— Map 的 toString 是 {a=1}，
+            // 命令行的 JSON.stringify 是 {"a":1}，差一截。两份估算因此对不上，共享样例对拍钉不住。
+            n += estimateTokens(json(calls));
         }
         // 思考内容回传时也占窗口（第一百零八轮）
         Object thought = m.get("reasoning_content");
-        if (thought != null) n += estimateTokens(String.valueOf(thought));
+        if (thought != null) n += estimateTokens(thought instanceof String s ? s : json(thought));
         Object blocks = m.get("reasoning_blocks");
-        if (blocks != null) n += estimateTokens(String.valueOf(blocks));
+        if (blocks != null) n += estimateTokens(json(blocks));
         return n;
     }
 
@@ -94,15 +98,29 @@ public final class HarnessContext {
             for (Object p : parts) {
                 if (p instanceof Map<?, ?> part) {
                     Object type = part.get("type");
-                    if ("image_url".equals(String.valueOf(type)) || "image".equals(String.valueOf(type))) n += IMAGE_TOKENS;
+                    // image_ref 也是图（第二百八十五轮）：原来只认 image_url / image，这一形状一个 token 都不算
+                    if ("image_url".equals(String.valueOf(type)) || "image".equals(String.valueOf(type))
+                            || "image_ref".equals(String.valueOf(type))) n += IMAGE_TOKENS;
                     else if (part.get("text") != null) n += estimateTokens(String.valueOf(part.get("text")));
+                    else n += estimateTokens(json(part));   // 这种块原来一个 token 都不算，命令行算了
                 } else if (p != null) {
-                    n += estimateTokens(String.valueOf(p));
+                    n += estimateTokens(p instanceof String s ? s : json(p));
                 }
             }
             return n;
         }
-        return estimateTokens(String.valueOf(content));
+        return estimateTokens(content instanceof String s ? s : json(content));
+    }
+
+    /** 和命令行的 JSON.stringify 出同一段文字：共享样例（zhiqu-cli/test/fixtures/token-estimate.json）对拍靠它。写不出来就退回 toString（宁可粗估也不要抛）。 */
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private static String json(Object value) {
+        try {
+            return JSON.writeValueAsString(value);
+        } catch (Exception e) {
+            return String.valueOf(value);
+        }
     }
 
     /** 一张图按多少 token 算：和主流供应商对一屏截图的计费量级一致，不按 base64 长度。 */

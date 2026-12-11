@@ -47,6 +47,12 @@ test('图按张算，不按 base64 的字数算；和服务器端同一份样例
     assert.equal(estimateMessage(m), c.tokens, c.name);
   }
   assert.equal(IMAGE_TOKENS, 1200, '和 HarnessContext.IMAGE_TOKENS 同一个数');
+  // 补齐的几种最容易漂的形状（第二百八十五轮）：少一条，对拍就少盯一种，两边就会悄悄分叉
+  for (const key of ['reasoning_content', 'reasoning_blocks', 'tool_calls', 'image_ref']) {
+    assert.ok(fx.cases.some((c) => JSON.stringify(c.message).includes(key)), `样例里没有 ${key} 这种形状`);
+  }
+  assert.ok(fx.cases.some((c) => c.message.content && typeof c.message.content === 'object' && !Array.isArray(c.message.content)),
+    '样例里没有「内容不是字符串」这种形状');
   assert.ok(estimateMessage(shot(1024 * 1024)) < 2000, '1MB 的截图原来被估成 39 万 token');
 });
 

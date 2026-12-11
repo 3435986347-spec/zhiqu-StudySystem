@@ -10,7 +10,7 @@ import { displayWidth, termSafe } from './term.js';
 const BLOCK_START = /^(#{1,6}|\||`{1,3}|[-*+](\s|$)|>|\d+[.)]|-{2,}|\*{2,}|_{3,})/;
 
 export class Markdown {
-  constructor(write, color, width = null) {
+  constructor(write, color, width = null, { indent = '' } = {}) {
     this.write = write;          // (text) => void
     this.color = color;
     this.width = width;          // () => 终端列宽；不给（管道、测试）就不管宽度
@@ -22,6 +22,29 @@ export class Markdown {
     this.inlineCode = false;
     this.pendingStar = false;
     this.wroteAnything = false;
+    // 这一段往后的行缩进几格（第二百八十二轮：模型说的话整段缩进，和「● 」后面的文字对齐）
+    this.indent = indent;
+    this.atLineStart = true;
+    this.firstLine = true;
+  }
+
+  /**
+   * 这一段的记号（模型说的话是「● 」）：写完它，这一行不再缩进（续行按 indent 对齐）。
+   * 没有记号的段（普通段落）第一行也不缩进。
+   */
+  mark(text) {
+    this.write(String(text == null ? '' : text));
+    this.wroteAnything = true;
+    this.atLineStart = false;
+    this.firstLine = false;
+  }
+
+  /** 空一行：和上一段分开。 */
+  gap() {
+    if (this.streamingParagraph) { this.closeInline(); this.streamingParagraph = false; this.line = ''; }
+    this.write('\n');
+    this.wroteAnything = true;
+    this.atLineStart = true;
   }
 
   feed(delta) {
@@ -41,7 +64,17 @@ export class Markdown {
     if (this.inCode) { this.println(this.dim('└─')); this.inCode = false; }
   }
 
-  out(s) { this.wroteAnything = true; this.write(s); }
+  out(s) {
+    if (this.atLineStart) {
+      // 续行缩进：第一行不缩进（前面有记号或者它就是第一行）
+      if (!this.firstLine && this.indent) this.write(this.indent);
+      this.firstLine = false;
+      this.atLineStart = false;
+    }
+    this.wroteAnything = true;
+    this.write(s);
+    if (s.endsWith('\n')) this.atLineStart = true;
+  }
   println(s = '') { this.out(`${s}\n`); }
   dim(s) { return this.color ? `\u001b[2m${s}\u001b[0m` : s; }
 

@@ -487,31 +487,23 @@ test('输入框开着时回答决策（含其他输入）：只剩一个输入�
   }
 });
 
-test('长命令有 Ctrl+O 提示，详情页同时看全文，返回不重放旧日志', async () => {
-  const { ui, vt, input, chunks } = tty(90, { color: true, composer: true });
+test('长命令有 Ctrl+O 提示；Ctrl+O 就地展开全文，再按一次收起', async () => {
+  const { ui, vt, input } = tty(90, { color: true, composer: true });
   ui.beginLive();
   ui.command(`运行 cd /Users/someone/Desktop/test && python3 ais-switch-zhiqu/build_providers.py ${'--x '.repeat(10)}`);
   ui.result('ok');
   ui.command(`运行 ${'npm test --reporter=spec '.repeat(8)}`);
   const screen = () => vt.lines().join('\n');
   assert.equal((screen().match(/Ctrl\+O 看全文/g) || []).length, 2, screen());
-  const main = vt.lines();
+  assert.ok(!vt.alt, '还没按就不该在备用屏');
   await type(input, '\u000f');
-  assert.ok(vt.alt, 'Ctrl+O 要切到备用屏');
-  assert.equal((screen().match(/Shell\(/g) || []).length, 2, screen());
-  assert.ok(screen().includes('build_providers.py'), screen());
+  assert.ok(!vt.alt, '详情只有就地这一条路，不切屏');
+  assert.ok(screen().includes('Shell('), '没有就地展开：' + screen());
   assert.ok((screen().match(/reporter=spec/g) || []).length >= 6, screen());
-  chunks.length = 0;
   await type(input, '\u000f');
-  assert.ok(!vt.alt);
-  assert.deepEqual(vt.lines(), main);
-  assert.ok(!chunks.join('').includes('reporter=spec'), '返回时重放了旧日志');
-  assert.equal(vt.lines().filter((l) => l.startsWith('╭')).length, 1, screen());
-  assert.equal(vt.lines().filter((l) => l.includes('ok')).length, 1, screen());
+  assert.ok(!screen().includes('Shell('), '再按一次要收起：' + screen());
   ui.close();
-});
-
-test('没有颜色时步骤前一直是 ⏺，不重画、不起定时器', () => {
+});test('没有颜色时步骤前一直是 ⏺，不重画、不起定时器', () => {
   const { ui, chunks } = tty(60);
   ui.beginLive();
   chunks.length = 0;
@@ -606,90 +598,53 @@ test('短命令原样显示，运行时能看详情，没有后台能力就不�
   ui.close();
 });
 
-test('Ctrl+O 进备用屏，Esc 回来；备用屏开着时日志不写进去', async () => {
+test('Ctrl+O 不切屏：屏幕原样，输入框里打的字也还在', async () => {
   const { ui, vt, input } = tty(70, { color: true, composer: true });
   ui.beginLive();
-  const entry = ui.startShell('sleep 10', {});
-  void entry;
-  const main = vt.lines().join('\n');
-  assert.ok(main.includes('正在运行'), main);
-  assert.ok(!vt.alt, '没进备用屏');
+  ui.command('运行 sleep 10');
+  await type(input, '还没发出去');
+  const before = vt.lines();
   await type(input, '\u000f');
-  assert.ok(vt.alt, '应该在备用屏');
-  const detail = vt.lines().join('\n');
-  assert.ok(detail.includes('sleep 10'), detail);
-  assert.ok(detail.includes('Ctrl+O'), detail);
-  // 备用屏开着时，日志里写东西应该被攒着
-  const before = vt.lines().join('\n');
-  ui.line('这行不能进备用屏');
-  assert.equal(vt.lines().join('\n'), before, '备用屏开着时有输出写进去了');
-  await type(input, '\u001b');
-  await new Promise((r) => setTimeout(r, 550)); // readline 等待 Esc 是否是方向键序列的开头
-  assert.ok(!vt.alt, '没回到主屏');
-  const returned = vt.lines().join('\n');
-  assert.ok(returned.includes('这行不能进备用屏'), returned);
-  assert.equal(vt.lines().filter((l) => l.includes('这行不能进备用屏')).length, 1, returned);
+  assert.ok(!vt.alt, 'Ctrl+O 不该切到备用屏');
+  assert.equal(ui.rl.line, '还没发出去', '输入框里打的字被动了');
+  assert.ok(vt.lines().join('\n').includes('Shell('), '没有就地展开');
+  await type(input, '\u000f');
+  assert.deepEqual(vt.lines(), before, '收起之后屏幕该跟原来一样');
   ui.close();
-});
-
-test('详情页 ↑↓ 翻页，Ctrl+B 在详情页里也能转后台', async () => {
-  const { ui, vt, input } = tty(70, { color: true, composer: true });
+});test('Ctrl+B 照样能转后台（详情页没了，键还在）', async () => {
+  const { ui, input } = tty(70, { color: true, composer: true });
   ui.beginLive();
-  for (let i = 0; i < 20; i++) ui.command(`运行 echo 第${i}条命令`);
   let bged = false;
   const entry = ui.startShell('sleep 10', { onBackground: () => { bged = true; return { id: 'job-1' }; } });
   void entry;
-  ui.openDetail();
-  const before = vt.lines().join('\n');
-  // ↑ 应该让 scroll += 1
-  await type(input, '\u001b[A');
-  const after = vt.lines().join('\n');
-  assert.notEqual(after, before, '有超出一屏的命令，上键应移动');
-  await type(input, '\u001b[H');
-  assert.ok(vt.lines().join('\n').includes('第0条命令'), vt.lines().join('\n'));
-  await type(input, '\u001b[F');
-  assert.ok(vt.lines().join('\n').includes('sleep 10'), vt.lines().join('\n'));
-  // Ctrl+B
   await type(input, '\u0002');
   await new Promise((r) => setTimeout(r, 60));
-  assert.ok(bged, 'Ctrl+B 在详情页里没有转后台');
-  ui.closeDetail();
+  assert.ok(bged, 'Ctrl+B 没有转后台');
   ui.close();
-});
-
-test('窄终端的中文详情逐行不超宽，长状态与输出不会把返回提示挤出屏幕', () => {
+});test('窄终端：就地展开的那块逐行不超宽', () => {
   for (const cols of [20, 40, 80]) {
     const entry = { command: 'echo 很长的中文命令'.repeat(8), state: 'background', jobId: 'job-1', started: 0, ended: 1000, tail: ['中文输出'.repeat(20)] };
     const lines = shellDetailLines(entry, { cols });
     assert.ok(lines.every((line) => displayWidth(line) < cols), lines.join('\n'));
     const { ui, vt } = tty(cols, { composer: true });
     ui.beginLive();
-    ui.shells.push(entry);
-    ui.openDetail();
-    assert.ok(vt.lines().length <= ui.output.rows, vt.lines().join('\n'));
+    ui.command('运行 sleep 1');
+    ui.toggleLastBlock();
+    assert.ok(vt.lines().every((line) => displayWidth(line) <= cols), vt.lines().join('\n'));
     ui.close();
   }
-});
-
-test('详情页里的点击不查询主屏光标，改窗口宽度马上重排详情', async () => {
+});test('改窗口宽度：就地展开的那块跟着重排', async () => {
   const { ui, vt, chunks, resize } = tty(90, { composer: true });
   ui.beginLive();
   ui.command(`运行 echo ${'中文参数'.repeat(25)}`);
-  ui.openDetail();
+  ui.toggleLastBlock();
   chunks.length = 0;
-  let queries = 0;
-  ui.queryCursor = async () => { queries++; return { row: 10, col: 2 }; };
-  ui.onClick(3, 3);
-  await tick();
-  assert.equal(queries, 0, '详情页点击查询了主屏光标');
   const before = chunks.length;
   resize(40);
-  assert.ok(chunks.length > before, '改宽度没有刷新详情页');
-  assert.ok(vt.lines().length <= ui.output.rows, vt.lines().join('\n'));
+  assert.ok(chunks.length > before, '改宽度没有重画');
+  assert.ok(vt.lines().every((line) => displayWidth(line) <= 40), vt.lines().join('\n'));
   ui.close();
-});
-
-test('运行中的命令也能点开灰底全文，再点收回，计时刷新不会改回折起', async () => {
+});test('运行中的命令也能点开灰底全文，再点收回，计时刷新不会改回折起', async () => {
   const { ui, vt } = tty(70, { color: true, composer: true });
   ui.beginLive();
   const entry = ui.startShell(`echo ${'很长的参数'.repeat(20)}`);
@@ -707,15 +662,37 @@ test('运行中的命令也能点开灰底全文，再点收回，计时刷新�
   ui.close();
 });
 
-test('最后一条命令自然结束时，打开的详情页立刻显示结果和最新输出', () => {
+test('命令跑完了：展开着的那块立刻显示结果和最新输出', async () => {
   const { ui, vt } = tty(80, { composer: true });
   ui.beginLive();
   const entry = ui.startShell('echo 收尾');
-  ui.openDetail();
-  assert.ok(vt.lines().join('\n').includes('正在运行'));
   ui.endShell(entry, { summary: '退出码 0', output: '最终输出', exitCode: 0 });
+  ui.toggleLastBlock();
   const screen = vt.lines().join('\n');
-  assert.ok(!screen.includes('正在运行'), screen);
   assert.ok(screen.includes('退出码 0') && screen.includes('最终输出'), screen);
+  ui.close();
+});
+test('模型说的话整段重排：和工具轨迹空一行分开、● 开头、续行和 ● 后面的文字对齐', async () => {
+  const { showAnswer } = await import('../src/agent.js');   // 走生产的那条路，不是自己拼一遍
+  const { ui, vt } = tty(64, { color: false, composer: true });
+  ui.beginLive();
+  ui.step('读取 README.md');
+  ui.result('120 行');
+  showAnswer({ ui, exec: false }, '改好了：\n装好了，不用管别的。\n\n- 先装 Node 22\n- 再 npm i -g zhiqu\n');
+  await tick();
+  const lines = vt.lines();
+  const all = lines.join('\n');
+  // 工具轨迹在上，模型的话在下面，中间空一行
+  const atStep = lines.findIndex((l) => l.startsWith('\u23fa '));   // 步骤是 ⏺（空心），模型的话是 ●（实心）
+  const atAnswer = lines.findIndex((l) => l.startsWith('\u25cf '));
+  assert.ok(atStep >= 0, all);
+  assert.ok(atAnswer > atStep, all);
+  assert.equal(lines[atAnswer - 1], '', '工具轨迹和模型的话之间要空一行');
+  // 续行缩进两格，和「● 」后面的文字对齐（● 是两格宽）
+  const cont = lines.find((l) => l.includes('\u88c5\u597d\u4e86'));
+  assert.ok(cont, all);
+  assert.ok(cont.startsWith('  ') && !cont.startsWith('   '), '续行缩进两格：' + JSON.stringify(cont));
+  const item = lines.find((l) => l.includes('\u5148\u88c5 Node'));
+  assert.ok(item && item.startsWith('    '), '列表项：块的两格 + 列表自己的两格：' + JSON.stringify(item));
   ui.close();
 });

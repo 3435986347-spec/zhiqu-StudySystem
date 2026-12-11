@@ -85,31 +85,42 @@ export function acceptanceText(goal) {
  * 不写规则 —— 用户那段会话里「继续打磨黎曼」没有可判断的完成标准，核对员连拒三次才宣告卡住。
  */
 export function goalBlock(goal, { canAsk = false } = {}) {
+  // 这里只放**不会变**的东西：目标那句话 + 这类产品的底线 + 怎么停。
+  // 系统提示是缓存前缀的头 —— 改一个字，前面所有轮次的缓存全废（第二百八十四轮）。
+  // 所以会变的验收标准不进这里，走消息（goalCriteriaNote）。
+  // 目标做完了（status 不再是 active）这一段撤掉 —— 那是一辈子一次的变化，认了。
   if (!goal || goal.status !== 'active') return '';
-  const criteria = String(goal.criteria || '').trim();
   const floor = toolWebFloor(goal.text);
   return [
     '## 当前目标（最高优先级）',
     goal.text,
-    ...(criteria ? ['', `验收标准（已经定下，照它做、照它验证，不要再问）：${criteria}`] : []),
-    '',
-    ...(criteria ? [] : [
-      '开工之前先判断：这个目标有没有能判断「做完了」的标准（做到什么程度、怎么验证）？有就照着做，并用 goal_update（status=progress）把它写进 criteria。',
-      canAsk
-        ? '没有、含糊到做完了也说不清算不算达成时，先用 ask_user 问一次验收标准（给 2–4 个具体可检查的选项，标一个推荐），拿到答案后用 goal_update（status=progress）写进 criteria 再开工。只问这一次。'
-        : '没有的话这里问不了用户：自己定一个合理、可检查的标准，用 goal_update（status=progress）写进 criteria，再开工；收尾时照它验证。',
-      '',
-    ]),
     ...(floor.length ? [
-      '这类产品必须同时满足（这四条是默认底线，写 criteria 时不要删；漏了也会补进核对，缺一条就不算达成）：',
-      ...floor.map((line, i) => `${i + 1}. ${line}`),
       '',
+      '这类产品必须同时满足（这四条是默认底线，写验收标准时不要删；漏了也会补进核对，缺一条就不算达成）：',
+      ...floor.map((line, i) => `${i + 1}. ${line}`),
     ] : []),
+    '',
     '这是这段会话的「圣目标」：你做的每一步都要服务于它。不要偏题，不要半路停下来问「要不要继续」「接下来你可以……」。',
     '只有两种情况可以停，而且都要先调用 goal_update：',
     '1. 目标已经达成，并且你亲自验证过（跑过、测过、读过结果）—— status=achieved，evidence 写清楚验证了什么、结果是什么；',
     '2. 真的卡住了，缺的东西只有用户能给（需求有歧义、需要账号 / 权限 / 决定）—— status=blocked，blocker 写清楚卡在哪、需要用户做什么。',
     '其它时候一直做下去。可以随时用 status=progress 记一句进展。',
+  ].join('\n');
+}
+
+/**
+ * 验收标准那一段（模型写的、随时会变）：**不进系统提示**。
+ * 它走消息：变了就追加一条；对话压缩过再说一遍（同任务清单那套做法）。
+ */
+export function goalCriteriaNote(goal, { canAsk = false } = {}) {
+  if (!goal) return '';
+  const criteria = String(goal.criteria || '').trim();
+  if (criteria) return `验收标准（已经定下，照它做、照它验证，不要再问）：${criteria}`;
+  return [
+    '开工之前先判断：这个目标有没有能判断「做完了」的标准（做到什么程度、怎么验证）？有就照着做，并用 goal_update（status=progress）把它写进 criteria。',
+    canAsk
+      ? '没有、含糊到做完了也说不清算不算达成时，先用 ask_user 问一次验收标准（给 2–4 个具体可检查的选项，标一个推荐），拿到答案后用 goal_update（status=progress）写进 criteria 再开工。只问这一次。'
+      : '没有的话这里问不了用户：自己定一个合理、可检查的标准，用 goal_update（status=progress）写进 criteria，再开工；收尾时照它验证。',
   ].join('\n');
 }
 

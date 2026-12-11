@@ -5,13 +5,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough, Writable } from 'node:stream';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { runDirectCommand, slash } from '../src/cli.js';
+import { resumeInto, runDirectCommand, slash } from '../src/cli.js';
 import { SLASH_COMMANDS } from '../src/commands.js';
 import { Ui } from '../src/ui.js';
+import { LocalTools } from '../src/tools/local.js';
 import { Vt } from './vt.js';
-import { fakeUi, tmpdir } from './helpers.js';
+import { fakeApi, fakeUi, tmpdir } from './helpers.js';
 import { SessionStore } from '../src/session.js';
 
 const MODELS = [{ id: 1, label: '模型甲', modelName: 'a', toolCalling: true }];
@@ -372,4 +374,183 @@ test('/diff：不是 git 仓库就说清楚，不装作有改动', async () => {
   const ctx = base();
   await slash(ctx, '/diff');
   assert.match(ctx.ui.text(), /不是 git 仓库|没有改动/, ctx.ui.text());
+});
+
+// ── 第 5 步剩下的：/batch ─────────────────────────────────────────────────
+
+/** 一个真的 git 仓库（有提交），给 /batch 和 /diff 用。 */
+function gitRepo() {
+  const dir = tmpdir();
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'one\n');
+  execFileSync('git', ['init'], { cwd: dir });
+  execFileSync('git', ['add', '.'], { cwd: dir });
+  execFileSync('git', ['-c', 'user.email=a@b', '-c', 'user.name=t', 'commit', '-m', 'x'], { cwd: dir });
+  return dir;
+}
+
+test('/batch：不是 git 仓库就说清楚（worktree 要 git）', async () => {
+  const ctx = base();
+  ctx.agents = { spawn: () => ({ content: 'ok' }) };
+  await slash(ctx, '/batch 把登录改成短信验证码');
+  assert.match(ctx.ui.text(), /不是 git 仓库|找不到 git/, ctx.ui.text());
+});
+
+test('/batch：先把计划摆出来给用户看，批准之前一件都不做', async () => {
+  const ctx = base();
+  ctx.root = gitRepo();
+  ctx.local.root = ctx.root;
+  ctx.api = fakeApi([{ text: '[{"title":"改登录表单","task":"把登录表单改成短信验证码"},{"title":"补一条判据","task":"给新登录方式补一条判据"}]' }]);
+  ctx.agents = { spawn: () => ({ content: 'ok' }) };
+  let asked = '';
+  ctx.ui.ask = async (q) => { asked = q; return 'n'; };
+  await slash(ctx, '/batch 把登录改成短信验证码');
+  const all = ctx.ui.text();
+  assert.match(all, /拆成 2 件/, all);
+  assert.match(all, /改登录表单/, all);
+  assert.match(asked, /开始做吗/, '没有问用户批准');
+  assert.ok(!fs.existsSync(path.join(ctx.root, '.zhiqu', 'batch')), '没批准却建了 worktree');
+});
+
+test('/batch：批准了就在 git 仓库里建 worktree、每个派一个子 agent', async () => {
+  const ctx = base();
+  ctx.root = gitRepo();
+  ctx.local.root = ctx.root;
+  ctx.api = fakeApi([{ text: '[{"title":"改登录表单","task":"把登录表单改成短信验证码"},{"title":"补一条判据","task":"给新登录方式补一条判据"}]' }]);
+  const spawned = [];
+  ctx.agents = { spawn: (parent, args) => { spawned.push({ parent, args }); return { content: 'ok' }; } };
+  ctx.ui.ask = async () => 'y';
+  await slash(ctx, '/batch 把登录改成短信验证码');
+  const all = ctx.ui.text();
+  assert.equal(spawned.length, 2, `派出去的子 agent 不对：${all}`);
+  assert.equal(spawned[0].args.role, 'worker');
+  assert.match(spawned[0].args.task, /短信验证码/);
+  // 每个子 agent 的工作区根就是它自己的 worktree（互不干扰）
+  const dirs = spawned.map((s) => s.parent.root);
+  assert.equal(new Set(dirs).size, 2, '两个子 agent 共用了同一个目录');
+  for (const d of dirs) assert.ok(fs.existsSync(d), `worktree 不在：${d}`);
+  assert.match(all, /分支 zhiqu\/batch-/, all);
+  // worktree 得真的在 git 里登记着
+  const list = execFileSync('git', ['worktree', 'list'], { cwd: ctx.root, encoding: 'utf8' });
+  assert.ok(list.includes('.zhiqu/batch'), `worktree 没登记上：${list}`);
+});
+
+test('/batch：模型没给出可用的 JSON 就照实说，不硬做', async () => {
+  const ctx = base();
+  ctx.root = gitRepo();
+  ctx.local.root = ctx.root;
+  ctx.api = fakeApi([{ text: '我拆不出来。' }]);
+  ctx.agents = { spawn: () => ({ content: 'ok' }) };
+  ctx.ui.ask = async () => 'y';
+  await slash(ctx, '/batch 随便一件事');
+  assert.match(ctx.ui.text(), /没拆出来/, ctx.ui.text());
+});
+
+test('/batch clean：把上一批的 worktree 收掉', async () => {
+  const ctx = base();
+  ctx.root = gitRepo();
+  ctx.local.root = ctx.root;
+  execFileSync('git', ['worktree', 'add', '-b', 'zhiqu/batch-x', '.zhiqu/batch/x', 'HEAD'], { cwd: ctx.root });
+  await slash(ctx, '/batch clean');
+  assert.match(ctx.ui.text(), /收掉了|没有要收/, ctx.ui.text());
+  const list = execFileSync('git', ['worktree', 'list'], { cwd: ctx.root, encoding: 'utf8' });
+  assert.ok(!list.includes('.zhiqu/batch'), `worktree 还在：${list}`);
+});
+
+test('/batch：子 agent 关着就说清楚（不能悄悄做一半）', async () => {
+  const ctx = base();
+  ctx.root = gitRepo();
+  ctx.local.root = ctx.root;
+  ctx.agents = null;
+  await slash(ctx, '/batch 随便一件事');
+  assert.match(ctx.ui.text(), /子 agent 关着/, ctx.ui.text());
+});
+
+test('/batch：同时能跑几个是上限，超出的那几件说清楚，不悄悄吞掉', async () => {
+  const ctx = base();
+  ctx.root = gitRepo();
+  ctx.local.root = ctx.root;
+  const four = '[{"title":"一","task":"做一"},{"title":"二","task":"做二"},{"title":"三","task":"做三"},{"title":"四","task":"做四"}]';
+  ctx.api = fakeApi([{ text: four }]);
+  const spawned = [];
+  ctx.agents = {
+    limits: { maxConcurrent: 3 },
+    turnSpawned: 5,
+    spawn: (parent, args) => { spawned.push(args); return { content: 'ok' }; },
+  };
+  ctx.ui.ask = async () => 'y';
+  await slash(ctx, '/batch 一件事');
+  const all = ctx.ui.text();
+  assert.match(all, /同时最多跑 3 个子 agent/, all);
+  assert.equal(spawned.length, 3, '超出的那几件被悄悄吞掉了');
+});
+
+// ── 第 6 步：/add-dir（多工作区目录）─────────────────────────────────────
+
+/** 一个带真的 LocalTools 的会话（/add-dir 要往里加目录）。 */
+function baseWithTools() {
+  const ctx = base();
+  const root = tmpdir();
+  ctx.root = root;
+  ctx.local = new LocalTools({ root });
+  ctx.local.jobs = { running: () => [], list: () => [] };
+  return ctx;
+}
+
+test('/add-dir：把一个目录加进来（只读），并说清楚加了什么', async () => {
+  const ctx = baseWithTools();
+  const extra = tmpdir();
+  await slash(ctx, `/add-dir ${extra}`);
+  const all = ctx.ui.text();
+  assert.match(all, /加进来了/, all);
+  assert.match(all, /只读/, all);
+  assert.equal(ctx.local.extraRoots().length, 1);
+  assert.equal(ctx.local.extraRoots()[0].writable, false);
+});
+
+test('/add-dir --write：那一个目录才能写（写工作区外面是用户明说的）', async () => {
+  const ctx = baseWithTools();
+  const extra = tmpdir();
+  await slash(ctx, `/add-dir ${extra} --write`);
+  assert.equal(ctx.local.extraRoots()[0].writable, true);
+  assert.match(ctx.ui.text(), /可读可写/);
+});
+
+test('/add-dir 不带参数：列出现在能访问哪些目录', async () => {
+  const ctx = baseWithTools();
+  await slash(ctx, '/add-dir');
+  assert.match(ctx.ui.text(), /还没有加别的目录/);
+  const extra = tmpdir();
+  await slash(ctx, `/add-dir ${extra}`);
+  await slash(ctx, '/add-dir');
+  assert.match(ctx.ui.text(), /加进来的目录/);
+});
+
+test('/add-dir --rm：把它去掉', async () => {
+  const ctx = baseWithTools();
+  const extra = tmpdir();
+  await slash(ctx, `/add-dir ${extra}`);
+  assert.equal(ctx.local.extraRoots().length, 1);
+  await slash(ctx, `/add-dir --rm ${extra}`);
+  assert.equal(ctx.local.extraRoots().length, 0);
+  assert.match(ctx.ui.text(), /去掉了/);
+});
+
+test('/add-dir：加进来的目录记进会话，续接时还在', async () => {
+  const ctx = baseWithTools();
+  const extra = tmpdir();
+  await slash(ctx, `/add-dir ${extra}`);
+  const meta = ctx.store.load(ctx.session.id).meta;
+  assert.ok(Array.isArray(meta.extraRoots) && meta.extraRoots.length === 1, JSON.stringify(meta.extraRoots));
+  // 换一段会话接着做：那些目录还在
+  const next = baseWithTools();
+  next.store = ctx.store;
+  resumeInto(next, ctx.session.id);
+  assert.equal(next.local.extraRoots().length, 1, '续接时加进来的目录没了');
+});
+
+test('/add-dir：不存在的目录照实说', async () => {
+  const ctx = baseWithTools();
+  await slash(ctx, '/add-dir /tmp/这个目录不存在-xyz');
+  assert.match(ctx.ui.text(), /不在/);
+  assert.equal(ctx.local.extraRoots().length, 0);
 });

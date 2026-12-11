@@ -159,14 +159,19 @@ function seatbeltProfile({ policy, network, toolchains, gitRoots, repoChain, sec
   return { text: rules.join('\n'), params };
 }
 
-function bwrapArgs({ root, cwd, policy, network, toolchains, gitRoots, repoChain, secrets, privateDir, sockets = [] }) {
+function bwrapArgs({ root, cwd, policy, network, toolchains, gitRoots, repoChain, secrets, privateDir, home = '', sockets = [] }) {
   const args = ['--die-with-parent', '--new-session', '--unshare-all'];
   if (network !== 'off') args.push('--share-net');   // bwrap 分不出本机和外网：local 也只能全放（说明里写着）
   args.push('--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc');
   // /run 换成空的（第二百一十三轮，M11）：只读挂载挡不住 connect() —— 真 Ubuntu 上 mysql、dbus、snapd 的 socket 原来都连得上，
   // 有 Docker 的机器上 docker.sock 也是（连上就等于宿主机 root）。/var/run 是 /run 的软链，一起盖住。
   // 联网要的 DNS：/etc/resolv.conf 在 systemd-resolved 的机器上指向 /run/systemd/resolve，那一份挂回来（只读，里面没有 socket 能用：解析走的是 127.0.0.53 的 UDP）
-  for (const dir of ['/home', '/root', '/tmp', '/var/tmp', '/run', '/mnt', '/media']) {
+  // 家目录单独挡（第二百八十五轮，P2-2）：原来只靠「/home、/root 这两个目录名」的约定 ——
+  // 家目录在别处（/data/users/x、/srv/home、/Users/…）时，沙箱里读得到用户的家目录（~/.ssh、~/.aws、令牌）。
+  // 换成空的 tmpfs。工作区、工具链那几处是后面重新挂上去的：bwrap 的挂载按顺序来，后面的盖前面的。
+  const hidden = ['/home', '/root', '/tmp', '/var/tmp', '/run', '/mnt', '/media'];
+  if (home && home !== '/' && fs.existsSync(home)) hidden.push(home);
+  for (const dir of hidden) {
     if (fs.existsSync(dir)) args.push('--tmpfs', dir);
   }
   if (network !== 'off') args.push('--ro-bind-try', '/run/systemd/resolve', '/run/systemd/resolve');
@@ -225,7 +230,7 @@ export function sandboxedLaunch(box, { command, root, cwd, policy = WORKSPACE_WR
     const defines = Object.entries({ ...params, ROOT: realRoot, PRIVATE: priv, HOME: realHome }).flatMap(([k, v]) => ['-D', `${k}=${v}`]);
     return { binary: box.binary, args: [...defines, '-p', text, shell, '-c', reapJobs(command)], env: extra };
   }
-  const { args, placeholders } = bwrapArgs({ root: realRoot, cwd: real(cwd), policy, network, toolchains, gitRoots, repoChain, secrets, privateDir: priv, sockets });
+  const { args, placeholders } = bwrapArgs({ root: realRoot, cwd: real(cwd), policy, network, toolchains, gitRoots, repoChain, secrets, privateDir: priv, home: realHome, sockets });
   const full = [...args, '--', shell, '-c', reapJobs(command)];
   // 工作区绑成了单独的挂载点，git 往上找仓库碰到挂载边界就停（「not a git repository … up to mount point」）：工作区是仓库子目录时什么 git 都跑不了
   extra.GIT_DISCOVERY_ACROSS_FILESYSTEM = '1';
@@ -505,13 +510,17 @@ export function directWriteRefusal(command, root) {
 }
 
 /** 给人和模型看的一句话：现在关在什么里面。 */
-export function describeBoundary({ policy = WORKSPACE_WRITE, network = 'off', hosted = false, direct = false } = {}) {
+export function describeBoundary({ policy = WORKSPACE_WRITE, network = 'off', hosted = false, direct = false, kind = '' } = {}) {
   if (direct) return 'Windows 本机直接运行，不是系统沙箱；能联网。auto 档能写工作区；只读档不执行写文件。命令里写明的工作区外路径、以及 .git / .zhiqu，会被拒绝。程序自己算出来的路径挡不住。改代码仍用草稿工具，shell 用来跑测试和构建';
   if (hosted) {
     return `服务器上的隔离环境，工作目录是 ${HOSTED_WORK}（就是工作区）；${policy === READ_ONLY ? '工作区只读，只能写 /tmp' : '只能写工作区和 /tmp'}；${network === 'off' ? '不能联网' : '能联网'}；只有系统目录，读不到别的文件；`
       + '一条命令最多 60 秒，内存和进程数有限，超了会被杀；不能起后台进程（background 用不了）；每条命令是一个新的 bash，/tmp 也不留到下一条（要留的放工作区）';
   }
   const write = policy === READ_ONLY ? '只读（只能写临时目录 $TMPDIR）' : '能写工作区（.git、.zhiqu 除外）和临时目录 $TMPDIR，别处都不能写';
-  const net = network === 'on' ? '能联网' : network === 'local' ? '只能连本机' : '不能联网（连本机也不行）';
+  // local：bwrap 分不出本机和外网（它只有「开 / 关」两档），所以那一档其实等于能联网 ——
+  // 说成「只能连本机」是骗模型（第二百八十四轮）。
+  const net = network === 'on' ? '能联网'
+    : network === 'local' ? (kind === 'bwrap' ? '这一档等于能联网（bwrap 分不出本机和外网）' : '只能连本机')
+    : '不能联网（连本机也不行）';
   return `${write}；${net}；家目录下除了工具链都读不到；临时文件放 $TMPDIR，不要放 /tmp；起不了浏览器（用 preview_page）；每条命令是一个新的 bash，cd、变量留不到下一条，& 起的进程随命令结束（要一直跑用 background: true）`;
 }

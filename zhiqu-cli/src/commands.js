@@ -32,6 +32,8 @@ export const SLASH_COMMANDS = [
   { name: '/fork', args: '[名字]', desc: '复制成一段新会话接着做（原来的还在，/resume 能回去）' },
   { name: '/branch', args: '[名字]', desc: '从这一刻分叉出一条新会话（/fork 的别名）' },
   { name: '/loop', args: '<分钟> <要做的事>', desc: '每隔几分钟把这句话再发一次（/loop stop 停掉）' },
+  { name: '/batch', args: '<要做的事>', desc: '拆成几件并行做：每一件一个 worktree、一个子 agent（/batch clean 收掉 worktree）' },
+  { name: '/add-dir', args: '<路径> [--write|--rm]', desc: '再加一个目录进来：能读能搜（--write 才让它写；--rm 去掉）' },
   { name: '/clear', desc: '开一段新会话（/new 的别名）' },
   { name: '/memory', args: '[rm <编号>]', desc: '项目笔记：zhiqu 在这个项目里自己记的约定、坑、地图（.zhiqu/memory/，不进 git）' },
   { name: '/state', desc: '工作状态：清单、做完的、定过的事、改过和新建的文件（压缩和重启都不丢的那一份）' },

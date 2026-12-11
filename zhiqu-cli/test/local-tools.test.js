@@ -293,14 +293,19 @@ test('read_file：只读中间一段时，开头那条不说（第 1 行不在�
 
 // 第八十七轮（用户 2026-10-31：「还有第二、第三点也都能用」）：命令行放开行内代码和 git 的只读子命令
 test('运行：行内代码放开（python3 -c、node -e —— 整条命令照样摆在终端里），git 只认 status / diff / log', () => {
-  const { t } = tools();
+  const { root, t } = tools();
+  // 行内代码只在**有系统沙箱**时放开（第二百八十四轮）：没沙箱时那行代码是在用户权限下跑的，
+  // 参数检查看不到代码字符串里的路径（~/.ssh、~/.aws…）。
+  const sandboxed = new LocalTools({ root, sandbox: { kind: 'seatbelt' } });
   for (const [command, args] of [['node', ['-e', 'console.log(1)']], ['python3', ['-c', 'print(1)']], ['node', ['-pe', '1+1']], ['python3', ['-Bc', 'print(1)']]]) {
-    const prep = t.prepareRun({ command, args });
+    const prep = sandboxed.prepareRun({ command, args });
     if (prep.error && /找不到命令/.test(prep.error)) continue;   // 这台机器上没装的跳过（规则在找命令之前判）
     assert.equal(prep.error, undefined, `${command} ${args.join(' ')}：${prep.error}`);
   }
-  assert.ok(t.commands.includes('git'), '默认清单里没有 git');
-  for (const sub of ['status', 'diff', 'log']) assert.equal(t.prepareRun({ command: 'git', args: [sub] }).error, undefined, 'git ' + sub);
+  // 没有系统沙箱时：行内代码不放（那是唯一真正的安全判定：只跑用户看得到的文件）
+  assert.match(t.prepareRun({ command: 'node', args: ['-e', 'console.log(1)'] }).error || '', /不接受行内代码参数/, '没有沙箱却放开了行内代码');
+  assert.ok(sandboxed.commands.includes('git'), '默认清单里没有 git');
+  for (const sub of ['status', 'diff', 'log']) assert.equal(sandboxed.prepareRun({ command: 'git', args: [sub] }).error, undefined, 'git ' + sub);
   const refused = [
     [['push'], /只能跑 git 的 status \/ diff \/ log/], [['stash'], /只能跑/], [['checkout', '.'], /只能跑/], [[], /只能跑/],
     [['-c', 'core.pager=x', 'log'], /只能跑/], [['-C', 'sub', 'status'], /只能跑/], [['--git-dir=x', 'status'], /只能跑/],
@@ -308,9 +313,9 @@ test('运行：行内代码放开（python3 -c、node -e —— 整条命令照�
     [['diff', '--textconv'], /--textconv/], [['log', '--show-signature'], /--show-signature/],
     [['diff', '/etc/passwd'], /绝对路径/], [['log', '../x'], /跳出工作区/],
   ];
-  for (const [args, re] of refused) assert.match(t.prepareRun({ command: 'git', args }).error || '（没拒）', re, 'git ' + args.join(' '));
-  assert.equal(t.prepareRun({ command: 'git', args: ['diff', '--output-indicator-new=+'] }).error, undefined, '--output-indicator-new 是正经参数');
-  assert.match(t.prepareRun({ command: 'npm', args: ['exec', 'x'] }).error, /下载并运行别人的包/, 'npm exec 照旧拒');
+  for (const [args, re] of refused) assert.match(sandboxed.prepareRun({ command: 'git', args }).error || '（没拒）', re, 'git ' + args.join(' '));
+  assert.equal(sandboxed.prepareRun({ command: 'git', args: ['diff', '--output-indicator-new=+'] }).error, undefined, '--output-indicator-new 是正经参数');
+  assert.match(sandboxed.prepareRun({ command: 'npm', args: ['exec', 'x'] }).error, /下载并运行别人的包/, 'npm exec 照旧拒');
 });
 
 test('git 真的跑：工作区里带的 .gitconfig、.gitattributes 叫不起别的程序（fsmonitor / clean 过滤器 / 外部 diff）；status / diff / log 照常出结果', async (ctx) => {
@@ -367,12 +372,12 @@ test('工作区里面的绝对路径照收（文件、目录、cwd、工作区�
   assert.equal(t.prepareEdit({ path: abs('src/a.js'), old_string: 'x', new_string: 'y' }).rel, 'src/a.js');
   assert.match(t.listFiles({ path: abs('src') }).content, /a\.js/);
   assert.match(t.search({ query: 'x', path: abs('src') }).content, /a\.js:1/);
-  assert.equal(t.prepareRun({ command: 'node', args: ['-e', '1'], cwd: root }).cwdRel, '.');
-  assert.equal(t.prepareRun({ command: 'node', args: ['-e', '1'], cwd: abs('src') }).cwdRel, 'src');
+  assert.equal(t.prepareRun({ command: 'node', args: ['script.js'], cwd: root }).cwdRel, '.');
+  assert.equal(t.prepareRun({ command: 'node', args: ['script.js'], cwd: abs('src') }).cwdRel, 'src');
   assert.equal(t.prepareDelete({ path: abs('src/a.js') }).rel, 'src/a.js');
   // 外面
   assert.match(t.readFile({ path: '/etc/hosts' }).error, /超出了工作区范围/);
-  assert.match(t.prepareRun({ command: 'node', args: ['-e', '1'], cwd: path.dirname(root) }).error, /工作目录不可用/);
+  assert.match(t.prepareRun({ command: 'node', args: ['script.js'], cwd: path.dirname(root) }).error, /工作目录不可用/);
   const sibling = root + '-sibling/x.js';
   assert.ok(t.readFile({ path: sibling }).error.includes(sibling), '前缀相同的兄弟目录不算在里面：照旧拒，报错里是模型给的那条原路径');
   // 根是经过软链给的（macOS 上 /tmp 就是 /private/tmp）：按给的写法传绝对路径也认

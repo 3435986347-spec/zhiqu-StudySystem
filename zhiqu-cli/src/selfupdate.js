@@ -32,8 +32,8 @@ export function npmEnv(env = process.env) {
 /** 跑一次 npm，拿回 { code, out, err }。run 可以换成桩（测试用） */
 // killAfterMs：本机 npm 子进程最多跑多久（装包慢），到点杀掉。不是对服务器的请求超时 —— 不叫 timeoutMs：
 // IdempotencyLockSpanTest 把命令行里的 timeoutMs 都当成请求超时，拿来算服务器要把幂等结果留多久（第一百二十六轮漏跑后端全量，这里红着提交了）
-export function runNpm(args, { env = process.env, platform = process.platform, killAfterMs = 300_000, inherit = false } = {}) {
-  const binary = resolveOnPath('npm', env, platform);
+export function runNpm(args, { env = process.env, platform = process.platform, killAfterMs = 300_000, inherit = false, binary: wanted = null } = {}) {
+  const binary = wanted || resolveOnPath('npm', env, platform);
   if (!binary) return Promise.resolve({ code: -1, out: '', err: '找不到 npm（装 Node.js 时会一起装上）' });
   const plan = planLaunch({ command: 'npm', binary, args, platform });
   if (plan.error) return Promise.resolve({ code: -1, out: '', err: plan.error });
@@ -70,12 +70,82 @@ export function isGlobalInstall(globalRoot, packageRoot = PACKAGE_ROOT) {
 const tail = (s, n = 1200) => { const t = String(s || '').trim(); return t.length > n ? `…${t.slice(-n)}` : t; };
 
 /**
+ * 跑着的那一份是哪个 npm 装出来的：它自己那个前缀里的 npm（第二百八十七轮）。
+ *
+ * 机器上可能有两个 npm（homebrew 的、用户自己装到 ~/.local/node 的）。npm 的全局前缀是按**跑它的那个 node**
+ * 算的，不是按它自己在哪儿 —— 所以 PATH 上那个 npm 的 `npm root -g` 说的可能是另一处。
+ * 原来更新时问的是 PATH 上那个 npm：装到别的前缀去了，正在跑的这份纹丝不动（用户 2026-12-11 撞上：
+ * `npm i -g zhiqu@1.3.0` 装完了，`zhiqu` 还是 1.1.2）。
+ *
+ * 办法：从正在跑的这份所在的位置往上找，找到带 `bin/npm` 的那一层 —— 那就是它自己的前缀。
+ */
+export function owningNpm(packageRoot = PACKAGE_ROOT, { exists = fs.existsSync, platform = process.platform } = {}) {
+  let dir = path.resolve(packageRoot);
+  for (let i = 0; i < 5; i++) {
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+    const bin = platform === 'win32' ? path.join(dir, 'npm.cmd') : path.join(dir, 'bin', 'npm');
+    if (exists(bin)) return { prefix: dir, npm: bin };
+  }
+  return null;
+}
+
+/** 用某个指定的 npm（不靠 PATH 上那个）。 */
+export function npmAtPrefix(binary, { env = process.env, platform = process.platform } = {}) {
+  return (args, opts = {}) => runNpm(args, { ...opts, env, platform, binary });
+}
+
+/**
+ * PATH 上别的 zhiqu —— 它们会盖住正在跑的这份（谁排在前面，新开的终端跑谁）。
+ * 返回 [{ path, version, ahead }]：ahead = 它排在正在跑的那一份前面。
+ */
+export function otherCopiesOnPath({ packageRoot = PACKAGE_ROOT, env = process.env, platform = process.platform } = {}) {
+  const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+  const mine = real(packageRoot);
+  const sep = platform === 'win32' ? ';' : ':';
+  const names = platform === 'win32' ? ['zhiqu.cmd', 'zhiqu'] : ['zhiqu'];
+  const dirs = String(env.PATH || '').split(sep).filter(Boolean);
+  const found = [];
+  let mineAt = -1;
+  dirs.forEach((dir, index) => {
+    for (const name of names) {
+      const bin = path.join(dir, name);
+      let st = null;
+      try { st = fs.lstatSync(bin); } catch { continue; }
+      if (!st.isFile() && !st.isSymbolicLink()) continue;
+      const pkgRoot = path.dirname(path.dirname(real(bin)));   // <pkg>/bin/zhiqu.js → <pkg>
+      let version = null;
+      try { version = JSON.parse(fs.readFileSync(path.join(pkgRoot, 'package.json'), 'utf8')).version || null; } catch { /* 认不出 */ }
+      if (real(pkgRoot) === mine) { mineAt = index; continue; }
+      found.push({ path: bin, version, ahead: mineAt < 0 || index < mineAt });
+    }
+  });
+  return found;
+}
+
+/**
  * zhiqu update。返回退出码：0 已是最新 / 更新好了；1 没更新成（说了为什么、怎么办）。
  * npm：跑 npm 的函数（测试换成桩），签名同 runNpm。
  */
-export async function selfUpdate({ write = (s) => process.stdout.write(s), npm = runNpm, current = VERSION, packageRoot = PACKAGE_ROOT } = {}) {
+/** PATH 上还有别的 zhiqu 时说清楚：谁排在前面、版本是几。 */
+function copiesNotice(others) {
+  if (!others || !others.length) return '';
+  const list = others.map((o) => `${o.path}（${o.version || '版本认不出'}）`).join('、');
+  const ahead = others.filter((o) => o.ahead);
+  return `PATH 上还有另一份 zhiqu：${list}。`
+    + (ahead.length
+      ? '它排在前面 —— 新开的终端跑的是那一份；zsh 里 hash -r 可以立刻换过来。\n'
+      : '现在跑的还是这一份。\n');
+}
+
+export async function selfUpdate({ write = (s) => process.stdout.write(s), npm = runNpm, current = VERSION, packageRoot = PACKAGE_ROOT, npmAt = npmAtPrefix, env = process.env, platform = process.platform } = {}) {
   write(`现在是 ${current}，去 npm 上看最新版…\n`);
-  const view = await npm(['view', PACKAGE, 'version']);
+  // 问哪个 npm：要问「装上正在跑的这一份的那个 npm」（第二百八十七轮）—— 机器上可能有两个 npm 前缀，
+  // 问错一个就装到别处去了，正在跑的这份纹丝不动。
+  const owner = owningNpm(packageRoot, { platform });
+  const runner = owner ? npmAt(owner.npm, { env, platform }) : npm;
+  const view = await runner(['view', PACKAGE, 'version']);
   const latest = String(view.out || '').trim().split('\n').pop().trim();
   if (view.code !== 0 || !/^\d+\.\d+\.\d+/.test(latest)) {
     write(`问不到 npm 上的版本：${tail(view.err || view.out) || `npm 退出码 ${view.code}`}\n网络不通或者 npm 的源配错了；也可以自己跑：npm i -g ${PACKAGE}\n`);
@@ -85,14 +155,15 @@ export async function selfUpdate({ write = (s) => process.stdout.write(s), npm =
     write(compareVersions(current, latest) === 0 ? `已经是最新版（${current}）。\n` : `npm 上最新的是 ${latest}，你这一份（${current}）不比它旧，不用更新。\n`);
     return 0;
   }
-  const root = await npm(['root', '-g']);
+  const root = await runner(['root', '-g']);
   if (!isGlobalInstall(root.code === 0 ? root.out : '', packageRoot)) {
     write(`npm 上有 ${latest}，但这一份 zhiqu 不是 npm 全局装的（在 ${packageRoot}），不替你动它。\n`
-      + `是源码目录（npm link）就 git pull；要换成 npm 上的版本：npm i -g ${PACKAGE}@${latest}\n`);
+      + `是源码目录（npm link）就 git pull；要换成 npm 上的版本：npm i -g ${PACKAGE}@${latest}\n`
+      + copiesNotice(otherCopiesOnPath({ packageRoot, env, platform })));
     return 1;
   }
-  write(`更新到 ${latest}：npm i -g ${PACKAGE}@${latest}\n`);
-  const install = await npm(['install', '-g', `${PACKAGE}@${latest}`], { inherit: true });
+  write(`更新到 ${latest}：${owner ? owner.npm : 'npm'} install -g ${PACKAGE}@${latest}\n`);
+  const install = await runner(['install', '-g', `${PACKAGE}@${latest}`], { inherit: true });
   if (install.code !== 0) {
     const denied = /EACCES|EPERM|permission denied/i.test(`${install.err}${install.out}`);
     write(`没装上（npm 退出码 ${install.code}）。${denied
@@ -108,5 +179,6 @@ export async function selfUpdate({ write = (s) => process.stdout.write(s), npm =
     return 1;
   }
   write(`✓ 已更新：${current} → ${latest}\n`);
+  write(copiesNotice(otherCopiesOnPath({ packageRoot, env, platform })));
   return 0;
 }

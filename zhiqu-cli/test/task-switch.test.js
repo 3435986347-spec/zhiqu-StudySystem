@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runGoal, runTurn, systemText, SUMMARY_EFFORT, switchTask, taskSwitchFloor } from '../src/agent.js';
 import { estimateMessages, minClear, softLimit } from '../src/compact.js';
-import { applyGoalUpdate, goalBlock, newGoal, verificationMaterial } from '../src/goal.js';
+import { applyGoalUpdate, goalBlock, goalCriteriaNote, newGoal, verificationMaterial } from '../src/goal.js';
 import { SUMMARY_PREFIX } from '../src/origins.js';
 import { SessionStore } from '../src/session.js';
 import { LocalTools } from '../src/tools/local.js';
@@ -122,11 +122,15 @@ test('命令行自己补的一轮（origin system）、子 agent：不问', asyn
 
 test('目标提示：没有验收标准时让模型自己判断；能问就 ask_user 问一次，问不了自己定；定下来就置顶、不再问', () => {
   const g = newGoal('继续打磨黎曼');
-  assert.match(goalBlock(g, { canAsk: true }), /先判断：这个目标有没有能判断「做完了」的标准[\s\S]*先用 ask_user 问一次验收标准（给 2–4 个具体可检查的选项，标一个推荐）/);
-  assert.match(goalBlock(g, { canAsk: false }), /这里问不了用户：自己定一个合理、可检查的标准/);
-  assert.ok(!goalBlock(g, { canAsk: false }).includes('ask_user'));
+  // 验收标准不在系统提示里（改了会废掉缓存前缀，第二百八十四轮）：它走消息
+  assert.match(goalCriteriaNote(g, { canAsk: true }), /先判断：这个目标有没有能判断「做完了」的标准[\s\S]*先用 ask_user 问一次验收标准（给 2–4 个具体可检查的选项，标一个推荐）/);
+  assert.match(goalCriteriaNote(g, { canAsk: false }), /这里问不了用户：自己定一个合理、可检查的标准/);
+  assert.ok(!goalCriteriaNote(g, { canAsk: false }).includes('ask_user'));
+  // 系统提示里只有不会变的那部分：目标那句话 + 怎么停 + 底线
+  assert.match(goalBlock(g, { canAsk: true }), /继续打磨黎曼/);
+  assert.ok(!goalBlock(g, { canAsk: true }).includes('验收标准（已经定下'), '验收标准不许进系统提示：它会变');
   assert.match(applyGoalUpdate(g, { status: 'progress', summary: '定了标准', criteria: '六幕都能滚动切换；手机 390px 不横滚；控制台 0 报错' }), /已记下验收标准/);
-  const pinned = goalBlock(g, { canAsk: true });
+  const pinned = goalCriteriaNote(g, { canAsk: true });
   assert.match(pinned, /验收标准（已经定下，照它做、照它验证，不要再问）：六幕都能滚动切换/);
   assert.ok(!pinned.includes('ask_user'), '定下来就不再叫它去问');
   assert.match(verificationMaterial(g, []), /【验收标准】\n六幕都能滚动切换/);
@@ -137,9 +141,11 @@ test('目标提示：没有验收标准时让模型自己判断；能问就 ask_
 
 test('系统提示里的说法跟着「这里能不能问」走：交互的终端说 ask_user，exec / 子 agent 说自己定', () => {
   const ctx = ctxWith([], { goal: '继续打磨黎曼', decide: async () => ({ answers: [] }) });
-  assert.match(systemText(ctx), /先用 ask_user 问一次验收标准/);
+  // 这两句话现在不在系统提示里（会变）：它们走消息（goalCriteriaNote）
+  assert.ok(!systemText(ctx).includes('ask_user'), '会变的内容不进系统提示');
+  assert.match(goalCriteriaNote(ctx.goal, { canAsk: true }), /先用 ask_user 问一次验收标准/);
   ctx.exec = true;
-  assert.match(systemText(ctx), /这里问不了用户：自己定/);
+  assert.match(goalCriteriaNote(ctx.goal, { canAsk: false }), /这里问不了用户：自己定/);
 });
 
 test('整条走一遍：模型问验收标准 → 用户选 → 记进目标 → 核对员照它核对', async () => {

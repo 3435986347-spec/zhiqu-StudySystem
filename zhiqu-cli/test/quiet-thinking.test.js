@@ -8,6 +8,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough, Writable } from 'node:stream';
+import fs from 'node:fs';
+import path from 'node:path';
 import { runTurn } from '../src/agent.js';
 import { replayTranscript } from '../src/replay.js';
 import { SessionStore } from '../src/session.js';
@@ -325,9 +327,12 @@ test('要推「清单没做完」的那条回复先不当结论打出来，只�
 // 第九十轮：命令输出原来只给最后 8 行、也不说前面还有 —— git diff 只看得到最后一段
 test('命令输出多了：终端里给开头 3 行 + 结尾 5 行，中间说省掉几行；少的照常全给', async () => {
   const root = tmpdir();
+  // 命令写成文件再跑：没有系统沙箱时行内代码不放开（第二百八十四轮）
+  fs.writeFileSync(path.join(root, 'lines.js'), 'for (let i = 1; i <= 20; i++) console.log("line" + i)\n');
+  fs.writeFileSync(path.join(root, 'two.js'), 'console.log("a"); console.log("b")\n');
   const ctx = makeCtx({ root, replies: [
-    { calls: [{ name: 'run_command', args: { command: 'node', args: ['-e', 'for (let i = 1; i <= 20; i++) console.log("line" + i)'] } }] },
-    { calls: [{ name: 'run_command', args: { command: 'node', args: ['-e', 'console.log("a"); console.log("b")'] } }] },
+    { calls: [{ name: 'run_command', args: { command: 'node', args: ['lines.js'] } }] },
+    { calls: [{ name: 'run_command', args: { command: 'node', args: ['two.js'] } }] },
     { text: '好' }] });
   await runTurn(ctx, '跑一下');
   const out = ctx.ui.text();

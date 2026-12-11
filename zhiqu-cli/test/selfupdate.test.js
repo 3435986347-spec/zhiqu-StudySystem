@@ -93,6 +93,77 @@ test('没权限：不替人 sudo，说清楚；问不到 npm：照实说', async
   assert.match(offline.out, /问不到 npm 上的版本/);
 });
 
+// ── 第二百八十七轮：机器上有两个 npm 前缀 ─────────────────────────────────────────
+// 用户 2026-12-11：`npm i -g zhiqu@1.3.0` 装完了，`zhiqu` 还是 1.1.2。
+// 原因：装到了 homebrew 那个前缀（PATH 上那个 npm 的全局目录），跑着的却是 ~/.local/node 那个前缀里的旧拷贝。
+
+/** 一个假的 npm 前缀：<prefix>/lib/node_modules/zhiqu 是装上去的那份，<prefix>/bin/npm 是它自己的 npm */
+function prefixInstall(version) {
+  const prefix = tmpdir();
+  const pkg = path.join(prefix, 'lib', 'node_modules', 'zhiqu');
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: 'zhiqu', version }));
+  fs.mkdirSync(path.join(prefix, 'bin'), { recursive: true });
+  const npmBin = path.join(prefix, 'bin', 'npm');
+  fs.writeFileSync(npmBin, '#!/bin/sh\n');
+  return { prefix, pkg, npmBin, root: path.join(prefix, 'lib', 'node_modules') };
+}
+
+test('跑着的那一份是另一个 npm 前缀下的：用它自己那个 npm 更新（不是 PATH 上那个）', async () => {
+  const g = prefixInstall('1.1.2');
+  const used = [];
+  const calls = [];
+  const runner = async (args) => {
+    calls.push(args.join(' '));
+    if (args[0] === 'view') return { code: 0, out: '1.3.0\n', err: '' };
+    if (args[0] === 'root') return { code: 0, out: `${g.root}\n`, err: '' };
+    if (args[0] === 'install') {
+      fs.writeFileSync(path.join(g.pkg, 'package.json'), JSON.stringify({ name: 'zhiqu', version: '1.3.0' }));
+      return { code: 0, out: '', err: '' };
+    }
+    return { code: 1, out: '', err: '' };
+  };
+  // PATH 上那个 npm：不该被问
+  const pathNpm = async () => { throw new Error('问错 npm 了：PATH 上那个装不到正在跑的那一份'); };
+  const r = await run({
+    npm: pathNpm, npmAt: (bin) => { used.push(bin); return runner; },
+    current: '1.1.2', packageRoot: g.pkg,
+  });
+  assert.deepEqual(used, [g.npmBin], '要用它自己那个 npm');
+  assert.ok(calls.includes('install -g zhiqu@1.3.0'), calls.join(' | '));
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /已更新：1\.1\.2 → 1\.3\.0/);
+  assert.match(r.out, new RegExp(g.npmBin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+});
+
+test('PATH 上还有另一份 zhiqu：说出来 —— 路径、版本、排在前面', async () => {
+  const g = prefixInstall('1.1.2');
+  const other = tmpdir();
+  const otherPkg = path.join(other, 'pkg');
+  fs.mkdirSync(path.join(otherPkg, 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(otherPkg, 'package.json'), JSON.stringify({ name: 'zhiqu', version: '1.3.0' }));
+  fs.writeFileSync(path.join(otherPkg, 'bin', 'zhiqu.js'), '//');
+  const otherBin = path.join(other, 'bin');
+  fs.mkdirSync(otherBin, { recursive: true });
+  fs.symlinkSync(path.join(otherPkg, 'bin', 'zhiqu.js'), path.join(otherBin, 'zhiqu'));
+  const { npm } = fakeNpm({ latest: '1.3.0', root: g.root,
+    onInstall: () => fs.writeFileSync(path.join(g.pkg, 'package.json'), JSON.stringify({ name: 'zhiqu', version: '1.3.0' })) });
+  const r = await run({ npm, npmAt: () => npm, current: '1.1.2', packageRoot: g.pkg, env: { PATH: `${otherBin}:/usr/bin` } });
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /PATH 上还有另一份 zhiqu/);
+  assert.match(r.out, /1\.3\.0/, '要说出另一份的版本');
+  assert.match(r.out, /它排在前面/, '要说出它排在前面（它盖住正在跑的这一份）');
+});
+
+test('源码目录（npm link）：照旧说 git pull，并说清 PATH 上还有哪几份', async () => {
+  const g = globalRoot('0.1.0', { link: true });
+  const { npm } = fakeNpm({ latest: '0.2.0', root: g.root });
+  const r = await run({ npm, current: '0.1.0', packageRoot: g.pkg, env: { PATH: '/usr/bin' } });
+  assert.equal(r.code, 1);
+  assert.match(r.out, /不是 npm 全局装的/);
+  assert.match(r.out, /git pull/);
+});
+
 test('npm 的环境不带令牌和别的凭据（只带 npm 用得到的）', () => {
   const env = npmEnv({ PATH: '/usr/bin', HOME: '/h', ZHIQU_TOKEN: 'zqp_secret', AWS_SECRET_ACCESS_KEY: 'x', npm_config_registry: 'https://r', HTTPS_PROXY: 'http://p' });
   assert.deepEqual(Object.keys(env).sort(), ['HOME', 'HTTPS_PROXY', 'PATH', 'npm_config_registry']);

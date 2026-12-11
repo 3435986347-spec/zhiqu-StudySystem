@@ -88,7 +88,12 @@ export function childEnv(binary, cwd, platform = process.platform) {
     PYTHONDONTWRITEBYTECODE: '1',
   };
   if (platform === 'win32') {
-    for (const k of ['SystemRoot', 'TEMP', 'TMP', 'USERPROFILE', 'PATHEXT', 'COMSPEC']) if (process.env[k]) env[k] = process.env[k];
+    for (const k of ['SystemRoot', 'TEMP', 'TMP', 'PATHEXT', 'COMSPEC']) if (process.env[k]) env[k] = process.env[k];
+    // USERPROFILE / APPDATA 不给真的：Windows 上 os.homedir() 和 expanduser('~') 认的是它，
+    // 给了真的家目录 = 家目录里的文件（.ssh、.aws、令牌）读得到（第二百八十四轮修的）。
+    env.USERPROFILE = env.HOME;
+    env.APPDATA = path.join(env.HOME, 'AppData', 'Roaming');
+    env.LOCALAPPDATA = path.join(env.HOME, 'AppData', 'Local');
   } else {
     env.TMPDIR = os.tmpdir();
   }

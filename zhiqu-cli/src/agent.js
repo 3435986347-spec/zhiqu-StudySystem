@@ -39,10 +39,10 @@ import { otherSessions, readSession, recentBlock, searchSessions, sessionSchemas
 import { firstChangedLine, listFiles, NOTE_TOOL, noteSchema, statePath, WorkState } from './state.js';
 import { estimateMessages, estimateTokens } from './compact.js';
 import { contextUsage, DEFAULT_WINDOW } from './context-usage.js';
-import { applyGoalUpdate, DEFAULT_MAX_GOAL_TURNS, GOAL_TOOL, goalBlock, goalSchema, lastScreenshot, MAX_VERIFY_FAILURES, parseVerdict, canClaimAchieved, harnessSaw, observableQuestion, applyObservableAnswer, verificationMaterial, VERIFY_INSTRUCTIONS } from './goal.js';
+import { applyGoalUpdate, DEFAULT_MAX_GOAL_TURNS, GOAL_TOOL, goalBlock, goalCriteriaNote, goalSchema, lastScreenshot, MAX_VERIFY_FAILURES, parseVerdict, canClaimAchieved, harnessSaw, observableQuestion, applyObservableAnswer, verificationMaterial, VERIFY_INSTRUCTIONS } from './goal.js';
 import { monotonic } from './clock.js';
 import { AGENT_TOOLS, agentSchemas, describeAgentCall, sharedSchemas } from './subagents.js';
-import { judgmentText, listDetail, patchDetail, runDetail, writeDetail } from './steps.js';
+import { judgmentText, listDetail, patchDetail, redact, runDetail, writeDetail } from './steps.js';
 import { Inbox, steerMessage } from './steer.js';
 import { askUserSchema, formatDecisionResult, normalizeDecisionAnswers, normalizeDecisionQuestions } from './decisions.js';
 
@@ -517,7 +517,9 @@ async function callModelOnce(ctx, tools, signal, { render = true, maxTokens = DE
   const ui = ctx.ui;
   // 安静模式：不边收边打（收完才知道这是结论还是调工具前的思考 —— 见 runTurn），状态行是「思考中」
   const hush = render && quiet(ctx);
-  const md = render && !hush ? ui.markdown() : null;
+  // 模型说的话整段缩进（第二百八十二轮）：这一段和上面的工具轨迹分开，
+  // 续行和「● 」后面的文字对齐 —— 整段读下来是一块，不是散在轨迹里。
+  const md = render && !hush ? ui.markdown({ indent: '  ' }) : null;
   let done = null;
   let text = '';
   let markedText = false;   // 这一段模型的话前面已经打过 ● 了
@@ -586,7 +588,7 @@ async function callModelOnce(ctx, tools, signal, { render = true, maxTokens = DE
       stopThinking();
       text += data.text;
       // 模型说的话是 ●（实心），工具轨迹是 ⏺（空心）—— 两者的眼睛能分开（Claude Code 那样）
-      if (md && !markedText) { markedText = true; md.write(ANSWER_MARK); }
+      if (md && !markedText) { markedText = true; beginAnswer(ctx, md); }
       if (md) md.feed(data.text);
     } else if (name === 'tool_call') {
       stopThinking();
@@ -615,8 +617,11 @@ async function callModelOnce(ctx, tools, signal, { render = true, maxTokens = DE
   if (md) md.finish();
   if (!done) {
     showPartial();
-    // 服务器把流关了却没发 done（它在收尾、在重启）—— 不是模型的事，和连接断在半路一样说
-    throw new Error('回复没有正常结束：服务器那边把流关了，没说完 —— 服务器可能在重启；等一下再说一次就好');
+    // 服务器把流关了却没发 done（它在收尾、在重启）—— 不是模型的事，和连接断在半路一样说。
+    // 这一种**要重试**（第二百八十四轮）：原来抛的是普通 Error，callModel 只认 ApiError，一次都不重来。
+    // 用户可见的输出一个字都没有的时候重试最划算。
+    throw new ApiError('回复没有正常结束：服务器那边把流关了，没说完 —— 服务器可能在重启；等一下再说一次就好',
+      { retryable: true, beforeOutput: !text.trim() });
   }
   if (ctx.usage) {
     ctx.usage.prompt += done.usage ? done.usage.promptTokens || 0 : 0;
@@ -2161,12 +2166,21 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
     if (unfinished(ctx.todos).length && !todoInHistory(ctx.messages)) {
       record(ctx, { role: 'user', content: `（任务清单里还有 ${unfinished(ctx.todos).length} 项没做完，对话压缩过，再说一遍）\n\n${todoBlock(ctx.todos)}` }, 'system');
     }
+    // 验收标准也不在系统提示里（改了会废掉缓存前缀）—— 压缩过之后同样要再说一遍
+    if (rewrote && ctx.goalSaidNote) { ctx.goalSaidNote = null; announceGoalCriteria(ctx); }
     // 整份内容已经不在历史里的文件降成「没读全」（第二百轮，M6）：只在这一句的第一轮（历史可能是压缩过的、接回来的）和这一轮清过 / 压过时对账
     if (rewrote && ctx.local && ctx.local.forgetUnseen) ctx.local.forgetUnseen(visibleFullFiles(ctx.messages));
     const tools = toolset(ctx);
     const offered = new Map(tools.map((t) => [t.schema.function.name, t.kind]));
     // 省略旧思考是改写历史，从那条起缓存全部失效（评测上约 1.6 个点，按价算约一成花费）；省下的那点 token 按命中价不值 —— 吃紧了才做
-    if (over(ctx, window, SLIM_THRESHOLD)) slimThinking(ctx.messages);
+    if (over(ctx, window, SLIM_THRESHOLD)) {
+      const beforeSlim = ctx.messages.slice();
+      slimThinking(ctx.messages);
+      // 改过的历史要落记录（原来没记：catchUp 整份重读时会把改写回滚，缓存再断一次）
+      recordRewrite(ctx, beforeSlim);
+      // 实际用量作废：它是改之前量的，继续用就永久高估 → 过早压缩
+      ctx.actual = null;
+    }
     const res = await callModelFitting(ctx, tools, signal, window);
     const message = res.message || { role: 'assistant', content: res.text };
     const calls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
@@ -2240,7 +2254,10 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
       record(ctx, { role: 'user', content: '（上一条回复没有正文，也没有调用工具。请给出结论，或者继续调用工具。）' }, 'system');
       continue;
     }
-    record(ctx, message);
+    // 空的 assistant 消息不进历史（也不进会话记录）：它没有内容，
+    // 留着只会在下一次请求里跟着发出去（Anthropic 不收内容为空的 assistant 消息）。
+    if (!calls.length && !String(message.content || '').trim()) finalText = message.content || '';
+    else record(ctx, message);
     if (!calls.length) {
       finalText = message.content || '';
       // 要收尾了，可用户在这次调用的过程中补了话：这句回答留在历史里（一段阶段性的结论），带着补充接着做，
@@ -2503,11 +2520,22 @@ function showJudgment(ctx, text) {
  */
 export const ANSWER_MARK = '● ';
 
+/**
+ * 模型说的话开始一段：和上面那一段分开（空一行），再打上记号。
+ * 流式输出和整段输出走的是这一个函数 —— 两边别分叉。
+ */
+export function beginAnswer(ctx, md, { mark = ANSWER_MARK } = {}) {
+  const last = ctx.ui && ctx.ui.log && ctx.ui.log.length ? String(ctx.ui.log[ctx.ui.log.length - 1]) : '';
+  if (last.trim()) md.gap();
+  if (mark) md.mark(mark);
+}
+
 export function showAnswer(ctx, text) {
   if (ctx.exec) return;   // zhiqu exec：结论由它写到 stdout，stderr 里不再打一遍
-  const md = ctx.ui.markdown();
-  const body = /^#{1,6}\s/.test(text) ? text : `${ANSWER_MARK}${text}`;   // 标题行不加标记（加了就不是标题了）
-  md.feed(body.endsWith('\n') ? body : `${body}\n`);
+  const md = ctx.ui.markdown({ indent: '  ' });
+  // 标题行不加标记（加了就不是标题了）
+  beginAnswer(ctx, md, { mark: /^#{1,6}\s/.test(text) ? '' : ANSWER_MARK });
+  md.feed(text.endsWith('\n') ? text : `${text}\n`);
   md.finish();
 }
 
@@ -2581,7 +2609,8 @@ export function archiveTurn(ctx, userText, result) {
   ctx.archivePending = ctx.archivePending || [];
   ctx.archivePending.push({
     sessionId: ctx.session.id, title: ctx.session.title || userText.slice(0, 40),
-    messages: [{ role: 'user', content: userText }, { role: 'assistant', content: result.finalText || '（没有文字回答）',
+    // 回答文本也要遮密钥：步骤遮了、答案没遮（第二百八十四轮）—— 存档进服务器，就在那儿了
+    messages: [{ role: 'user', content: userText }, { role: 'assistant', content: redact(result.finalText) || '（没有文字回答）',
       ...(steps.length ? { steps } : {}), ...(dropped > 0 ? { stepsDropped: dropped } : {}) }],
     ...(contextUsage ? { contextUsage } : {}),
   });
@@ -2623,6 +2652,20 @@ export async function flushArchive(ctx, timeoutMs = 5000) {
 
 export function recordGoal(ctx) {
   if (ctx.store && ctx.session) ctx.store.append(ctx.session.id, { type: 'goal', goal: ctx.goal });
+  announceGoalCriteria(ctx);
+}
+
+/**
+ * 验收标准变了就追加一条消息（历史只追加）—— 它不进系统提示（改了会废掉缓存前缀，第二百八十四轮）。
+ * 同一段话不说第二遍；对话压缩过（rewrote）之后再说一遍，那时它已经不在历史里了。
+ */
+export function announceGoalCriteria(ctx) {
+  if (!ctx.goal || !ctx.ui) return;
+  const note = goalCriteriaNote(ctx.goal, { canAsk: Boolean(ctx.decide && !ctx.subagent && !ctx.exec) });
+  if (!note || ctx.goalSaidNote === note) return;
+  ctx.goalSaidNote = note;
+  // origin 用 goal：这是目标自己推的话，/resume 回放时不能冒充用户说的话
+  record(ctx, { role: 'user', content: note }, 'goal');
 }
 
 /**

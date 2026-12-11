@@ -37,7 +37,7 @@ export function startShell(command, { label, timeoutMs, onBackground } = {}) {
     let last = '';
     this.shellTimer = setInterval(() => {
       if (!this.runShells.length || this.closed) { clearInterval(this.shellTimer); this.shellTimer = null; return; }
-      if (this.detail || !this.live) return;
+      if (!this.live) return;
       const sig = this.runShells.map((e) => this.shellLiveLines(e).join('\n')).join('\n');
       if (sig === last) return;
       last = sig;
@@ -56,7 +56,6 @@ export function endShell(entry, r) {
   if (r && r.detached) { entry.state = 'background'; entry.jobId = r.jobId; } else entry.state = 'done';
   entry.summary = r ? r.summary : '没跑完';
   entry.tail = outputTail(r && r.output);
-  if (this.detail) this.renderDetail();
   if (entry.plain) return;
   this.runShells = this.runShells.filter((e) => e !== entry);
   if (this.thinking) this.renderThinking();
