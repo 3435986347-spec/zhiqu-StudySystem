@@ -14,7 +14,7 @@ function fixture({ fresh = false, chatOnly = false, desktop = true, notebooks = 
   const state = { freshChat: fresh, chatOnly, notebookId: fresh ? null : 7, notebooks: notebooks.slice(), messages: fresh ? [] : [{ role: 'user', content: '原对话' }], pendingSources: [], reasoningExpanded: {}, generatedFiles: [] };
   let id = 80, uploadFailure = false, createFailure = false;
   const ctx = vm.createContext({ console, Date, Promise, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
-    document: { createElement: () => ({ setAttribute() {} }) }, Event: class { constructor(type) { this.type = type; } },
+    document: { getElementById: () => null, createElement: () => ({ setAttribute() {} }) }, Event: class { constructor(type) { this.type = type; } },
     window: desktop ? { webkit: { messageHandlers: { zqLocal: { postMessage: async () => ({}) } } } } : {},
     localStorage: { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, String(value)), removeItem: (key) => storage.delete(key) },
     URL: { createObjectURL: (file) => 'blob:' + file.name, revokeObjectURL() {} } });

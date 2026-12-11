@@ -491,7 +491,8 @@ function contextUrl(query) {
 function ctxQuery(key) {
   if (key.indexOf('nb:') === 0) return contextUrl(['notebookId=' + encodeURIComponent(key.slice(3))]);
   if (key.indexOf('local:') === 0) return localContextQuery();
-  return state.freshChat ? null : contextUrl([]);
+  // 空白新对话没有服务器上的会话。不带号去问会落到默认对话，圆圈画的是别的会话。
+  return null;
 }
 /**
  * 本机对话在服务器上对应哪一段（用户 2026-12-07：本地有、服务器上也有的对话，面板却说「服务器上没有」）：
@@ -1155,6 +1156,11 @@ function setAiNotebookId(id) {
   syncTurnUi();
   clearPlanModalQueue();
   paintContextUsage(true);   // 圆圈和按钮上的字立刻换成这段对话的（还没有数就空着），不留着上一段的
+}
+/** 空白新对话和只在本机的记录：没有服务器对话号。号本来就是空时也要重画，否则上一段的计划留在右侧。 */
+function showUnscopedChat() {
+  if (state.notebookId != null) setAiNotebookId(null);
+  else { syncTurnUi(); clearPlanModalQueue(); }
 }
 
 function advancePlanModalQueue() {
@@ -2083,11 +2089,24 @@ async function loadAiMessages() {
   var revision = ++messageLoadRevision;
   // 聊天记录按 notebook 隔离:后端会话 key = notebook-{id},切换 notebook 时重新拉取
   var nbId = state.notebookId;
+  // 空白新对话、只在本机的记录都没有这段服务器会话。不带号去问会落到默认对话，
+  // 回来时两边都是 null，旧回包也对得上，别的会话就画进来了。
+  if (nbId == null || state.transcriptOnly) {
+    if (!state.transcriptOnly) {
+      state.messages = mergeRunningMessages([]);
+      state.historyOf = { notebookId: null };
+      state.chatHasMore = false;
+      syncTurnUi();
+      renderAiMessages();
+      refreshContextUsage().catch(function () { /* 圆圈不更新而已 */ });
+    }
+    return;
+  }
   if (!state.messages.length) {
     state.messages = mergeRunningMessages([]);
     if (state.messages.length) renderAiMessages(); // 本机中途消息先显示，不等云端返回上次的存档
   }
-  var list = await api.get('/ai/messages?limit=' + CHAT_PAGE_SIZE + (nbId ? '&notebookId=' + nbId : ''));
+  var list = await api.get('/ai/messages?limit=' + CHAT_PAGE_SIZE + '&notebookId=' + nbId);
   if (nbId !== state.notebookId || revision !== messageLoadRevision) return; // 同会话重载也只认最新请求，旧回包不能盖掉存档后的终态
   state.messages = mergeRunningMessages(list);
   syncTurnUi();
@@ -2190,6 +2209,8 @@ function stopStreamWatch() {
 function watchStreamingMessages(attempt) {
   stopStreamWatch();
   if (state.aiSending) return;   // 当前会话正在流，SSE 会负责更新
+  // 没有对话号时去问，问到的是默认对话，轮询会把别的会话写进空白页或本机记录
+  if (state.notebookId == null || state.transcriptOnly) return;
   var pending = (state.messages || []).some(function (m) {
     return String(m.status || '').toUpperCase() === 'STREAMING';
   });
@@ -2201,7 +2222,7 @@ function watchStreamingMessages(attempt) {
     state.streamPollTimer = null;
     if (state.aiSending || watchedNb !== state.notebookId) return;
     var nbId = state.notebookId, revision = ++messageLoadRevision;
-    api.get('/ai/messages?limit=50' + (nbId ? '&notebookId=' + nbId : ''))
+    api.get('/ai/messages?limit=50&notebookId=' + nbId)
       .then(function (list) {
         if (watchedNb !== state.notebookId || state.aiSending || revision !== messageLoadRevision) return;
         state.messages = mergeRunningMessages(list);
@@ -2548,6 +2569,7 @@ function bindTraceToggles(scope) {
  */
 async function loadOlderMessages() {
   if (state.chatLoadingMore || !state.chatHasMore || !state.messages.length) return;
+  if (state.notebookId == null || state.transcriptOnly) return;
   var host = $('#zq-chat'); if (!host) return;
   var oldest = null;
   for (var i = 0; i < state.messages.length; i++) {
@@ -2560,7 +2582,7 @@ async function loadOlderMessages() {
   var nbId = state.notebookId;
   try {
     var older = await api.get('/ai/messages?limit=' + CHAT_PAGE_SIZE
-      + (nbId ? '&notebookId=' + nbId : '') + '&before=' + oldest);
+      + '&notebookId=' + nbId + '&before=' + oldest);
     if (nbId !== state.notebookId) return;   // 期间切了 notebook，这页属于别的会话
     older = older || [];
     if (!older.length) {
@@ -5002,8 +5024,7 @@ function openBlankChat() {
   state.localChatFolder = '';
   state.messages = [];
   messageLoadRevision++;
-  if (state.notebookId != null) setAiNotebookId(null);
-  state.notebookId = null;
+  showUnscopedChat();
   rememberNotebook(null);
   paintContextUsage(true);
   refreshContextUsage().catch(function () { /* 圆圈不更新而已 */ });
@@ -5562,7 +5583,8 @@ function openLocalChat(id, folderHint) {
     return;
   }
   state.transcriptOnly = true;
-  state.notebookId = null;
+  // 直接改号不会重画决策：上一段的计划会留在右侧（setAiNotebookId 才会收）
+  showUnscopedChat();
   // 这段记录只在本机：圆圈上要的是它的数，不是上一段对话的（第二百六十九轮）；数从本机宿主来（和命令行 /usage 同一个口径）
   paintContextUsage(true);
   refreshContextUsage().catch(function () { /* 圆圈不更新而已 */ });
