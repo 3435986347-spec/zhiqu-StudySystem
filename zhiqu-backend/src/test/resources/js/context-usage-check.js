@@ -127,7 +127,7 @@ const assert = require('node:assert/strict');
   // 3. 圆圈：打开对话时取一次数（面板没开也更新灰段和按钮上的字，但不画面板内容）
   assert.equal(C.ctxKey(), 'nb:7');
   await C.refreshContextUsage();
-  assert.deepEqual(gets, ['/ai/context?notebookId=7']);
+  assert.deepEqual(gets, ['/ai/context?notebookId=7&plain=1']);
   assert.equal(ringOf(), '5.2 43.98', '圆圈灰段不是按占用比例画的');
   assert.equal(name.textContent, '12%');
   assert.equal(panel.innerHTML, '', '面板没开也画了内容');
@@ -216,7 +216,7 @@ const assert = require('node:assert/strict');
   assert.equal(C.ctxKey(), 'nb:8');
   reply = (url) => Promise.resolve(url.includes('notebookId=8') ? other : fixture);
   await C.refreshContextUsage();
-  assert.equal(gets.at(-1), '/ai/context?notebookId=8');
+  assert.equal(gets.at(-1), '/ai/context?notebookId=8&plain=1');
   assert.equal(name.textContent, '30%');
   C.state.notebookId = 7;
   C.paintContextUsage();
@@ -235,13 +235,13 @@ const assert = require('node:assert/strict');
   C.state.notebooks = [{ id: 9, clientSessionId: '20261207-101010-abcd' }];
   assert.equal(C.ctxKey(), 'local:/tmp/proj\n20261207-101010-abcd');
   await C.refreshContextUsage();
-  assert.equal(gets.at(-1), '/ai/context?notebookId=9', '本机对话没有问到它绑定的那段服务器对话');
+  assert.equal(gets.at(-1), '/ai/context?notebookId=9&plain=1', '本机对话没有问到它绑定的那段服务器对话');
   assert.ok(!panel.innerHTML.includes('zq-ctx-note'), '有数的时候面板里不该有说明那一行');
   // 9b. 应用里发起的会话（app-<号>）：对话列表里那一行没有 clientSessionId，直接按号问
   C.state.localChatId = 'app-12';
   const askedB = gets.length;
   await C.refreshContextUsage();
-  assert.deepEqual(gets.slice(askedB), ['/ai/context?notebookId=12'], 'app-<号> 的本机对话没有按号去问服务器上的那段');
+  assert.deepEqual(gets.slice(askedB), ['/ai/context?notebookId=12&plain=1'], 'app-<号> 的本机对话没有按号去问服务器上的那段');
 
   // 9c. 命令行刚存档的会话：已加载的对话列表里还没有它，问 /api/harness/sessions 找出它绑定的对话
   C.state.localChatId = '20261207-121212-cafe';
@@ -250,14 +250,14 @@ const assert = require('node:assert/strict');
     : Promise.resolve(fixture);
   const askedC = gets.length;
   await C.refreshContextUsage();
-  assert.deepEqual(gets.slice(askedC), ['/harness/sessions', '/ai/context?notebookId=31'], '没去问存档列表 / 没问到它绑定的那段');
+  assert.deepEqual(gets.slice(askedC), ['/harness/sessions', '/ai/context?notebookId=31&plain=1'], '没去问存档列表 / 没问到它绑定的那段');
 
   // 9d. 默认对话（app-default）：不带号
   C.state.localChatId = 'app-default';
   reply = () => Promise.resolve(fixture);
   const askedD = gets.length;
   await C.refreshContextUsage();
-  assert.deepEqual(gets.slice(askedD), ['/ai/context'], '默认对话不该带对话号');
+  assert.deepEqual(gets.slice(askedD), ['/ai/context?plain=1'], '默认对话不该带对话号');
 
   // 9e. 服务器上那段已经不在了（删了 / 不是这个账号的）：照实说只在本机，不报「算不出来」
   C.state.localChatId = 'app-99';
@@ -291,7 +291,7 @@ const assert = require('node:assert/strict');
     ? Promise.resolve([{ clientSessionId: '20261207-131313-abcd', notebookId: 12 }])
     : Promise.resolve(fixture);
   await C.refreshContextUsage();            // 服务器那份先到（12%）
-  assert.equal(gets.at(-1), '/ai/context?notebookId=12');
+  assert.equal(gets.at(-1), '/ai/context?notebookId=12&plain=1');
   assert.equal(name.textContent, '12%');
   await C.toggleContextPanel();              // 前面几步面板一直开着：先收起
   C.toggleContextPanel();                    // 再点开：问本机宿主
