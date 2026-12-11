@@ -93,6 +93,17 @@ class AiComposerTest {
     }
 
     @Test
+    @DisplayName("模型面板：点模型名字就收起来；思考档位是右边那一小块单独拉起，朝左展开不出屏幕（用户 2026-12-11：第二次点同一个模型名字，右侧面板没收起来，还挡住发送键）")
+    void 模型面板() throws Exception {
+        assertTrue(NodeRunner.run(Path.of("src/test/resources/js/model-panel-check.js"), STATIC.resolve("assets/pages/ai-assistant.js")),
+                "model-panel-check.js 没有全绿");
+        String css = css();
+        String fly = rule(css, ".zq-effort-flyout");
+        assertTrue(fly.contains("right:calc(100% + 14px)"), "思考档位那一块要朝左展开（模型菜单贴着窗口右缘）：" + fly);
+        assertFalse(fly.contains("left:calc(100% + 14px)"), "朝右展开会跑出屏幕被切掉，还压在发送键上：" + fly);
+    }
+
+    @Test
     @DisplayName("手机上（第一百零八轮，真浏览器 375 宽里看到的）：思考档位写着名字，一行放不下时模型和发送换到第二行，不把模型名挤没；面板向左展开，不出屏幕")
     void 手机上放得下() throws IOException {
         String css = css();

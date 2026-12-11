@@ -715,8 +715,10 @@ function alignEffortFlyout(menu) {
   var pad = 12;
   var flyBox = fly.getBoundingClientRect();
   var menuBox = menu.getBoundingClientRect();
-  var overflowRight = Math.max(menuBox.right, flyBox.right) - (window.innerWidth - pad);
-  if (overflowRight > 0) menu.style.right = Math.ceil(overflowRight) + 'px';
+  // 思考档位那一块朝左展开（第二百九十二轮）：模型菜单贴着窗口右缘，朝右展开会跑出屏幕被切掉，
+  // 还压在输入框的发送键上。左边放不下就把菜单整体往右挪，让它回到屏幕里。
+  var overflowLeft = pad - Math.min(menuBox.left, flyBox.left);
+  if (overflowLeft > 0) menu.style.right = (-Math.ceil(overflowLeft)) + 'px';
   flyBox = fly.getBoundingClientRect();
   var overflowBottom = flyBox.bottom - (window.innerHeight - pad);
   if (overflowBottom > 0) menu.style.bottom = 'calc(100% + 6px + ' + Math.ceil(overflowBottom) + 'px)';
@@ -729,8 +731,11 @@ function toggleModelMenu() {
   var rows = Array.prototype.map.call(sel.options, function (opt) {
     var hint = opt.getAttribute('data-model-name') || '';
     var on = opt.value === current;
+    // 思考档位那一小块是**另一个**控件（用户 2026-12-11：再点一次模型名字，面板要收起来）：
+    // 点名字 = 选这个模型、面板收起来；点右边那一小格 = 拉起思考档位，面板留着。
+    // span 不是 button：按钮里套按钮浏览器会拆开（外面那个按钮提前闭合）
     var side = on
-      ? '<span class="zq-menu-side">' + esc(aiEffort) + icon('chevron-right') + '</span>'
+      ? '<span class="zq-menu-side" data-effort-for="' + esc(opt.value) + '" title="思考档位">' + esc(aiEffort) + icon('chevron-right') + '</span>'
       : '<span class="zq-menu-mark"></span>';
     return '<button type="button" role="menuitemradio" class="zq-tier-item" data-model="' + esc(opt.value) + '" aria-checked="' + on + '" title="' + esc(hint || opt.textContent) + '">'
       + '<span class="zq-menu-label">' + esc(opt.textContent) + '</span>'
@@ -744,23 +749,23 @@ function toggleModelMenu() {
   $all('[data-model]', menu).forEach(function (b) {
     b.onclick = function (e) {
       e.stopPropagation();
+      // 点的是右边「思考档位」那一小块：那是另一个控件，交给它自己处理
+      var t = e.target;
+      while (t && t !== menu) { if (t.getAttribute && t.getAttribute('data-effort-for') != null) return; t = t.parentNode; }
       sel.value = b.getAttribute('data-model');
       sel.dispatchEvent(new Event('change'));
-      $all('[data-model]', menu).forEach(function (row) {
-        var on = row === b;
-        row.setAttribute('aria-checked', String(on));
-        var side = row.querySelector('.zq-menu-side');
-        var mark = row.querySelector('.zq-menu-mark');
-        if (on) {
-          if (mark) mark.remove();
-          if (!side) row.insertAdjacentHTML('beforeend', '<span class="zq-menu-side"></span>');
-        } else if (side) {
-          side.remove();
-          if (!row.querySelector('.zq-menu-mark')) row.insertAdjacentHTML('beforeend', '<span class="zq-menu-mark"></span>');
-        }
-      });
+      // 选完就收起来（用户 2026-12-11：第二次点同一个模型名字，面板要收起来 ——
+      // 原来这里不收，面板一直挂在输入框右上角，还挡住发送键）
+      closeWorkspaceMenu();
+    };
+  });
+  $all('[data-effort-for]', menu).forEach(function (chip) {
+    chip.onclick = function (e) {
+      e.stopPropagation();
+      var value = chip.getAttribute('data-effort-for');
+      if (sel.value !== value) { sel.value = value; sel.dispatchEvent(new Event('change')); }
       var panel = menu.querySelector('.zq-effort-flyout');
-      if (panel) panel.hidden = false;
+      if (panel) panel.hidden = !panel.hidden;   // 再点一次收起来
       paintOpenEffort(menu);
       alignEffortFlyout(menu);
     };

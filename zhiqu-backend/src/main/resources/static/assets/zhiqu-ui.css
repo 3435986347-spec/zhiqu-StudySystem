@@ -918,8 +918,10 @@ html[data-zq-mode="dark"] .zq-composer:has(#zq-draft:placeholder-shown) .zq-send
 /* 两块面板朝对方的那一侧不投阴影，中间那条缝才不会叠出一道更深的影 */
 .zq-model-pick .zq-tier-menu::before,.zq-effort-flyout::before{content:"";position:absolute;inset:0;border-radius:inherit;z-index:-1;pointer-events:none;box-shadow:0 8px 22px rgba(0,0,0,.12);}
 .zq-model-pick .zq-tier-menu::before{clip-path:inset(-40px 0 -40px -40px);}
-.zq-effort-flyout{position:absolute;left:calc(100% + 14px);z-index:2;width:min(240px,calc(100vw - 48px));padding:5px;border:1px solid var(--zq-border);border-radius:var(--zq-rl);background:var(--zq-card);box-shadow:none;}
-.zq-effort-flyout::before{clip-path:inset(-40px -40px -40px 0);}
+/* 思考档位那一块朝**左**展开（第二百九十二轮）：模型菜单贴着窗口右缘，朝右展开会跑出屏幕被切掉，
+   还压在输入框的发送键上 */
+.zq-effort-flyout{position:absolute;right:calc(100% + 14px);left:auto;z-index:2;width:min(240px,calc(100vw - 48px));padding:5px;border:1px solid var(--zq-border);border-radius:var(--zq-rl);background:var(--zq-card);box-shadow:none;}
+.zq-effort-flyout::before{clip-path:inset(-40px 0 -40px -40px);}
 html[data-zq-mode="dark"] .zq-model-pick .zq-tier-menu::before,html[data-zq-mode="dark"] .zq-effort-flyout::before{box-shadow:0 10px 28px rgba(0,0,0,.55);}
 #zq-effort-pick{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip:rect(0 0 0 0);pointer-events:none;}
 .zq-composer-model{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip:rect(0 0 0 0);border:0;pointer-events:none;}
