@@ -333,6 +333,8 @@ public class JsCodeAgent {
         run.put("remoteTools", remote == null ? List.of() : remote.always());
         run.put("remoteToolsAfterRun", remote == null ? List.of() : remote.afterRun());
         run.put("userDecision", decisions != null);
+        // 页面上的 plan / manual / auto。宿主据此下发 exit_plan_mode，不再把 plan 档当成 auto。
+        run.put("level", workspace.access().effectiveMode().name());
 
         Map<String, WorkspaceExecutor.Background> jobs = new LinkedHashMap<>();
         Map<String, CompletableFuture<Boolean>> acks = new ConcurrentHashMap<>();

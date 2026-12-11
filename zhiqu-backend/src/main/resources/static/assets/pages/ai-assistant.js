@@ -3002,6 +3002,19 @@ function bindFilesToggle() {
   sync();
   if (window.MutationObserver) new MutationObserver(sync).observe(panel, { attributes: true, attributeFilter: ['class'] });
 }
+function clearSessionFiles() {
+  state.generatedFiles = [];
+  state.sideFiles = [];
+  state.sideFileCount = 0;
+  state.filesOf = null;
+  state.agentArtifacts = [];
+  var host = document.getElementById('zq-sources');
+  if (host) host.innerHTML = sourceEmpty();
+  var arts = document.getElementById('zq-artifacts');
+  if (arts) arts.innerHTML = '';
+  var head = document.getElementById('zq-products-head');
+  if (head) head.hidden = true;
+}
 function sourceEmpty() {
   return '<div class="zq-ai-source-empty"><strong>还没有文件</strong></div>';
 }
@@ -3062,7 +3075,7 @@ async function loadAiSources() {
       popMenu(e.clientX, e.clientY, items);
     };
   });
-  if (Array.isArray(state.sideFiles)) attachSideFiles(state.sideFiles);
+  if (filesBelongHere() && Array.isArray(state.sideFiles)) attachSideFiles(state.sideFiles);
 }
 /**
  * 一个 SSE 帧 → { event, data }。纯注释的帧（服务器心跳 `:ping`，见 SseHeartbeats）返回 null —— 它不是事件，
@@ -3616,10 +3629,37 @@ function clearDecision(st) {
   if (st.sameNb()) renderDecision();
 }
 
+function isPlanDecision(view) {
+  var question = view && view.questions && view.questions.length === 1 ? view.questions[0] : null;
+  return !!(question && (question.id === 'plan' || question.header === '计划'));
+}
 function renderDecision() {
   var panel = $('#zq-decision');
+  var planHost = $('#zq-plan-panel');
   if (!panel) return;
   var view = currentDecision();
+  var plan = isPlanDecision(view);
+  if (planHost) {
+    planHost.hidden = !plan;
+    if (!plan) planHost.innerHTML = '';
+  }
+  if (plan) {
+    panel.hidden = true;
+    panel.innerHTML = '';
+    var question = view.questions[0];
+    var options = question.options.map(function (option) {
+      return '<button type="button" class="zq-plan-choice" data-decision-option="' + esc(option.id) + '"><strong>' + esc(option.label) + '</strong>'
+        + (option.description ? '<span>' + esc(option.description) + '</span>' : '') + '</button>';
+    }).join('');
+    planHost.innerHTML = '<div class="zq-plan-panel-head"><strong>计划</strong><span>批准之后才开始改</span></div>'
+      + '<div class="zq-plan-body">' + (typeof renderMarkdown === 'function' ? renderMarkdown(question.question || '') : esc(question.question || '')) + '</div>'
+      + '<div class="zq-plan-actions">' + options + '</div>'
+      + (view.error ? '<div class="zq-decision-error" role="alert">' + esc(view.error) + '</div>' : '')
+      + (view.submitting ? '<p class="zq-plan-wait">正在提交…</p>' : '');
+    var side = document.querySelector('[data-zq-collapse="right"]');
+    if (side && side.classList.contains('zq-collapsed')) side.classList.remove('zq-collapsed');
+    return;
+  }
   panel.hidden = !view;
   if (!view) { panel.innerHTML = ''; return; }
   var question = view.questions[view.index];
@@ -3656,8 +3696,15 @@ function renderDecision() {
 }
 
 function bindDecisionPanel() {
-  var panel = $('#zq-decision');
-  if (!panel) return;
+  ['#zq-decision', '#zq-plan-panel'].forEach(function (sel) {
+    var panel = $(sel);
+    if (panel && !panel.dataset.decisionBound) {
+      panel.dataset.decisionBound = '1';
+      bindOneDecisionPanel(panel);
+    }
+  });
+}
+function bindOneDecisionPanel(panel) {
   panel.addEventListener('click', function (event) {
     var view = currentDecision();
     if (!view || view.submitting) return;
@@ -3673,6 +3720,11 @@ function bindDecisionPanel() {
     if (option) {
       var question = view.questions[view.index], previous = view.answers[question.id];
       view.answers[question.id] = { optionId: option.dataset.decisionOption };
+      if (isPlanDecision(view)) {
+        view.error = '';
+        submitDecision(view);
+        return;
+      }
       if (option.dataset.decisionOption === DECISION_OTHER) view.answers[question.id].otherText = previous && previous.optionId === DECISION_OTHER ? previous.otherText || '' : '';
       view.error = '';
       renderDecision();
@@ -4952,6 +5004,7 @@ function openBlankChat() {
   paintContextUsage(true);
   refreshContextUsage().catch(function () { /* 圆圈不更新而已 */ });
   state.historyOf = { notebookId: null };
+  clearSessionFiles();
   clearPendingSources();
   renderNotebooks();
   renderChatSidebar();
@@ -5156,6 +5209,7 @@ function openChatNotebook(id) {
   state.localChatTitle = '';
   setAiNotebookId(Number(id));
   rememberNotebook(id);
+  clearSessionFiles();
   clearPendingSources();
   state.messages = [];
   messageLoadRevision++;
@@ -5474,6 +5528,7 @@ function localTranscriptMessages(messages, sessionId) {
 }
 function openLocalChat(id, folderHint) {
   if (state.sendEntering) return;
+  clearSessionFiles();
   setChatOnly(false);
   var sessions = state.localSessions || [];
   state.freshChat = false;
@@ -5494,6 +5549,7 @@ function openLocalChat(id, folderHint) {
     renderNotebooks();
     renderAiMessages();
     renderArtifacts([]);
+    loadAiSources();
     loadAiMessages();
     renderAgentPanels();
     loadLocalChats();
