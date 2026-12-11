@@ -13,7 +13,12 @@ const src = fs.readFileSync(path.resolve(process.argv[2]), 'utf8')
   .replace(/^export \{[^\n]*\};/gm, '');
 
 const requests = [];
+const api = {
+  get: async (url) => { requests.push(String(url)); return String(url).indexOf('/ai/messages') === 0 ? DEFAULT_CHAT : []; },
+  post: async () => ({})
+};
 const DEFAULT_CHAT = [{ id: 9, role: 'user', content: '默认对话里的旧话' }];
+const draftInput = { value: '', style: {}, focus() {} };
 const plan = { id: 'zq-plan-panel', hidden: true, innerHTML: '', dataset: {} };
 const decision = { id: 'zq-decision', hidden: true, innerHTML: '', dataset: {} };
 const els = { 'zq-plan-panel': plan, 'zq-decision': decision };
@@ -46,8 +51,8 @@ const ctx = vm.createContext({
 vm.runInContext(src, ctx);
 ctx.bind({
   state,
-  api: { get: async (url) => { requests.push(String(url)); return String(url).indexOf('/ai/messages') === 0 ? DEFAULT_CHAT : []; }, post: async () => ({}) },
-  $: (sel) => sel === '#zq-plan-panel' ? plan : sel === '#zq-decision' ? decision : null,
+  api,
+  $: (sel) => sel === '#zq-plan-panel' ? plan : sel === '#zq-decision' ? decision : sel === '#zq-draft' ? draftInput : sel === '#zq-send' ? { classList: { toggle() {} }, setAttribute() {} } : null,
   $all: () => [],
   esc: (s) => String(s == null ? '' : s),
   icon: () => '',
@@ -144,6 +149,64 @@ function stopPoll() {
   ctx.openBlankChat();
   assert.equal(state.notebookId, null);
   assert.equal(state.chatHasMore, false, '空白对话上还留着上一段的「加载更早的消息」');
+
+  // 桌面里看着命令行记录发 /review：这一轮属于这段记录，不跟别的空号走，会话 id 用它自己的
+  state.transcriptOnly = true;
+  state.freshChat = false;
+  state.notebookId = null;
+  state.localChatId = 'cli-a';
+  state.localChatFolder = '/tmp/a';
+  state.localSessions = [
+    { id: 'cli-a', folder: '/tmp/a', title: '甲' },
+    { id: 'cli-b', folder: '/tmp/b', title: '乙' }
+  ];
+  ctx.receiveDecision({
+    runId: 'run-local', nb: null, localChat: { id: 'cli-a', folder: '/tmp/a' }, sameNb: () => true
+  }, {
+    decisionId: 'd-local',
+    questions: [{ id: 'plan', header: '计划', question: '甲的计划', options: [
+      { id: 'auto', label: '开始，全自动（auto）' },
+      { id: 'ask', label: '开始，每步确认（ask）' },
+      { id: 'revise', label: '先不，接着改计划' }
+    ] }]
+  });
+  assert.equal(plan.hidden, false, '这段记录上的计划没有弹出来');
+  state.localChatId = 'cli-b';
+  state.localChatFolder = '/tmp/b';
+  ctx.syncTurnUi();
+  assert.equal(plan.hidden, true, '另一段命令行记录上还挂着甲的计划');
+  state.localChatId = 'cli-a';
+  state.localChatFolder = '/tmp/a';
+  ctx.syncTurnUi();
+  assert.equal(plan.hidden, false, '回到甲之后计划不见了');
+
+  ctx.beginTurn({ nb: null, localChat: { id: 'cli-a', folder: '/tmp/a' }, runId: 'busy-a', sameNb: () => false });
+  assert.ok(ctx.currentTurn(), '甲自己的这一轮不该消失');
+  state.localChatId = 'cli-b';
+  state.localChatFolder = '/tmp/b';
+  ctx.syncTurnUi();
+  assert.equal(ctx.currentTurn(), undefined, '切到乙之后发送键还停在甲的生成中');
+  ctx.endTurn({ nb: null, localChat: { id: 'cli-a', folder: '/tmp/a' }, runId: 'busy-a', turnKey: ctx.turnKey(null, { id: 'cli-a', folder: '/tmp/a' }) });
+
+  const runs = [];
+  ctx.wsStatus = { selectedRoot: '/tmp/a', selectedMode: 'READ', enabled: true };
+  draftInput.value = '/review';
+  const oldPost = api.post;
+  api.post = async (url) => {
+    if (url === '/access-tokens/desktop-code') return { token: 'zqp_testtoken1234567890' };
+    if (url === '/ai/desktop-turn') return { userMessageId: 1, assistantMessageId: 2 };
+    return {};
+  };
+  ctx.localCall = async (body) => { runs.push(body); return { runId: 'desk-1', timeoutMs: 0 }; };
+  ctx.waitLocal = async () => ({ conclusion: '看完了' });
+  state.localChatId = 'cli-a';
+  state.localChatFolder = '/tmp/a';
+  state.transcriptOnly = true;
+  state.notebookId = null;
+  state.messages = [];
+  await ctx.sendDesktopTurn('/review', 'review');
+  assert.equal(runs[0] && runs[0].sessionId, 'cli-a', '斜杠命令记成了 app-default：' + (runs[0] && runs[0].sessionId));
+  api.post = oldPost;
 
   console.log('ALL-GREEN');
 })().catch((e) => {

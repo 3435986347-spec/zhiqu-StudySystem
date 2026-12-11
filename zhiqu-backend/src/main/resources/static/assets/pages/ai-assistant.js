@@ -3326,7 +3326,7 @@ async function sendDesktopTurn(txt, codeCommand) {
   var inp = $('#zq-draft'), folder = wsStatus && wsStatus.selectedRoot;
   if (!folder) { toast('先选一个项目文件夹', 'error'); return; }
   if (state.chatDraft) state.chatDraft.flush();
-  var draftKey = state.chatDraft ? state.chatDraft.key() : null, sentNb = state.notebookId;
+  var draftKey = state.chatDraft ? state.chatDraft.key() : null, sentNb = state.notebookId, sentLocal = localScope();
   // 所有请求上下文在第一个 await 前取快照，切去 B 不能让 A 带上 B 的历史、模型和档位。
   var packed = readCompact(sentNb);
   var all = (state.messages || []).filter(function (m) {
@@ -3346,7 +3346,9 @@ async function sendDesktopTurn(txt, codeCommand) {
   // 这段对话在项目里的会话记录（第一百四十五轮）：一个对话一份，命令行 /resume 看得见、接得上；「默认对话」没有 Notebook 号。
   // 命令行来的对话（第一百四十六轮）用那段命令行会话自己的 id：接着的是同一份记录
   var nbRow = (state.notebooks || []).find(function (x) { return sentNb != null && Number(x.id) === Number(sentNb); });
-  var sessionId = nbRow && nbRow.clientSessionId ? String(nbRow.clientSessionId) : 'app-' + (sentNb == null ? 'default' : sentNb);
+  // 看着命令行记录发斜杠命令时，没有笔记本号。空号会记成 app-default，几段记录变成同一段。
+  var sessionId = sentLocal ? sentLocal.id
+    : (nbRow && nbRow.clientSessionId ? String(nbRow.clientSessionId) : 'app-' + (sentNb == null ? 'default' : sentNb));
   var body = { action: 'run', folder: folder, message: txt, history: history, sessionId: sessionId,
     model: modelSel && modelSel.value ? Number(modelSel.value) : null, effort: aiEffort, level: level, userDecision: true };
   if (codeCommand) body.command = codeCommand;
@@ -3354,7 +3356,7 @@ async function sendDesktopTurn(txt, codeCommand) {
   var user = { role: 'user', content: txt, _clientKey: clientKey + '-user' };
   var assistant = { role: 'assistant', content: '', status: 'STREAMING', _clientKey: clientKey,
     requestId: clientKey, _startedAt: nowMs(), steps: { steps: [] } };
-  var st = { nb: sentNb, ctxKey: ctxKey(), assistant: assistant, user: user, sameNb: function () { return sentNb === state.notebookId; },
+  var st = { nb: sentNb, localChat: sentLocal, ctxKey: ctxKey(), assistant: assistant, user: user, sameNb: function () { return sameChat(sentNb, sentLocal); },
     desktopInfo: { folder: folder, message: txt, command: codeCommand || '', draftKey: draftKey, timeoutMs: 0 } };
   inp.value = ''; setDraftHeight(inp, DRAFT_BASE_HEIGHT); paintSlash();
   state.messages.push(user, assistant);
@@ -3371,8 +3373,8 @@ async function sendDesktopTurn(txt, codeCommand) {
       persistTurn(st, true);
       var reply;
       try { reply = await localCall(body); }
-      catch (e) { clearRunningTurn(sentNb, st.runId); st.runId = null; throw e; }
-      if (!reply || !reply.runId) { clearRunningTurn(sentNb, st.runId); st.runId = null; throw requestError('本机代码助手没有开始'); }
+      catch (e) { clearRunningTurn(sentNb, st.runId, sentLocal); st.runId = null; throw e; }
+      if (!reply || !reply.runId) { clearRunningTurn(sentNb, st.runId, sentLocal); st.runId = null; throw requestError('本机代码助手没有开始'); }
       st.runId = reply.runId; assistant.requestId = reply.runId;
       st.desktopInfo.timeoutMs = reply.timeoutMs;
       persistTurn(st, true);
@@ -3412,7 +3414,7 @@ async function finishDesktopTurn(st, result) {
   // 存了的话，下一轮宿主对账时会把它当成「别处说过的话」补进会话。字放回输入框，说一声
   if (result && result.busy) {
     st.completed = true;
-    clearRunningTurn(st.nb, st.runId);
+    clearRunningTurn(st.nb, st.runId, st.localChat);
     localCall({ action: 'ack', runId: st.runId }).catch(function () {});
     endTurn(st);
     if (st.sameNb()) {
@@ -3445,7 +3447,7 @@ async function finishDesktopTurn(st, result) {
   if (!saved || !saved.userMessageId) throw requestError('结果已保留，聊天存档未确认，请稍后回来同步');
   clearSentDesktopDraft(st);
   st.completed = true;
-  clearRunningTurn(st.nb, st.runId);
+  clearRunningTurn(st.nb, st.runId, st.localChat);
   localCall({ action: 'ack', runId: st.runId }).catch(function () {});
   endTurn(st);
   if (st.sameNb()) { await loadAiMessages(); await renderAgentPanels(); loadLocalChats(); }
@@ -3456,9 +3458,10 @@ async function resumeDesktopTurn(info) {
     return m.role === 'assistant' && m._clientKey === (info.assistant && info.assistant._clientKey);
   }) || info.assistant;
   if (!assistant) return;
-  var st = { nb: info.nb, ctxKey: info.ctxKey || ctxKey(), runId: info.runId, assistant: assistant, user: info.user,
+  var resumedLocal = info.localId ? { id: info.localId, folder: info.localFolder || '' } : null;
+  var st = { nb: info.nb, localChat: resumedLocal, ctxKey: info.ctxKey || ctxKey(), runId: info.runId, assistant: assistant, user: info.user,
     desktopInfo: { folder: info.folder, message: info.message, command: info.command || '', draftKey: info.draftKey,
-      timeoutMs: info.timeoutMs, result: info.result }, sameNb: function () { return info.nb === state.notebookId; } };
+      timeoutMs: info.timeoutMs, result: info.result }, sameNb: function () { return sameChat(info.nb, resumedLocal); } };
   beginTurn(st);
   state.messages = mergeRunningMessages(state.messages);
   renderAiMessages();
@@ -3485,16 +3488,32 @@ async function resumeDesktopTurn(info) {
 var RUNNING_KEY = 'zq.ai.running';
 // 运行属于会话，不属于当前页面。切换只换观察窗口，不结束任务、不替换流持有的消息对象。
 var chatTurns = {};
-function turnKey(nb) { return String(nb == null ? 'none' : nb); }
-function runningStorageKey(nb) {
-  return RUNNING_KEY + '.' + String(state.user && state.user.id != null ? state.user.id : 'anonymous') + '.' + turnKey(nb);
+/** 正在看的命令行记录。空白新对话和有笔记本号的对话不是这一类。 */
+function localScope() {
+  if (state.transcriptOnly && state.localChatId) return { id: String(state.localChatId), folder: state.localChatFolder || '' };
+  return null;
 }
-function runningTurn(nb) {
-  if (nb === undefined) nb = state.notebookId;
+function turnKey(nb, local) {
+  if (local && local.id) return 'local:' + folderKey(local.folder || '') + '\n' + local.id;
+  return String(nb == null ? 'none' : nb);
+}
+function viewTurnKey() { return turnKey(state.notebookId, localScope()); }
+/** 这一轮是不是现在看着的这段。空的笔记本号不能把几段命令行记录当成同一段。 */
+function sameChat(sentNb, sentLocal) {
+  if ((sentNb == null ? null : sentNb) !== (state.notebookId == null ? null : state.notebookId)) return false;
+  var here = localScope();
+  if (sentLocal && sentLocal.id) return !!(here && here.id === String(sentLocal.id) && folderKey(here.folder) === folderKey(sentLocal.folder));
+  return !here;
+}
+function runningStorageKey(nb, local) {
+  return RUNNING_KEY + '.' + String(state.user && state.user.id != null ? state.user.id : 'anonymous') + '.' + turnKey(nb, local);
+}
+function runningTurn(nb, local) {
+  if (arguments.length === 0) { nb = state.notebookId; local = localScope(); }
   try {
-    var key = runningStorageKey(nb), raw = sessionStorage.getItem(key);
+    var key = runningStorageKey(nb, local && local.id ? local : null), raw = sessionStorage.getItem(key);
     // 接住旧版单个记号；新版按用户、会话分开，不会被另一个后台任务覆盖。
-    if (!raw) {
+    if (!raw && !(local && local.id)) {
       var legacy = JSON.parse(sessionStorage.getItem(RUNNING_KEY) || 'null');
       if (legacy && legacy.nb === nb) {
         raw = JSON.stringify(legacy);
@@ -3505,7 +3524,9 @@ function runningTurn(nb) {
     if (!raw) return null;
     var info = JSON.parse(raw);
     // 服务器流是 4 小时，结束后重放保留 5 分钟；本机不限时，以外壳的任务状态为准。
-    if (!info || !info.runId || info.nb !== (nb || null)
+    var expectLocal = local && local.id ? local : null;
+    if (!info || !info.runId
+        || (expectLocal ? (String(info.localId || '') !== String(expectLocal.id) || folderKey(info.localFolder) !== folderKey(expectLocal.folder)) : (info.nb !== (nb || null) || info.localId))
         || (info.kind !== 'desktop' && Date.now() - Number(info.at || 0) > 245 * 60 * 1000)) {
       sessionStorage.removeItem(key); return null;
     }
@@ -3520,11 +3541,11 @@ function markRunningTurn(runId, nb, messageId) {
     sessionStorage.setItem(runningStorageKey(nb), JSON.stringify(info));
   } catch (e) { /* 隐私模式 */ }
 }
-function clearRunningTurn(nb, runId) {
-  if (nb === undefined) nb = state.notebookId;
+function clearRunningTurn(nb, runId, local) {
+  if (arguments.length === 0) { nb = state.notebookId; local = localScope(); }
   try {
-    var info = runningTurn(nb);
-    if (!runId || !info || String(info.runId) === String(runId)) sessionStorage.removeItem(runningStorageKey(nb));
+    var info = runningTurn(nb, local);
+    if (!runId || !info || String(info.runId) === String(runId)) sessionStorage.removeItem(runningStorageKey(nb, local && local.id ? local : null));
   } catch (e) { /* 同上 */ }
 }
 function persistTurn(st, force) {
@@ -3532,17 +3553,22 @@ function persistTurn(st, force) {
   if (!force && Date.now() - (st.persistedAt || 0) < 500) return;
   st.persistedAt = Date.now();
   try {
-    var old = runningTurn(st.nb);
+    var local = st.localChat && st.localChat.id ? st.localChat : null;
+    var old = runningTurn(st.nb, local);
     var info = old && String(old.runId) === String(st.runId) ? old : { runId: st.runId, nb: st.nb || null, at: Date.now() };
     info.runId = st.runId;
     info.msg = st.assistant.id || null;
     info.assistant = st.assistant;
     info.user = st.user || null;
+    info.localId = local ? local.id : '';
+    info.localFolder = local ? local.folder || '' : '';
     if (st.desktopInfo) Object.assign(info, st.desktopInfo, { kind: 'desktop' });
-    sessionStorage.setItem(runningStorageKey(st.nb), JSON.stringify(info));
+    info.localId = local ? local.id : '';
+    info.localFolder = local ? local.folder || '' : '';
+    sessionStorage.setItem(runningStorageKey(st.nb, local), JSON.stringify(info));
   } catch (e) { /* 存储满时仍由后台任务 / 服务端消息列表恢复，不取消任务 */ }
 }
-function currentTurn() { return chatTurns[turnKey(state.notebookId)]; }
+function currentTurn() { return chatTurns[viewTurnKey()]; }
 function syncTurnUi() {
   var st = currentTurn();
   state.aiSending = !!st;
@@ -3555,12 +3581,14 @@ function syncTurnUi() {
   renderDecision();
 }
 function beginTurn(st) {
-  chatTurns[turnKey(st.nb)] = st;
+  st.turnKey = st.turnKey || turnKey(st.nb, st.localChat);
+  chatTurns[st.turnKey] = st;
   syncTurnUi();
   if (st.sameNb()) stopStreamWatch();
 }
 function endTurn(st) {
-  if (chatTurns[turnKey(st.nb)] === st) delete chatTurns[turnKey(st.nb)];
+  var key = st.turnKey || turnKey(st.nb, st.localChat);
+  if (chatTurns[key] === st) delete chatTurns[key];
   syncTurnUi();
 }
 function mergeRunningMessages(list) {
@@ -3612,8 +3640,9 @@ function bindTurnLifecycle() {
 var decisionRuns = {};
 var DECISION_OTHER = '__other__';
 
-function createDecisionView(runId, nb, data) {
+function createDecisionView(runId, nb, data, localChat) {
   return { runId: runId, nb: nb || null, decisionId: String(data.decisionId || ''), local: data.local === true,
+    localId: localChat && localChat.id ? String(localChat.id) : '', folder: localChat && localChat.folder || '',
     questions: Array.isArray(data.questions) ? data.questions : [], index: 0, answers: {}, submitting: false, error: '' };
 }
 
@@ -3633,15 +3662,21 @@ function decisionPayload(view) {
   }) };
 }
 
+function decisionHere(view) {
+  if (!view) return false;
+  var here = localScope();
+  if (here) return !!view.localId && view.localId === here.id && folderKey(view.folder) === folderKey(here.folder);
+  if (view.localId) return false;
+  return view.nb === (state.notebookId || null);
+}
 function currentDecision() {
-  var nb = state.notebookId || null;
   var values = Object.keys(decisionRuns).map(function (key) { return decisionRuns[key]; });
-  for (var i = values.length - 1; i >= 0; i--) if (values[i].nb === nb) return values[i];
+  for (var i = values.length - 1; i >= 0; i--) if (decisionHere(values[i])) return values[i];
   return null;
 }
 
 function receiveDecision(st, data) {
-  var view = createDecisionView(st.runId, st.nb, data);
+  var view = createDecisionView(st.runId, st.nb, data, st.localChat);
   decisionRuns[String(st.runId)] = view;
   if (st.sameNb()) renderDecision();
 }
@@ -3930,12 +3965,12 @@ function makeStreamApplier(st) {
     }
     // 这一轮已经不在服务端内存里了（重启过 / 早就结束）：回去读消息列表
     else if (event === 'stream.gone') {
-      clearRunningTurn(st.nb, st.runId);
+      clearRunningTurn(st.nb, st.runId, st.localChat);
       clearDecision(st);
       st.gone = true;
     }
     else if (event === 'done') {
-      clearRunningTurn(st.nb, st.runId);
+      clearRunningTurn(st.nb, st.runId, st.localChat);
       clearDecision(st);
       assistant._processing = '';
       if (data && (data.dropped || data.status === 'CANCELED')) {
@@ -3960,7 +3995,7 @@ function makeStreamApplier(st) {
       }
     }
     else if (event === 'error') {
-      clearRunningTurn(st.nb, st.runId);
+      clearRunningTurn(st.nb, st.runId, st.localChat);
       clearDecision(st);
       st.failed = true;
       assistant._processing = '';
@@ -3989,15 +4024,16 @@ async function reattachRunningTurn() {
     return m.role === 'assistant' && String(m.status || '').toUpperCase() === 'STREAMING'
       && (info && info.msg ? String(m.id) === String(info.msg) : !!m.agentRunId);
   });
-  if (!assistant) { if (info) clearRunningTurn(info.nb, info.runId); return; }
+  if (!assistant) { if (info) clearRunningTurn(info.nb, info.runId, info.localId ? { id: info.localId, folder: info.localFolder || '' } : null); return; }
   if (!info) {
     markRunningTurn(assistant.agentRunId, state.notebookId, assistant.id);
     info = runningTurn() || { runId: assistant.agentRunId, nb: state.notebookId };
   }
   if (reattachTried[info.runId]) return;   // 每个运行在此文档只接一次；失败后由快照轮询跟进
   reattachTried[info.runId] = true;
-  var st = { nb: info.nb, ctxKey: ctxKey(), runId: info.runId, assistant: assistant,
-    sameNb: function () { return info.nb === state.notebookId; }, replay: true,
+  var replayLocal = info.localId ? { id: info.localId, folder: info.localFolder || '' } : null;
+  var st = { nb: info.nb, localChat: replayLocal, ctxKey: ctxKey(), runId: info.runId, assistant: assistant,
+    sameNb: function () { return sameChat(info.nb, replayLocal); }, replay: true,
     stored: true, dropped: false, completed: false, failed: false, marked: true };
   beginTurn(st);
   renderAiMessages();
@@ -4199,13 +4235,14 @@ async function sendAiMessage(queuedText) {
   };
   // SSE 回调期间用户可能切换 notebook:快照发送时的 id,不再渲染/改写新窗口的全局流式状态
   var sentNb = state.notebookId;
-  var sameNb = function () { return sentNb === state.notebookId; };
+  var sentLocal = localScope();
+  var sameNb = function () { return sameChat(sentNb, sentLocal); };
   // 传输层断开（与 SSE 的 error 事件不同：那是流正常结束）。断了之后要去把
   // 后端已经落库的部分接回来，见下面的 finally。
   var disconnected = false;
   // 一个字都没收到就连不上（断着网点了发送）：多半根本没发出去
   var notSent = false;
-  var st = { nb: sentNb, ctxKey: ctxKey(), assistant: assistant, user: state.messages[state.messages.length - 2], sameNb: sameNb,
+  var st = { nb: sentNb, localChat: sentLocal, ctxKey: ctxKey(), assistant: assistant, user: state.messages[state.messages.length - 2], sameNb: sameNb,
     stored: false, dropped: false, completed: false, failed: false,
     onStored: function () { clearPendingSend(sentNb); if (draftKeyAtSend) drafts.clearIf(draftKeyAtSend, txt); } };
   beginTurn(st);
@@ -5909,7 +5946,8 @@ function saveSendQueue() {
 }
 function enqueueSend(text) {
   state.sendQueue = state.sendQueue || [];
-  state.sendQueue.push({ text: text, nb: state.notebookId || null, at: Date.now() });
+  var here = localScope();
+  state.sendQueue.push({ text: text, nb: state.notebookId || null, localId: here ? here.id : '', folder: here ? here.folder : '', at: Date.now() });
   var inp = $('#zq-draft');
   if (inp) { inp.value = ''; setDraftHeight(inp, DRAFT_BASE_HEIGHT); paintSlash(); }
   if (state.chatDraft) state.chatDraft.flush();
@@ -5919,7 +5957,14 @@ function enqueueSend(text) {
 
 /** 这一轮能不能补充：拿到了编号、就是这个对话的。桌面本机那一轮（第一百五十三轮）要在桌面应用里（经外壳交给宿主） */
 function canSteer(info) {
-  return !!(info && info.runId && (info.kind !== 'desktop' || inDesktop()) && info.nb === (state.notebookId || null));
+  if (!info || !info.runId || (info.kind === 'desktop' && !inDesktop())) return false;
+  return sameChat(info.nb, info.localId ? { id: info.localId, folder: info.localFolder || info.folder || '' } : null);
+}
+function sameSlot(a, b) {
+  var aLocal = a && a.localId ? { id: a.localId, folder: a.localFolder || a.folder || '' } : null;
+  var bLocal = b && b.localId ? { id: b.localId, folder: b.folder || '' } : null;
+  if (aLocal || bLocal) return !!(aLocal && bLocal && aLocal.id === bLocal.id && folderKey(aLocal.folder) === folderKey(bLocal.folder));
+  return (a && a.nb || null) === (b && b.nb || null);
 }
 /** 把一句补充交给这一轮，回 { delivered: 'current' | 'next' }：服务端那一轮问 /say，桌面本机那一轮问外壳 */
 function steerCall(info, text) {
@@ -5940,7 +5985,8 @@ function steerCall(info, text) {
  */
 function steerSend(text) {
   state.sendQueue = state.sendQueue || [];
-  var item = { text: text, nb: state.notebookId || null, at: Date.now(), steer: 'sending' };
+  var queuedHere = localScope();
+  var item = { text: text, nb: state.notebookId || null, localId: queuedHere ? queuedHere.id : '', folder: queuedHere ? queuedHere.folder : '', at: Date.now(), steer: 'sending' };
   state.sendQueue.push(item);
   var inp = $('#zq-draft');
   if (inp) { inp.value = ''; setDraftHeight(inp, DRAFT_BASE_HEIGHT); paintSlash(); }
@@ -5950,7 +5996,7 @@ function steerSend(text) {
 }
 function steerItem(item) {
   var info = runningTurn();
-  if (!canSteer(info) || info.nb !== item.nb) { delete item.steer; renderSendQueue(); return; }
+  if (!canSteer(info) || !sameSlot(info, item)) { delete item.steer; renderSendQueue(); return; }
   item.steer = 'sending';
   renderSendQueue();
   steerCall(info, item.text).then(function (res) {
@@ -5991,7 +6037,7 @@ function steerSettled(texts, how) {
 function renderSendQueue() {
   saveSendQueue();
   var list = (state.sendQueue || []).map(function (item, i) { return { item: item, index: i }; })
-    .filter(function (entry) { return entry.item.nb === (state.notebookId || null); });
+    .filter(function (entry) { return sameChat(entry.item.nb, entry.item.localId ? { id: entry.item.localId, folder: entry.item.folder } : null); });
   var host = $('#zq-send-queue');
   if (!host) {
     var draft = $('#zq-draft');
@@ -6047,7 +6093,7 @@ function sendQueuedNow(i) {
   var item = (state.sendQueue || [])[i];
   if (!item) return;
   var info = runningTurn();
-  if (!canSteer(info) || info.nb !== item.nb) {
+  if (!canSteer(info) || !sameSlot(info, item)) {
     // 没有可补的那一轮（已经结束了、不在桌面应用里接着的本机那一轮）：排到最前面，等它结束
     state.sendQueue.splice(i, 1);
     state.sendQueue.unshift(item);
@@ -6067,7 +6113,7 @@ function pumpSendQueue() {
   state.sendQueue = state.sendQueue || [];
   // 这一轮已经结束：还写着「待送达」的（交回的事件没赶上、刷新过页面）就是没读到 —— 变回排队，照顺序发（用户定的：没赶上就接着发）
   state.sendQueue.forEach(function (item) { if (item.steer) delete item.steer; });
-  var at = state.sendQueue.findIndex(function (item) { return item.nb === (state.notebookId || null); });
+  var at = state.sendQueue.findIndex(function (item) { return sameChat(item.nb, item.localId ? { id: item.localId, folder: item.folder } : null); });
   if (at < 0) { renderSendQueue(); return; }
   var next = state.sendQueue.splice(at, 1)[0];
   renderSendQueue();
