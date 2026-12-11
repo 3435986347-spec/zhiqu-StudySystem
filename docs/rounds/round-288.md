@@ -12,6 +12,10 @@
 
 - `zhiqu --version` → `1.4.1`；发布检查通过（默认服务器 `https://zhiqustudy.com`）。
 
-## 没做
+## 发布与部署（2026-12-11，1.4.1 / 1.9.21）
 
-- 没发 npm、没重打桌面应用、没部署后端 —— 等用户说发布时再走。
+- npm：`zhiqu@1.4.1` 已发布（`npx zhiqu@1.4.1 --version` → 1.4.1）。
+- Git：`e6f1ef7c` 已推送 `origin/master`。
+- 桌面应用：`1.9.21` 已重打（安装包里 `zhiqu-cli` 为 1.4.1），sha256 `6c53af68833aec168a00579749124f729171168bfb60e6f84357be46220eb5a2`，
+  已上传；`/api/desktop/downloads` 的 `macos.version` = 1.9.21。
+- 后端：已部署；线上 `/api/harness/meta` 的 `cliLatest` = 1.4.1，网站 200、服务 `active`。
