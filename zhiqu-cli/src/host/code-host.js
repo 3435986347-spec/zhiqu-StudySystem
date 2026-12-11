@@ -227,6 +227,15 @@ export function desktopTarget(run) {
  * 没传：桌面本机读用户配置里的档位；服务器上的宿主不读这台机器的配置，也不改写成 instant。
  * 传了认不出的值：不当成 instant。
  */
+/** 应用的档位和命令行同一个词：READ/plan 只读交计划，WRITE/ask 逐个确认，EXEC/auto 直接写。没写 level 的旧宿主仍是 auto。 */
+export function hostMode(run) {
+  const level = String(run && run.level || '').trim().toUpperCase();
+  if (level === 'READ' || level === 'PLAN') return 'plan';
+  if (level === 'WRITE' || level === 'ASK') return 'ask';
+  if (level === 'EXEC' || level === 'AUTO') return 'auto';
+  return 'auto';
+}
+
 export function hostEffort(run, { desktop = false, userEffort = null } = {}) {
   const given = normalizeEffort(run && run.effort);
   if (given) return given;
@@ -300,10 +309,12 @@ export async function runHosted(bridge, run, { detectBox = detectSandbox } = {})
       return bridge.tool(body.name, body.arguments, opts);
     },
     get: async () => { throw new ApiError('这里没有远程接口', { retryable: false }); } };
+  const mode = hostMode(run);
   const ctx = {
     // 轮数：0 / 没填 = 不限（用户 2026-11-12：做到一半停下、下一次又从零开始，比跑得久难受得多）。
     // 显式填了正数的（旧外壳、测试、后端起的那一份）照它算 —— 不悄悄改别人要的预算。
-    api, ui, root: local.root, mode: 'auto', maxRounds: Math.max(0, Number(run.maxRounds) || 0), local,
+    // 档位跟页面上的 plan / manual / auto 走。原来写死 auto：plan 档没有 exit_plan_mode，模型只能乱试写文件。
+    api, ui, root: local.root, mode, maxRounds: Math.max(0, Number(run.maxRounds) || 0), local,
     store: null, session: { id: 'web-code-agent' }, archiveDisabled: true,
     messages: [],
     allow: { write: false, run: false, delete: false, tasks: false, mcp: new Set() }, usage: { prompt: 0, completion: 0, cached: 0 },
@@ -311,7 +322,7 @@ export async function runHosted(bridge, run, { detectBox = detectSandbox } = {})
     verbose: true, model: run.model, stepLog,
     // 页面传了档位就用那个。没传时桌面读用户配置；服务器上不落成 instant（第一百八十五轮）
     effort: hostEffort(run, { desktop: Boolean(desktop) }),
-    decide: run.userDecision === true ? (questions, opts) => bridge.decide(questions, opts) : null,
+    decide: run.userDecision === true || mode === 'plan' ? (questions, opts) => bridge.decide(questions, opts) : null,
   };
   ctx.skills = hostSkills(run, { desktop: Boolean(desktop), userHome: userDir() });
   ctx.skillsText = skillsBlock(ctx.skills);

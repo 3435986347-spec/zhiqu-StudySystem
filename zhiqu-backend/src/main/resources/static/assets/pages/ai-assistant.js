@@ -450,10 +450,13 @@ function toggleEffortMenu() {
   });
   openWorkspaceMenu(menu, btn, '[aria-checked="true"]');
 }
-function chooseEffort(effort) {
-  closeWorkspaceMenu();
+function applyEffort(effort) {
   paintEffort(effort);
   saveComposerPref('effort', effort);
+}
+function chooseEffort(effort) {
+  closeWorkspaceMenu();
+  applyEffort(effort);
 }
 // ── 上下文占用（第二百六十五轮；第二百六十九轮：按对话各存一份）──────────────
 // 输入框下面那个圆圈：灰色部分占多少，就是上下文用了多少（照 Claude Code 网页版的上下文指示器）；
@@ -477,6 +480,8 @@ function ctxKey() {
 function contextUrl(query) {
   var modelSel = $('#zq-model');
   if (modelSel && modelSel.value) query.push('modelId=' + encodeURIComponent(modelSel.value));
+  // 纯聊天（网页上没走代码模式）：不要拿上一次代码循环 / 命令行报的那份来画，那份工具表这一轮根本不带
+  if (typeof codeModeOn === 'function' && !codeModeOn()) query.push('plain=1');
   return '/ai/context' + (query.length ? '?' + query.join('&') : '');
 }
 /**
@@ -688,10 +693,20 @@ function paintModelButton() {
   var label = opt ? opt.textContent : '默认模型';
   name.textContent = label + ' · ' + aiEffort;
 }
+function paintOpenEffort(menu) {
+  $all('.zq-effort-flyout [data-effort]', menu).forEach(function (b) {
+    var on = b.getAttribute('data-effort') === aiEffort;
+    b.setAttribute('aria-checked', String(on));
+    var mark = b.querySelector('.zq-menu-mark');
+    if (mark) mark.innerHTML = on ? icon('check') : '';
+  });
+  var row = menu.querySelector('[data-model][aria-checked="true"] .zq-menu-side');
+  if (row) row.innerHTML = esc(aiEffort) + icon('chevron-right');
+}
 function alignEffortFlyout(menu) {
   var row = menu.querySelector('[data-model][aria-checked="true"]');
   var fly = menu.querySelector('.zq-effort-flyout');
-  if (!row || !fly) return;
+  if (!row || !fly || fly.hidden) return;
   var list = menu.querySelector('.zq-model-list');
   fly.hidden = false;
   menu.style.right = '';
@@ -722,25 +737,43 @@ function toggleModelMenu() {
       + (hint ? '<span class="zq-menu-hint">' + esc(hint) + '</span>' : '')
       + side + '</button>';
   }).join('');
-  var fly = '<div class="zq-effort-flyout" role="menu" aria-label="思考档位">' + AI_EFFORTS.map(function (e) {
+  var fly = '<div class="zq-effort-flyout" hidden role="menu" aria-label="思考档位">' + AI_EFFORTS.map(function (e) {
     return tierChoice('data-effort="' + e + '"', e, AI_EFFORT_HINT[e], e === aiEffort, AI_EFFORT_DESC[e]);
   }).join('') + '</div>';
   menu.innerHTML = '<div class="zq-model-list">' + rows + '</div>' + fly;
   $all('[data-model]', menu).forEach(function (b) {
-    b.onclick = function () {
+    b.onclick = function (e) {
+      e.stopPropagation();
       sel.value = b.getAttribute('data-model');
       sel.dispatchEvent(new Event('change'));
-      closeWorkspaceMenu();
+      $all('[data-model]', menu).forEach(function (row) {
+        var on = row === b;
+        row.setAttribute('aria-checked', String(on));
+        var side = row.querySelector('.zq-menu-side');
+        var mark = row.querySelector('.zq-menu-mark');
+        if (on) {
+          if (mark) mark.remove();
+          if (!side) row.insertAdjacentHTML('beforeend', '<span class="zq-menu-side"></span>');
+        } else if (side) {
+          side.remove();
+          if (!row.querySelector('.zq-menu-mark')) row.insertAdjacentHTML('beforeend', '<span class="zq-menu-mark"></span>');
+        }
+      });
+      var panel = menu.querySelector('.zq-effort-flyout');
+      if (panel) panel.hidden = false;
+      paintOpenEffort(menu);
+      alignEffortFlyout(menu);
     };
   });
   $all('.zq-effort-flyout [data-effort]', menu).forEach(function (b) {
     b.onclick = function (e) {
       e.stopPropagation();
-      chooseEffort(b.getAttribute('data-effort'));
+      applyEffort(b.getAttribute('data-effort'));
+      paintOpenEffort(menu);
     };
   });
-  openWorkspaceMenu(menu, btn, '[data-model][aria-checked="true"]');
-  alignEffortFlyout(menu);
+  // 点开之后不自己收：选模型、选思考档位、点到外面都不关。再点一次模型按钮才关。
+  openWorkspaceMenu(menu, btn, '[data-model][aria-checked="true"]', { persist: true });
 }
 async function loadAiModelSelect() {
   var sel = $('#zq-model'); if (!sel) return;
@@ -2969,6 +3002,19 @@ function bindFilesToggle() {
   sync();
   if (window.MutationObserver) new MutationObserver(sync).observe(panel, { attributes: true, attributeFilter: ['class'] });
 }
+function clearSessionFiles() {
+  state.generatedFiles = [];
+  state.sideFiles = [];
+  state.sideFileCount = 0;
+  state.filesOf = null;
+  state.agentArtifacts = [];
+  var host = document.getElementById('zq-sources');
+  if (host) host.innerHTML = sourceEmpty();
+  var arts = document.getElementById('zq-artifacts');
+  if (arts) arts.innerHTML = '';
+  var head = document.getElementById('zq-products-head');
+  if (head) head.hidden = true;
+}
 function sourceEmpty() {
   return '<div class="zq-ai-source-empty"><strong>还没有文件</strong></div>';
 }
@@ -3029,7 +3075,7 @@ async function loadAiSources() {
       popMenu(e.clientX, e.clientY, items);
     };
   });
-  if (Array.isArray(state.sideFiles)) attachSideFiles(state.sideFiles);
+  if (filesBelongHere() && Array.isArray(state.sideFiles)) attachSideFiles(state.sideFiles);
 }
 /**
  * 一个 SSE 帧 → { event, data }。纯注释的帧（服务器心跳 `:ping`，见 SseHeartbeats）返回 null —— 它不是事件，
@@ -3583,10 +3629,37 @@ function clearDecision(st) {
   if (st.sameNb()) renderDecision();
 }
 
+function isPlanDecision(view) {
+  var question = view && view.questions && view.questions.length === 1 ? view.questions[0] : null;
+  return !!(question && (question.id === 'plan' || question.header === '计划'));
+}
 function renderDecision() {
   var panel = $('#zq-decision');
+  var planHost = $('#zq-plan-panel');
   if (!panel) return;
   var view = currentDecision();
+  var plan = isPlanDecision(view);
+  if (planHost) {
+    planHost.hidden = !plan;
+    if (!plan) planHost.innerHTML = '';
+  }
+  if (plan) {
+    panel.hidden = true;
+    panel.innerHTML = '';
+    var question = view.questions[0];
+    var options = question.options.map(function (option) {
+      return '<button type="button" class="zq-plan-choice" data-decision-option="' + esc(option.id) + '"><strong>' + esc(option.label) + '</strong>'
+        + (option.description ? '<span>' + esc(option.description) + '</span>' : '') + '</button>';
+    }).join('');
+    planHost.innerHTML = '<div class="zq-plan-panel-head"><strong>计划</strong><span>批准之后才开始改</span></div>'
+      + '<div class="zq-plan-body">' + (typeof renderMarkdown === 'function' ? renderMarkdown(question.question || '') : esc(question.question || '')) + '</div>'
+      + '<div class="zq-plan-actions">' + options + '</div>'
+      + (view.error ? '<div class="zq-decision-error" role="alert">' + esc(view.error) + '</div>' : '')
+      + (view.submitting ? '<p class="zq-plan-wait">正在提交…</p>' : '');
+    var side = document.querySelector('[data-zq-collapse="right"]');
+    if (side && side.classList.contains('zq-collapsed')) side.classList.remove('zq-collapsed');
+    return;
+  }
   panel.hidden = !view;
   if (!view) { panel.innerHTML = ''; return; }
   var question = view.questions[view.index];
@@ -3623,8 +3696,15 @@ function renderDecision() {
 }
 
 function bindDecisionPanel() {
-  var panel = $('#zq-decision');
-  if (!panel) return;
+  ['#zq-decision', '#zq-plan-panel'].forEach(function (sel) {
+    var panel = $(sel);
+    if (panel && !panel.dataset.decisionBound) {
+      panel.dataset.decisionBound = '1';
+      bindOneDecisionPanel(panel);
+    }
+  });
+}
+function bindOneDecisionPanel(panel) {
   panel.addEventListener('click', function (event) {
     var view = currentDecision();
     if (!view || view.submitting) return;
@@ -3640,6 +3720,11 @@ function bindDecisionPanel() {
     if (option) {
       var question = view.questions[view.index], previous = view.answers[question.id];
       view.answers[question.id] = { optionId: option.dataset.decisionOption };
+      if (isPlanDecision(view)) {
+        view.error = '';
+        submitDecision(view);
+        return;
+      }
       if (option.dataset.decisionOption === DECISION_OTHER) view.answers[question.id].otherText = previous && previous.optionId === DECISION_OTHER ? previous.otherText || '' : '';
       view.error = '';
       renderDecision();
@@ -3839,7 +3924,7 @@ function makeStreamApplier(st) {
         if (data && data.steps && data.steps.steps) assistant.steps = data.steps;
         if (data && data.notice) assistant.notice = data.notice;
         // 上下文占用（第二百六十五轮）：代码模式用宿主交回的拆分，普通聊天这一轮完了重新问一次后端
-        if (data && data.contextUsage) rememberContextUsage(data.contextUsage, st.ctxKey, 'host');
+        if (data && data.contextUsage) rememberContextUsage(data.contextUsage, st.ctxKey, data.contextSource || 'host');
         else refreshContextUsage();
         assistant.status = '';
         st.completed = true;
@@ -4241,7 +4326,7 @@ var wsStatus = null, wsBarBusy = false, wsBarNext = null;
 // 选了项目、选了档位就是要它在里面干活；普通聊天使用「只聊天」入口。
 // 能不能写、能不能跑照旧由档位卡在后端（门在 CodeWorkspaceAgent）；编辑工具的改动先成草稿，auto 档 shell 写的直接落盘（用户定的）
 function codeModeOn() {
-  if (state.chatOnly && inDesktop()) return false;   // 只聊天：不走文件夹里的代码模式
+  if (state.chatOnly) return false;   // 只聊天：网页和桌面都不走代码模式，上下文按普通聊天算
   if (!wsStatus || !wsStatus.enabled) return false;
   // 桌面应用没有选中的文件夹就不走本机代码（网页上档位开着、没选文件夹是生成到产物）
   if (inDesktop()) return !!wsStatus.selectedRoot;
@@ -4783,6 +4868,7 @@ function rememberLocalTitle(folder, id, title) {
 function setChatOnly(on) {
   state.chatOnly = !!on;
   paintChatOnly();
+  if (typeof refreshContextUsage === 'function') refreshContextUsage();
 }
 function paintChatOnly() {
   var hide = !!state.chatOnly && inDesktop();
@@ -4918,6 +5004,7 @@ function openBlankChat() {
   paintContextUsage(true);
   refreshContextUsage().catch(function () { /* 圆圈不更新而已 */ });
   state.historyOf = { notebookId: null };
+  clearSessionFiles();
   clearPendingSources();
   renderNotebooks();
   renderChatSidebar();
@@ -5122,6 +5209,7 @@ function openChatNotebook(id) {
   state.localChatTitle = '';
   setAiNotebookId(Number(id));
   rememberNotebook(id);
+  clearSessionFiles();
   clearPendingSources();
   state.messages = [];
   messageLoadRevision++;
@@ -5440,6 +5528,7 @@ function localTranscriptMessages(messages, sessionId) {
 }
 function openLocalChat(id, folderHint) {
   if (state.sendEntering) return;
+  clearSessionFiles();
   setChatOnly(false);
   var sessions = state.localSessions || [];
   state.freshChat = false;
@@ -5460,6 +5549,7 @@ function openLocalChat(id, folderHint) {
     renderNotebooks();
     renderAiMessages();
     renderArtifacts([]);
+    loadAiSources();
     loadAiMessages();
     renderAgentPanels();
     loadLocalChats();
@@ -5520,7 +5610,7 @@ function paintWorkspaceBar(status) {
   $('#zq-ws-project').onclick = function () { toggleProjectMenu(); };
   $('#zq-tier').onclick = function () { toggleTierMenu(); };
   var mode = status.selectedMode || 'OFF';
-  $('#zq-ws-bar-note').textContent = mode !== 'OFF' && !status.enabled && status.reason ? '没有生效：' + status.reason : status.artifactMode ? '文件会生成到产物里，能预览、下载' : '';
+  $('#zq-ws-bar-note').textContent = mode !== 'OFF' && !status.enabled && status.reason ? '没有生效：' + status.reason : '';
   paintChatOnly();
 }
 
@@ -5533,29 +5623,37 @@ function closeWorkspaceMenu() {
   open.btn.setAttribute('aria-expanded', 'false');
   open.off();
 }
-function openWorkspaceMenu(menu, btn, focusSelector) {
+function openWorkspaceMenu(menu, btn, focusSelector, opts) {
   closeWorkspaceMenu();
   menu.hidden = false;
   btn.setAttribute('aria-expanded', 'true');
   var first = $(focusSelector, menu) || $('button', menu);
   if (first) first.focus();
+  var persist = !!(opts && opts.persist);
   function away(e) { if (!menu.contains(e.target) && !btn.contains(e.target)) closeWorkspaceMenu(); }
   function onKey(e) {
-    if (e.key === 'Escape') { closeWorkspaceMenu(); btn.focus(); return; }
+    if (e.key === 'Escape') {
+      if (persist) return;
+      closeWorkspaceMenu(); btn.focus(); return;
+    }
     if (e.key === 'Enter' && menu.contains(document.activeElement) && document.activeElement !== btn) {
       e.preventDefault();
       document.activeElement.click();
       return;
     }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    var items = $all('button', menu), at = items.indexOf(document.activeElement);
+    var items = $all('button', menu).filter(function (b) { return b.offsetParent !== null; });
+    var at = items.indexOf(document.activeElement);
     if (!items.length) return;
     e.preventDefault();
     items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
   }
-  document.addEventListener('mousedown', away);
+  if (!persist) document.addEventListener('mousedown', away);
   document.addEventListener('keydown', onKey);
-  wsMenuOpen = { menu: menu, btn: btn, off: function () { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', onKey); } };
+  wsMenuOpen = { menu: menu, btn: btn, off: function () {
+    if (!persist) document.removeEventListener('mousedown', away);
+    document.removeEventListener('keydown', onKey);
+  } };
 }
 
 function toggleTierMenu() {

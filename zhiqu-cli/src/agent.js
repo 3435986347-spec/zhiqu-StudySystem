@@ -891,9 +891,16 @@ function writeSubmittedPlan(ctx, plan) {
   }
 }
 
+function unlockAfterPlan(ctx) {
+  const local = ctx.local;
+  if (!local || !local.allowedTools) return;
+  for (const name of ['write_file', 'edit_file', 'apply_patch']) local.allowedTools.add(name);
+  local.canWrite = true;
+}
 function planReply(ctx, mode, note) {
   if (mode) {
     setMode(ctx, mode);
+    unlockAfterPlan(ctx);
     return `用户批准了计划，现在是 ${ctx.mode} 档（${ctx.mode === 'auto' ? '写文件、跑命令不再逐个问' : '写文件、跑命令会逐个确认'}）。请按计划开始做，做完再汇报。`;
   }
   const extra = note ? `用户的修改意见：${note}` : '请根据用户接下来的意见继续完善计划，或者回答用户的问题。';
@@ -908,6 +915,22 @@ export async function approvePlan(ctx, plan) {
   md.finish();
   const saved = writeSubmittedPlan(ctx, plan);
   if (saved) ui.note(`计划写在 ${saved}`);
+  // 应用版没有交互终端：计划和命令行同一份三项，经页面上的计划弹窗问回来
+  if (!ui.interactive && typeof ctx.decide === 'function') {
+    let outcome = { cancelled: true, answers: [] };
+    try {
+      outcome = await ctx.decide([{
+        id: 'plan',
+        header: '计划',
+        question: String(plan || ''),
+        allowOther: false,
+        options: planChoices().map((item) => ({ id: item.value, label: item.label, description: item.description })),
+      }]);
+    } catch { /* 页面没接上：留在 plan 档 */ }
+    const answer = outcome && !outcome.cancelled && Array.isArray(outcome.answers) ? outcome.answers[0] : null;
+    const picked = answer && (answer.optionId === 'auto' || answer.optionId === 'ask') ? answer.optionId : null;
+    return planReply(ctx, picked, '');
+  }
   if (ui.interactive && typeof ui.pick === 'function') {
     if (typeof ui.pauseThinking === 'function') ui.pauseThinking();
     let picked = null;

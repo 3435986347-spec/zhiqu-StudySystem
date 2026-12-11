@@ -98,7 +98,7 @@ class AiContextUsageTest {
                 "面板没有问后端要占用");
         assertTrue(SourceText.functionBody(js, "async function loadAiMessages").contains("refreshContextUsage()"),
                 "打开 / 切换对话时没有取一次占用（圆圈会是空的）");
-        assertTrue(js.contains("if (data && data.contextUsage) rememberContextUsage(data.contextUsage, st.ctxKey, 'host');"), "服务端 done 里的上下文占用没接上");
+        assertTrue(js.contains("if (data && data.contextUsage) rememberContextUsage(data.contextUsage, st.ctxKey, data.contextSource || 'host');"), "服务端 done 里的上下文占用没接上");
         assertTrue(js.contains("if (result && result.contextUsage) rememberContextUsage(result.contextUsage, st.ctxKey, 'desktop');"), "桌面本机宿主交回的上下文占用没接上");
         // 第二百六十九轮：按对话分槽；本机对话切换时也要取；桌面本机一轮把宿主那份存回服务器
         assertTrue(js.contains("function ctxKey()") && js.contains("ctxUsage.byKey[key]"), "页面没有按对话分槽存占用（会串到别的对话上）");

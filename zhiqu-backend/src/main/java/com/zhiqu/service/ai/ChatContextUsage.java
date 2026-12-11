@@ -122,7 +122,7 @@ public final class ChatContextUsage {
             for (Object p : parts) {
                 if (p instanceof Map<?, ?> part) {
                     String type = String.valueOf(part.get("type"));
-                    if ("image_url".equals(type) || "image".equals(type)) {
+                    if ("image_url".equals(type) || "image".equals(type) || "image_ref".equals(type)) {
                         images += HarnessContext.IMAGE_TOKENS;
                     } else if (part.get("text") != null) {
                         text += HarnessContext.estimateTokens(String.valueOf(part.get("text")));
@@ -236,6 +236,17 @@ public final class ChatContextUsage {
         out.put("reportedBy", source);
         out.put("reportedAt", row.get("at"));
         return out;
+    }
+
+    /**
+     * 这份报告能不能拿来画现在这一轮。纯聊天（{@code plainChat}）只认普通聊天自己存的那份：
+     * 代码循环和命令行报的工具表，纯聊天的下一次请求不带。
+     */
+    public static boolean fitsRequest(Map<String, Object> reported, boolean plainChat) {
+        if (reported == null) {
+            return false;
+        }
+        return !plainChat || "chat".equals(reported.get("reportedBy"));
     }
 
     /** 报告里的时间（ISO 本地时间）；读不出来当没有。 */

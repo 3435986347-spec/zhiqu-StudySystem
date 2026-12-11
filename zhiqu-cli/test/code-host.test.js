@@ -81,6 +81,7 @@ function fakeBackend({ replies, exec = () => ({ exitCode: 0, output: 'ok', milli
     }
     if (msg.type === 'exec') { const r = exec(msg); if (r) reply({ type: 'exec_result', id: msg.id, ...r }); }   // exec 回 null：命令卡住
     if (msg.type === 'tool') reply({ type: 'tool_result', id: msg.id, content: `后端执行了 ${msg.name}：${JSON.stringify(msg.arguments)}` });
+    if (msg.type === 'question') reply({ type: 'question_result', id: msg.id, cancelled: false, answers: [{ questionId: 'plan', optionId: 'ask' }] });
   });
   return { bridge: createBridge({ input: toHost, output: fromHost }), seen };
 }
@@ -521,6 +522,31 @@ function gitRepo() {
 }
 const REVIEW_JSON = JSON.stringify({ summary: '加法写成了减法。', findings: [{ priority: 'P1', file: 'calc.py', line: 2, title: '符号反了', why: 'add 现在在减', fix: '改回 +' }] });
 const lastUser = (m) => m.body.messages.filter((x) => x.role === 'user').at(-1).content;
+
+test('应用 plan 档和命令行一样：只给只读工具和 exit_plan_mode，交计划时问页面，批准后才切到能写', async () => {
+  const root = tmpdir();
+  write(root, 'a.js', 'x\n');
+  const { bridge, seen } = fakeBackend({ replies: [
+    { calls: [{ name: 'exit_plan_mode', args: { plan: '1. 把 a.js 改成 y\n' } }] },
+    { text: '按计划改好了' },
+  ] });
+  const result = await runHosted(bridge, { type: 'run', root, message: '改一下 a.js', level: 'READ', canWrite: false, userDecision: true, model: MODEL, maxRounds: 4 });
+  const models = seen.filter((m) => m.type === 'model');
+  assert.ok(models.length >= 2, '批准之后还要再问一次模型');
+  const offered = models[0].body.tools.map((t) => t.function.name);
+  assert.ok(offered.includes('exit_plan_mode'), offered.join(','));
+  assert.ok(!offered.includes('write_file') && !offered.includes('edit_file'), offered.join(','));
+  assert.match(models[0].body.messages[0].content, /plan/);
+  const asked = seen.find((m) => m.type === 'question');
+  assert.ok(asked, '计划要问到页面上');
+  assert.equal(asked.questions[0].id, 'plan');
+  assert.match(asked.questions[0].question, /把 a.js 改成 y/);
+  assert.deepEqual(asked.questions[0].options.map((o) => o.id), ['auto', 'ask', 'revise']);
+  const after = models[1].body.tools.map((t) => t.function.name);
+  assert.ok(after.includes('write_file'), '批准成 ask 之后才给写文件');
+  assert.equal(result.error, null);
+  assert.match(result.text, /按计划改好了/);
+});
 
 test('/init：发给模型的是命令行那份提示，不是「/init」这四个字；已经有 ZHIQU.md 时说的是更新', async () => {
   const root = tmpdir();

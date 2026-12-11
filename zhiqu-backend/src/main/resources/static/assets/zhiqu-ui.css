@@ -908,14 +908,19 @@ html[data-zq-mode="dark"] .zq-composer:has(#zq-draft:placeholder-shown) .zq-send
 .zq-menu-mark .zq-icon{width:14px;height:14px;}
 .zq-model-pick{margin-left:auto;min-width:0;max-width:280px;}
 /* 模型菜单仍向上拉起、右缘贴着按钮；档位从当前模型那一行的右侧再弹出，所以菜单本身不能裁切 */
-.zq-model-pick .zq-tier-menu{left:auto;right:0;overflow:visible;max-height:none;}
+.zq-model-pick .zq-tier-menu{left:auto;right:0;overflow:visible;max-height:none;box-shadow:none;}
 .zq-model-pick .zq-tier{max-width:100%;}
 #zq-model-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .zq-model-list{max-height:min(360px,50vh);overflow:auto;}
 .zq-tier-item:has(.zq-menu-side){grid-template-columns:minmax(0,1fr) auto;}
 .zq-menu-side{grid-column:2;grid-row:1 / span 2;display:inline-flex;align-items:center;gap:2px;justify-self:end;color:var(--zq-text2);font-size:var(--zq-fs-2xs);white-space:nowrap;}
 .zq-menu-side .zq-icon{width:12px;height:12px;}
-.zq-effort-flyout{position:absolute;left:calc(100% + 8px);z-index:2;width:min(240px,calc(100vw - 48px));padding:5px;border:1px solid var(--zq-border);border-radius:var(--zq-rl);background:var(--zq-card);box-shadow:var(--zq-sh2);}
+/* 两块面板朝对方的那一侧不投阴影，中间那条缝才不会叠出一道更深的影 */
+.zq-model-pick .zq-tier-menu::before,.zq-effort-flyout::before{content:"";position:absolute;inset:0;border-radius:inherit;z-index:-1;pointer-events:none;box-shadow:0 8px 22px rgba(0,0,0,.12);}
+.zq-model-pick .zq-tier-menu::before{clip-path:inset(-40px 0 -40px -40px);}
+.zq-effort-flyout{position:absolute;left:calc(100% + 14px);z-index:2;width:min(240px,calc(100vw - 48px));padding:5px;border:1px solid var(--zq-border);border-radius:var(--zq-rl);background:var(--zq-card);box-shadow:none;}
+.zq-effort-flyout::before{clip-path:inset(-40px -40px -40px 0);}
+html[data-zq-mode="dark"] .zq-model-pick .zq-tier-menu::before,html[data-zq-mode="dark"] .zq-effort-flyout::before{box-shadow:0 10px 28px rgba(0,0,0,.55);}
 #zq-effort-pick{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip:rect(0 0 0 0);pointer-events:none;}
 .zq-composer-model{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip:rect(0 0 0 0);border:0;pointer-events:none;}
 @keyframes zqPullUp{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:none;}}
@@ -1125,6 +1130,16 @@ html[data-zq-mode="dark"] .zq-file-card:hover{background:#3A3A3C;}
 .zq-ai-side[data-zq-collapse="right"]>.zq-rail+*{padding-right:0!important;}
 .zq-ai-side[data-zq-collapse="right"].zq-collapsed{flex:0 0 0px!important;width:0!important;min-width:0!important;margin:0!important;padding:0!important;border:0!important;}
 .zq-ai-side-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border-bottom:1px solid var(--zq-border-soft);}
+.zq-plan-panel{display:flex;flex-direction:column;gap:8px;max-height:58%;min-height:0;margin:10px 10px 0;padding:12px;border:1px solid var(--zq-border);border-radius:12px;background:var(--zq-bg);overflow:hidden;}
+.zq-plan-panel[hidden]{display:none;}
+.zq-plan-panel-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;}
+.zq-plan-panel-head strong{font-size:var(--zq-fs-sm);font-weight:var(--zq-fw-medium);}
+.zq-plan-panel-head span{font-size:var(--zq-fs-2xs);color:var(--zq-text3);}
+.zq-plan-body{flex:1;min-height:80px;overflow:auto;font-size:var(--zq-fs-sm);line-height:1.55;}
+.zq-plan-choice{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;margin:0 0 6px;padding:8px 10px;border:1px solid var(--zq-border);border-radius:8px;background:transparent;color:var(--zq-text);font:inherit;text-align:left;cursor:pointer;}
+.zq-plan-choice:hover{background:var(--zq-card-soft);}
+.zq-plan-choice span{font-size:var(--zq-fs-2xs);color:var(--zq-text3);}
+.zq-plan-wait{margin:0;font-size:var(--zq-fs-2xs);color:var(--zq-text3);}
 .zq-ai-side-title{display:block;font-size:var(--zq-fs-sm);font-weight:var(--zq-fw-medium);}
 .zq-ai-side-sub{font-size:var(--zq-fs-2xs);color:var(--zq-text3);}
 #zq-new-notebook{height:26px;padding:0 10px;font-size:var(--zq-fs-xs);}

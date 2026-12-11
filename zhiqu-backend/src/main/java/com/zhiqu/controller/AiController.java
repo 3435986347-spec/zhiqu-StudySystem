@@ -375,9 +375,10 @@ public class AiController {
     /** 上下文占用（第二百六十五轮）：这一轮会带多少上下文、各类占多少。只读，不调模型。 */
     @GetMapping("/context")
     public Result<Map<String, Object>> context(@RequestParam(required = false) Long notebookId,
-                                               @RequestParam(required = false) Long modelId) {
+                                               @RequestParam(required = false) Long modelId,
+                                               @RequestParam(required = false) Boolean plain) {
         Long userId = SecurityUtils.getCurrentUserId();
-        return Result.success(aiService.contextUsage(userId, notebookId, modelId));
+        return Result.success(aiService.contextUsage(userId, notebookId, modelId, Boolean.TRUE.equals(plain)));
     }
 
     /** 一条回答的步骤带细节（点开一步时拿；列表里只有一行一步，第一百二十七轮） */
