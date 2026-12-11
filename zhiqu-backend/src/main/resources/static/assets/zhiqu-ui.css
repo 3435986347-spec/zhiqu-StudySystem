@@ -853,15 +853,19 @@ textarea#zq-ask-input{min-height:100px;}   /* 单行的输入框也是这个 id�
 .zq-composer-model{margin-left:auto;flex:0 1 auto;width:auto;min-width:0;max-width:170px;height:28px;padding:0 8px;border-color:transparent;background-color:transparent;color:var(--zq-text2);font-size:var(--zq-fs-xs);cursor:pointer;}
 .zq-composer-model:hover{background-color:var(--zq-sb-active-bg);}
 .zq-composer-model:focus{border-color:var(--zq-border);}
-.zq-send{width:32px;height:32px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0;border:none;border-radius:999px;background:var(--zq-primary);color:var(--zq-on-primary);cursor:pointer;transition:opacity .2s cubic-bezier(.19,1,.22,1),background .2s cubic-bezier(.19,1,.22,1),transform .12s ease;}
-.zq-send:hover{background:var(--zq-primary-dark);}
+.zq-send{width:32px;height:32px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0;border:none;border-radius:999px;background:#18181B;color:#fff;cursor:pointer;transition:background .16s ease,color .16s ease;}
+.zq-send .zq-icon{width:16px;height:16px;}
+.zq-send:hover{background:#000;}
 .zq-send:active:not(.is-busy){transform:none;}
+html[data-zq-mode="dark"] .zq-send{background:#F4F4F5;color:#18181B;}
+html[data-zq-mode="dark"] .zq-send:hover{background:#fff;}
 @media (prefers-reduced-motion:reduce){
   .zq-btn:active,.zq-task-status:active,.zq-send:active{transform:none;}
   .zq-nav a,.zq-btn,.zq-btn-ghost,.zq-chip,.zq-send,.zq-day,.zq-agenda-row,.zq-task-line,.zq-icon-btn,.zq-composer,.zq-task-status,.zq-seg>button,.zq-chat-row,.zq-chat-row-name,.zq-chat-row-more,.zq-local-folder-add{transition:none;}
 }
 /* 输入框空着时箭头变淡（点了也不会发 —— sendAiMessage 先看有没有字） */
-.zq-composer:has(#zq-draft:placeholder-shown) .zq-send:not(.is-busy){opacity:.35;}
+.zq-composer:has(#zq-draft:placeholder-shown) .zq-send:not(.is-busy){background:color-mix(in srgb, var(--zq-text) 10%, transparent);color:color-mix(in srgb, var(--zq-text) 55%, transparent);}
+.zq-composer:has(#zq-draft:placeholder-shown) .zq-send:not(.is-busy):hover{background:color-mix(in srgb, var(--zq-text) 16%, transparent);color:var(--zq-text);}
 .zq-send.is-busy{cursor:default;}
 .zq-send.is-busy .zq-icon{display:none;}
 .zq-send.is-busy::after{content:"";width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:zqSpin .8s linear infinite;}
@@ -891,10 +895,26 @@ textarea#zq-ask-input{min-height:100px;}   /* 单行的输入框也是这个 id�
 .zq-tier .zq-icon{width:12px;height:12px;}
 .zq-tier[aria-expanded="true"]{background:var(--zq-sb-active-bg);color:var(--zq-text);}
 .zq-tier.is-on{border-color:var(--zq-tint-strong);background:var(--zq-tint);color:var(--zq-primary);}
-.zq-tier-menu{position:absolute;left:0;bottom:calc(100% + 6px);z-index:30;width:150px;padding:5px;border:1px solid var(--zq-border);border-radius:var(--zq-rl);background:var(--zq-card);box-shadow:var(--zq-sh2);animation:zqPullUp .14s ease-out;}
-.zq-tier-item{display:block;width:100%;padding:8px 10px;border:none;border-radius:var(--zq-rs);background:transparent;color:var(--zq-text);font-size:var(--zq-fs-sm);text-align:left;cursor:pointer;}
-.zq-tier-item:hover{background:var(--zq-card-soft);}
+.zq-tier-menu{position:absolute;left:0;bottom:calc(100% + 6px);z-index:30;width:min(280px,calc(100vw - 32px));max-height:min(360px,50vh);overflow:auto;padding:5px;border:1px solid var(--zq-border);border-radius:var(--zq-rl);background:var(--zq-card);box-shadow:var(--zq-sh2);animation:zqPullUp .14s ease-out;}
+.zq-tier-item{display:grid;grid-template-columns:minmax(0,1fr) 16px;column-gap:8px;align-items:center;width:100%;padding:7px 10px;border:none;border-radius:var(--zq-rs);background:transparent;color:var(--zq-text);font-size:var(--zq-fs-sm);font-weight:var(--zq-fw-regular);text-align:left;cursor:pointer;}
+.zq-tier-item:hover{background:color-mix(in srgb, var(--zq-text) 5%, transparent);}
 .zq-tier-item[aria-checked="true"]{background:var(--zq-tint);}
+.zq-menu-label{grid-column:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.zq-menu-hint{grid-column:1;margin-top:2px;color:var(--zq-text3);font-size:var(--zq-fs-2xs);font-weight:var(--zq-fw-regular);line-height:1.35;}
+.zq-menu-mark{grid-column:2;grid-row:1 / span 2;width:14px;height:14px;color:var(--zq-text2);}
+.zq-menu-mark .zq-icon{width:14px;height:14px;}
+.zq-model-pick{margin-left:auto;min-width:0;max-width:280px;}
+/* 模型菜单仍向上拉起、右缘贴着按钮；档位从当前模型那一行的右侧再弹出，所以菜单本身不能裁切 */
+.zq-model-pick .zq-tier-menu{left:auto;right:0;overflow:visible;max-height:none;}
+.zq-model-pick .zq-tier{max-width:100%;}
+#zq-model-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.zq-model-list{max-height:min(360px,50vh);overflow:auto;}
+.zq-tier-item:has(.zq-menu-side){grid-template-columns:minmax(0,1fr) auto;}
+.zq-menu-side{grid-column:2;grid-row:1 / span 2;display:inline-flex;align-items:center;gap:2px;justify-self:end;color:var(--zq-text2);font-size:var(--zq-fs-2xs);white-space:nowrap;}
+.zq-menu-side .zq-icon{width:12px;height:12px;}
+.zq-effort-flyout{position:absolute;left:calc(100% + 8px);z-index:2;width:min(240px,calc(100vw - 48px));padding:5px;border:1px solid var(--zq-border);border-radius:var(--zq-rl);background:var(--zq-card);box-shadow:var(--zq-sh2);}
+#zq-effort-pick{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip:rect(0 0 0 0);pointer-events:none;}
+.zq-composer-model{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip:rect(0 0 0 0);border:0;pointer-events:none;}
 @keyframes zqPullUp{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:none;}}
 @media (prefers-reduced-motion:reduce){.zq-tier-menu{animation:none;}}
 /* 拖文件进对话这一栏时整栏盖的那一层（ai-assistant.js 的 bindAiDropZone 给 #zq-chat-col 加 is-dragging） */

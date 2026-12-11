@@ -33,7 +33,7 @@ function setup({ status, storage, desktop, folders, picked } = {}) {
   const tierMenu = node(); tierMenu.hidden = true;
   Object.defineProperty(tierMenu, 'innerHTML', { set(html) {
     this._html = html;
-    tierItems = [...html.matchAll(/data-ws-mode="(\w+)" aria-checked="(true|false)" title="([^"]*)">([^<]*)<\/button>/g)]
+    tierItems = [...html.matchAll(/data-ws-mode="(\w+)" aria-checked="(true|false)" title="([^"]*)">[\s\S]*?<span class="zq-menu-label">([^<]*)<\/span>/g)]
       .map((m) => Object.assign(node({ 'data-ws-mode': m[1], 'aria-checked': m[2] }), { name: m[4], tip: m[3] }));
   }, get() { return this._html; } });
   const projectMenu = node(); projectMenu.hidden = true;
@@ -87,7 +87,7 @@ function setup({ status, storage, desktop, folders, picked } = {}) {
     state: { chatOnly: false }, paintChatOnly: () => {}, startChatOnly: () => {},
   };
   const names = Object.keys(fakes);
-  const api = new Function(...names, body + '\nreturn { paintWorkspaceBar, codeModeOn, recentProjects, rememberProject, projectName, WS_MODE_NAME, WS_MODE_DESC, WS_PICK_TIMEOUT_MS, switchWorkspace, wsStatus: () => wsStatus };')(...names.map((n) => fakes[n]));
+  const api = new Function(...names, body + '\nreturn { paintWorkspaceBar, codeModeOn, recentProjects, rememberProject, projectName, WS_MODE_NAME, WS_MODE_DESC, WS_MODE_HINT, WS_PICK_TIMEOUT_MS, switchWorkspace, wsStatus: () => wsStatus };')(...names.map((n) => fakes[n]));
   const settle = async () => { for (let i = 0; i < 20; i++) { while (pending.length) pending.shift()(); await new Promise((r) => setImmediate(r)); } };
   const openTier = () => { tier.onclick(); return tierItems; };
   const choose = (m) => { if (tierMenu.hidden) tier.onclick(); tierItems.find((x) => x.getAttribute('data-ws-mode') === m).onclick(); };
@@ -106,7 +106,7 @@ check('档位菜单只列plan/manual/auto，旧OFF仅显示未开启、不自动
   assert.deepEqual(t.api.WS_MODE_NAME, { OFF: '未开启', READ: 'plan', WRITE: 'manual', EXEC: 'auto' });
   assert.deepEqual(t.openTier().map((i) => [i.getAttribute('data-ws-mode'), i.name]), [['READ', 'plan'], ['WRITE', 'manual'], ['EXEC', 'auto']]);
   assert.ok(t.tierItems().every((i) => i.tip === t.api.WS_MODE_DESC[i.getAttribute('data-ws-mode')]), '每档的悬停提示要是它那一句说明');
-  assert.ok(!/<span/.test(t.tierMenu.innerHTML), '档位下面的小字又回来了');
+  assert.ok(t.tierItems().every((i) => t.tierMenu.innerHTML.includes(t.api.WS_MODE_HINT[i.getAttribute('data-ws-mode')])), '每一档菜单里要有一行短说明');
 });
 
 check('画出来：按钮写当前这一档、项目名是文件夹名（完整路径在悬停说明里）、没选项目写「选择项目」；不是管理员两处都不露', () => {

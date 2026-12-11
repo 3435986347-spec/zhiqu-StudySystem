@@ -21,6 +21,8 @@ async function bootAiAssistant() {
   restoreSendQueue();
   var effortBtn = $('#zq-effort'), sendBtn = $('#zq-send'), draft = $('#zq-draft');
   if (effortBtn) effortBtn.onclick = toggleEffortMenu;
+  var modelBtn = $('#zq-model-btn');
+  if (modelBtn) modelBtn.onclick = toggleModelMenu;
   var ctxBtn = $('#zq-ctx');
   if (ctxBtn) ctxBtn.onclick = function () { toggleContextPanel(); };
   // 必须包一层：直接写 sendBtn.onclick = sendAiMessage 会把点击事件当成 queuedText，
@@ -410,23 +412,38 @@ var AI_EFFORT_DESC = {
   extra: '想得更久，更慢、更费 token。有的模型到 high 就是顶了。',
   max: '能想多久想多久，最慢、最费 token。',
 };
+var AI_EFFORT_HINT = {
+  instant: '不思考，最快',
+  medium: '想一下再答',
+  high: '仔细想，慢一些',
+  extra: '想得更久',
+  max: '能想多久想多久',
+};
 var aiEffort = 'instant';
 function paintEffort(effort) {
   aiEffort = effort;
   var btn = $('#zq-effort'), name = $('#zq-effort-name');
-  if (!btn || !name) return;
-  name.textContent = effort;
-  btn.classList.toggle('is-on', effort !== 'instant');
-  btn.title = '思考档位：' + AI_EFFORT_DESC[effort];
+  if (btn && name) {
+    name.textContent = effort;
+    btn.classList.toggle('is-on', effort !== 'instant');
+    btn.title = '思考档位：' + AI_EFFORT_DESC[effort];
+  }
+  if (typeof paintModelButton === 'function') paintModelButton();
 }
 function reasoningModeForRequest() {
   return aiEffort === 'instant' ? 'OFF' : aiEffort.toUpperCase();
+}
+function tierChoice(attrs, label, hint, checked, title) {
+  return '<button type="button" role="menuitemradio" class="zq-tier-item" ' + attrs + ' aria-checked="' + (checked ? 'true' : 'false') + '" title="' + esc(title || hint || label) + '">'
+    + '<span class="zq-menu-label">' + esc(label) + '</span>'
+    + (hint ? '<span class="zq-menu-hint">' + esc(hint) + '</span>' : '')
+    + '<span class="zq-menu-mark">' + (checked ? icon('check') : '') + '</span></button>';
 }
 function toggleEffortMenu() {
   var menu = $('#zq-effort-menu'), btn = $('#zq-effort');
   if (wsMenuOpen && wsMenuOpen.menu === menu) { closeWorkspaceMenu(); return; }
   menu.innerHTML = AI_EFFORTS.map(function (e) {
-    return '<button type="button" role="menuitemradio" class="zq-tier-item" data-effort="' + e + '" aria-checked="' + (e === aiEffort) + '" title="' + esc(AI_EFFORT_DESC[e]) + '">' + e + '</button>';
+    return '<button type="button" role="menuitemradio" class="zq-tier-item" data-effort="' + e + '" aria-checked="' + (e === aiEffort) + '" title="' + esc(AI_EFFORT_DESC[e]) + '">' + esc(e) + '</button>';
   }).join('');
   $all('[data-effort]', menu).forEach(function (b) {
     b.onclick = function () { chooseEffort(b.getAttribute('data-effort')); };
@@ -664,19 +681,83 @@ async function askLocalContext(key) {
   if (ctxKey() !== key) return;
   if (result && result.contextUsage) rememberContextUsage(result.contextUsage, key, 'desktop');
 }
+function paintModelButton() {
+  var sel = $('#zq-model'), name = $('#zq-model-name');
+  if (!name || !sel) return;
+  var opt = sel.options[sel.selectedIndex];
+  var label = opt ? opt.textContent : '默认模型';
+  name.textContent = label + ' · ' + aiEffort;
+}
+function alignEffortFlyout(menu) {
+  var row = menu.querySelector('[data-model][aria-checked="true"]');
+  var fly = menu.querySelector('.zq-effort-flyout');
+  if (!row || !fly) return;
+  var list = menu.querySelector('.zq-model-list');
+  fly.hidden = false;
+  menu.style.right = '';
+  menu.style.bottom = '';
+  fly.style.top = Math.max(0, row.offsetTop - (list ? list.scrollTop : 0) - 5) + 'px';
+  var pad = 12;
+  var flyBox = fly.getBoundingClientRect();
+  var menuBox = menu.getBoundingClientRect();
+  var overflowRight = Math.max(menuBox.right, flyBox.right) - (window.innerWidth - pad);
+  if (overflowRight > 0) menu.style.right = Math.ceil(overflowRight) + 'px';
+  flyBox = fly.getBoundingClientRect();
+  var overflowBottom = flyBox.bottom - (window.innerHeight - pad);
+  if (overflowBottom > 0) menu.style.bottom = 'calc(100% + 6px + ' + Math.ceil(overflowBottom) + 'px)';
+}
+function toggleModelMenu() {
+  var menu = $('#zq-model-menu'), btn = $('#zq-model-btn'), sel = $('#zq-model');
+  if (!menu || !btn || !sel) return;
+  if (wsMenuOpen && wsMenuOpen.menu === menu) { closeWorkspaceMenu(); return; }
+  var current = sel.value;
+  var rows = Array.prototype.map.call(sel.options, function (opt) {
+    var hint = opt.getAttribute('data-model-name') || '';
+    var on = opt.value === current;
+    var side = on
+      ? '<span class="zq-menu-side">' + esc(aiEffort) + icon('chevron-right') + '</span>'
+      : '<span class="zq-menu-mark"></span>';
+    return '<button type="button" role="menuitemradio" class="zq-tier-item" data-model="' + esc(opt.value) + '" aria-checked="' + on + '" title="' + esc(hint || opt.textContent) + '">'
+      + '<span class="zq-menu-label">' + esc(opt.textContent) + '</span>'
+      + (hint ? '<span class="zq-menu-hint">' + esc(hint) + '</span>' : '')
+      + side + '</button>';
+  }).join('');
+  var fly = '<div class="zq-effort-flyout" role="menu" aria-label="思考档位">' + AI_EFFORTS.map(function (e) {
+    return tierChoice('data-effort="' + e + '"', e, AI_EFFORT_HINT[e], e === aiEffort, AI_EFFORT_DESC[e]);
+  }).join('') + '</div>';
+  menu.innerHTML = '<div class="zq-model-list">' + rows + '</div>' + fly;
+  $all('[data-model]', menu).forEach(function (b) {
+    b.onclick = function () {
+      sel.value = b.getAttribute('data-model');
+      sel.dispatchEvent(new Event('change'));
+      closeWorkspaceMenu();
+    };
+  });
+  $all('.zq-effort-flyout [data-effort]', menu).forEach(function (b) {
+    b.onclick = function (e) {
+      e.stopPropagation();
+      chooseEffort(b.getAttribute('data-effort'));
+    };
+  });
+  openWorkspaceMenu(menu, btn, '[data-model][aria-checked="true"]');
+  alignEffortFlyout(menu);
+}
 async function loadAiModelSelect() {
   var sel = $('#zq-model'); if (!sel) return;
-  sel.onchange = function () { saveComposerPref('model', sel.value); };
+  sel.onchange = function () { saveComposerPref('model', sel.value); paintModelButton(); };
   try {
     var models = normalizeModelList(await api.get('/ai/models'));
     // 一个能用的模型都没有时不能再写「默认模型」—— 像是有一个；新用户发出第一句才看到一行红字（2026-10-03 走主流程）
     state.aiNoModel = !(models || []).length;
     sel.innerHTML = '<option value="">' + (state.aiNoModel ? '还没有可用的模型' : '默认模型') + '</option>' + (models || []).map(function (m) {
-      return '<option value="' + m.id + '">' + esc(m.label || m.displayName || m.modelName) + '</option>';
+      var label = m.label || m.displayName || m.modelName;
+      var hint = m.modelName && m.modelName !== label ? m.modelName : '';
+      return '<option value="' + m.id + '"' + (hint ? ' data-model-name="' + esc(hint) + '"' : '') + '>' + esc(label) + '</option>';
     }).join('');
     // 记的那个被删了就回到默认（不去选一个不存在的项）；取列表失败走不到这里，记的不会被擦掉
     var want = String(composerPrefs().model || '');
     if ((models || []).some(function (m) { return String(m.id) === want; })) sel.value = want;
+    paintModelButton();
     if (!(state.messages || []).length) renderAiMessages();
   } catch (e) { /* 保持默认项 */ }
 }
@@ -4133,6 +4214,11 @@ var WS_MODE_DESC = {
   WRITE: '能改文件，每一处改动都要你在草稿里确认后才落盘；命令还是只读的。',
   EXEC: '能改文件，还能自己跑命令：命令关在系统沙箱里（只能写这个文件夹、断网、读不到家目录），写的东西直接落盘；AI 用编辑工具改的照样要你确认。没有系统沙箱的电脑退回白名单命令。仅本机自用。'
 };
+var WS_MODE_HINT = {
+  READ: '先出计划，批准了再改',
+  WRITE: '改文件之前先问你',
+  EXEC: '自己做，做完再给你看'
+};
 // 最近用过的项目只记在这台浏览器里（每个人自己的方便，不是要存的状态）；存不了就当没有
 var WS_RECENT_KEY = 'zq.ws.recent';
 function recentProjects() {
@@ -4504,6 +4590,7 @@ function paintWorkspaceChoice() {
     : toArtifact ? '没选文件夹：文件生成到产物，能预览、下载（点开选一个文件夹）' : '选择项目：AI 只读写这一个文件夹；不选就生成到产物';
   $('#zq-tier-name').textContent = WS_MODE_NAME[mode] || mode;
   $('#zq-tier').title = '代码工作区的档位：' + (WS_MODE_DESC[mode] || '');
+  if (typeof paintModelButton === 'function') paintModelButton();
 }
 
 function titleRollHtml(text) {
@@ -5455,6 +5542,11 @@ function openWorkspaceMenu(menu, btn, focusSelector) {
   function away(e) { if (!menu.contains(e.target) && !btn.contains(e.target)) closeWorkspaceMenu(); }
   function onKey(e) {
     if (e.key === 'Escape') { closeWorkspaceMenu(); btn.focus(); return; }
+    if (e.key === 'Enter' && menu.contains(document.activeElement) && document.activeElement !== btn) {
+      e.preventDefault();
+      document.activeElement.click();
+      return;
+    }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     var items = $all('button', menu), at = items.indexOf(document.activeElement);
     if (!items.length) return;
@@ -5471,7 +5563,11 @@ function toggleTierMenu() {
   if (wsMenuOpen && wsMenuOpen.menu === menu) { closeWorkspaceMenu(); return; }
   var current = wsStatus.selectedMode || 'OFF';
   menu.innerHTML = WS_MODE_CHOICES.map(function (m) {
-    return '<button type="button" role="menuitemradio" class="zq-tier-item" data-ws-mode="' + m + '" aria-checked="' + (m === current) + '" title="' + esc(WS_MODE_DESC[m]) + '">' + esc(WS_MODE_NAME[m]) + '</button>';
+    var on = m === current;
+    return '<button type="button" role="menuitemradio" class="zq-tier-item" data-ws-mode="' + m + '" aria-checked="' + on + '" title="' + esc(WS_MODE_DESC[m]) + '">'
+      + '<span class="zq-menu-label">' + esc(WS_MODE_NAME[m]) + '</span>'
+      + '<span class="zq-menu-hint">' + esc(WS_MODE_HINT[m]) + '</span>'
+      + '<span class="zq-menu-mark">' + (on ? icon('check') : '') + '</span></button>';
   }).join('');
   $all('[data-ws-mode]', menu).forEach(function (b) {
     b.onclick = function () { chooseTier(b.getAttribute('data-ws-mode')); };

@@ -184,7 +184,7 @@ class AiComposerTest {
         String menu = rule(css, ".zq-tier-menu");
         assertTrue(menu.contains("position:absolute") && menu.contains("bottom:calc(100% + 6px)") && menu.contains("animation:zqPullUp"),
                 "面板要向上拉起：" + menu);
-        assertTrue(menu.contains("width:150px"), "面板只写名字，不该还是放说明时的宽度：" + menu);
+        assertTrue(menu.contains("width:min(280px,calc(100vw - 32px))"), "面板要放得下名字和一行说明：" + menu);
         assertFalse(css.contains("zq-tier-item-desc") || css.contains("zq-tier-item-name") || js.contains("zq-tier-item-desc"), "档位下面的小字还在（用户：「去掉档位下面的小字」）");
         assertEquals("box-shadow:none;", rule(css, ".zq-composer textarea:focus"), "输入框聚焦时里面又画了一圈（全站的 textarea:focus 光圈，用户截图里的「矩形框」）");
         assertTrue(rule(css, ".zq-composer").contains("border:1px solid var(--zq-border)") && rule(css, ".zq-composer:focus-within").contains("border-color:"),

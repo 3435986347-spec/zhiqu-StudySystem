@@ -6,11 +6,11 @@
   <title>AI 助手 - 知趣·象限 AI 办公助手</title>
   <script>(function(){try{var h=document.documentElement,t=localStorage.getItem('zq.theme'),d=t==='dark'||(t!=='light'&&!!window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);h.setAttribute('data-zq-mode',d?'dark':'light');h.setAttribute('data-zq-accent',localStorage.getItem('zq.accent')==='gold'?'gold':'mono');}catch(e){}})();</script>
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="icon" type="image/png" href="assets/icons/icon-192.png?v=20261205-r277" sizes="192x192">
-  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=20261205-r277">
-  <link rel="manifest" href="manifest.json?v=20261205-r277">
+  <link rel="icon" type="image/png" href="assets/icons/icon-192.png?v=20261211-r294" sizes="192x192">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=20261211-r294">
+  <link rel="manifest" href="manifest.json?v=20261211-r294">
   <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0B0B0C" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="assets/zhiqu-ui.css?v=20261205-r277">
+  <link rel="stylesheet" href="assets/zhiqu-ui.css?v=20261211-r294">
 </head>
 <body>
   <div class="zq-app">
@@ -97,7 +97,7 @@
                       <button id="zq-tier" type="button" class="zq-chip zq-tier" aria-haspopup="menu" aria-expanded="false" aria-label="代码工作区的档位"><span id="zq-tier-name">未开启</span><span data-zq-icon="chevron-down"></span></button>
                       <div id="zq-tier-menu" class="zq-tier-menu" role="menu" aria-label="代码工作区的档位" hidden></div>
                     </div>
-                    <!-- 思考档位（第一百零八轮，用户定的五个名字）：和代码工作区的档位同一个样子，点开向上拉起面板 -->
+                    <!-- 思考档位收进模型按钮：这一颗留着给旧路径和判据，画面上不露 -->
                     <div id="zq-effort-pick" class="zq-tier-pick">
                       <button id="zq-effort" type="button" class="zq-chip zq-tier" aria-haspopup="menu" aria-expanded="false" aria-label="思考档位"><span data-zq-icon="lightbulb"></span><span id="zq-effort-name">instant</span><span data-zq-icon="chevron-down"></span></button>
                       <div id="zq-effort-menu" class="zq-tier-menu" role="menu" aria-label="思考档位" hidden></div>
@@ -106,7 +106,11 @@
                     <div id="zq-ctx-pick" class="zq-tier-pick">
                       <button id="zq-ctx" type="button" class="zq-chip zq-tier" aria-haspopup="dialog" aria-expanded="false" aria-label="上下文占用" title="上下文占用：这一轮会带多少上下文"><svg class="zq-ctx-ring" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle class="zq-ctx-ring-track" cx="10" cy="10" r="7"/><circle id="zq-ctx-ring" class="zq-ctx-ring-used" cx="10" cy="10" r="7" transform="rotate(-90 10 10)" stroke-dasharray="0 43.98"/></svg><span id="zq-ctx-name">上下文</span></button>
                     </div>
-                    <select id="zq-model" class="zq-select zq-composer-model" aria-label="模型"><option value="">默认模型</option></select>
+                    <div id="zq-model-pick" class="zq-tier-pick zq-model-pick">
+                      <button id="zq-model-btn" type="button" class="zq-chip zq-tier" aria-haspopup="menu" aria-expanded="false" aria-label="模型"><span id="zq-model-name">默认模型</span><span data-zq-icon="chevron-down"></span></button>
+                      <div id="zq-model-menu" class="zq-tier-menu" role="menu" aria-label="模型" hidden></div>
+                      <select id="zq-model" class="zq-select zq-composer-model" aria-label="模型" tabindex="-1"><option value="">默认模型</option></select>
+                    </div>
                     <button id="zq-send" type="button" class="zq-send" aria-label="发送（⌘/Ctrl + 回车）" title="发送（⌘/Ctrl + 回车）"><span data-zq-icon="arrow-up"></span></button>
                   </div>
                 </div>
@@ -132,7 +136,7 @@
     </main>
   </div>
 
-  <script src="assets/zhiqu-ui.js?v=20261205-r277"></script>
-  <script src="assets/zhiqu-api.js?v=20261205-r277"></script>
+  <script src="assets/zhiqu-ui.js?v=20261211-r294"></script>
+  <script src="assets/zhiqu-api.js?v=20261211-r294"></script>
 </body>
 </html>
