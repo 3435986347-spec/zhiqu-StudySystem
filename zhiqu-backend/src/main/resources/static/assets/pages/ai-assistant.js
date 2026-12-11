@@ -3569,6 +3569,12 @@ function persistTurn(st, force) {
   } catch (e) { /* 存储满时仍由后台任务 / 服务端消息列表恢复，不取消任务 */ }
 }
 function currentTurn() { return chatTurns[viewTurnKey()]; }
+/** 切回这段记录时，把还在跑的那两条接回来；这一轮已经结束的排队在这里补发。 */
+function restoreLiveTurn() {
+  var live = currentTurn();
+  if (live && live.sameNb && live.sameNb()) state.messages = mergeRunningMessages(state.messages);
+  else if (!live) pumpSendQueue();
+}
 function syncTurnUi() {
   var st = currentTurn();
   state.aiSending = !!st;
@@ -5633,6 +5639,7 @@ function openLocalChat(id, folderHint) {
   state.transcriptMissing = false;
   state.transcriptEarlier = false;
   state.messages = [];
+  restoreLiveTurn();
   messageLoadRevision++;
   state.historyOf = { notebookId: state.notebookId };
   renderCurrentNotebookLabel();
@@ -5652,12 +5659,14 @@ function openLocalChat(id, folderHint) {
     state.transcriptMissing = !msgs.length;
     state.transcriptEarlier = !!(data && data.earlier);
     state.messages = localTranscriptMessages(msgs, id);
+    restoreLiveTurn();
     state.historyOf = { notebookId: state.notebookId };
     renderAiMessages();
   }).catch(function () {
     if (state.localChatId !== id || !sameFolder(state.localChatFolder, folder)) return;
     state.transcriptMissing = true;
     state.messages = [];
+    restoreLiveTurn();
     state.historyOf = { notebookId: state.notebookId };
     renderAiMessages();
   });

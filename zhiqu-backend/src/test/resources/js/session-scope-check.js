@@ -207,6 +207,23 @@ function stopPoll() {
   await ctx.sendDesktopTurn('/review', 'review');
   assert.equal(runs[0] && runs[0].sessionId, 'cli-a', '斜杠命令记成了 app-default：' + (runs[0] && runs[0].sessionId));
   api.post = oldPost;
+  ctx.endTurn(ctx.currentTurn() || { nb: null, localChat: { id: 'cli-a', folder: '/tmp/a' }, turnKey: ctx.turnKey(null, { id: 'cli-a', folder: '/tmp/a' }) });
+
+  const liveUser = { role: 'user', content: '甲还在跑', _clientKey: 'live-user' };
+  const liveAssistant = { role: 'assistant', content: '还没写完', status: 'STREAMING', _clientKey: 'live-a' };
+  state.transcriptOnly = true;
+  state.notebookId = null;
+  state.localChatId = 'cli-a';
+  state.localChatFolder = '/tmp/a';
+  state.messages = [liveUser, liveAssistant];
+  ctx.beginTurn({ nb: null, localChat: { id: 'cli-a', folder: '/tmp/a' }, runId: 'live-run', user: liveUser, assistant: liveAssistant,
+    sameNb: function () { return ctx.sameChat(null, { id: 'cli-a', folder: '/tmp/a' }); } });
+  ctx.openLocalChat('cli-b', '/tmp/b');
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+  assert.ok(!state.messages.some((m) => m && m._clientKey === 'live-a'), '乙的记录里出现了甲还在跑的回答');
+  ctx.openLocalChat('cli-a', '/tmp/a');
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+  assert.ok(state.messages.some((m) => m && m._clientKey === 'live-a'), '回到甲之后，还在跑的回答不见了');
 
   console.log('ALL-GREEN');
 })().catch((e) => {
