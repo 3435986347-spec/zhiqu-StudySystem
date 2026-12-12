@@ -410,7 +410,11 @@ function wikiHistoryGo(direction) {
 
 function closeWikiTab(index) {
   if (index < 0 || index >= state.wikiTabs.length) return;
-  if (index === state.wikiTabIdx && state.wikiDirty) { saveWikiDraftNow(); flushWikiSave(); }
+  // 关的是不是当前标签，要在 splice 之前记下来（第三百零一轮 F50）：
+  // 关后台标签时 activeWikiTab() 仍是当前页，原来会拿它重画一遍 —— 滚回顶部、
+  // 用上一次保存的正文重建编辑器，随后自动保存/恢复草稿把未保存的字覆盖掉。
+  var wasActive = index === state.wikiTabIdx;
+  if (wasActive && state.wikiDirty) { saveWikiDraftNow(); flushWikiSave(); }
   state.wikiTabs.splice(index, 1);
   if (!state.wikiTabs.length) {
     state.wikiTabIdx = -1;
@@ -434,6 +438,12 @@ function closeWikiTab(index) {
   if (state.wikiTabIdx >= state.wikiTabs.length) state.wikiTabIdx = state.wikiTabs.length - 1;
   else if (index < state.wikiTabIdx) state.wikiTabIdx -= 1;
   saveWikiTabs();
+  // 只有关的是当前标签才换页；关后台标签只重画标签栏和目录，当前编辑器和滚动位置一个都不动。
+  if (!wasActive) {
+    paintWikiTabs();
+    paintWikiTree();
+    return;
+  }
   var next = wikiPageById(activeWikiTab().id);
   if (next) paintWikiDoc(next, { history: true });
   else { paintWikiTabs(); paintWikiTree(); }

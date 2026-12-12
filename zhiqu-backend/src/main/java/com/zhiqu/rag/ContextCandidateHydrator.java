@@ -10,6 +10,7 @@ import com.zhiqu.mapper.RagUnitChunkMapper;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -92,7 +93,9 @@ public class ContextCandidateHydrator {
         // 一次问答里同一个单元通常命中多条候选。Wiki 的取正文要解密，
         // 不缓存的话每条候选解一次 —— 而这是同步的用户请求路径。
         Map<Long, UnitContent> contentCache = new HashMap<>();
-        Map<Long, AiSourceChunk> notebookChunks = loadNotebookChunks(retrieval.candidates());
+        // 候选里的 chunkId 是 rag_unit_chunk.id（索引侧对两种命名空间都发这个，见 RagIndexWorker.pushUnitVectors）。
+        // Notebook 的正文在 ai_source_chunk，两张表的 id 空间独立，不能拿候选 chunkId 去查 ai_source_chunk（第三百零一轮 F25）。
+        Map<Long, Map<Integer, AiSourceChunk>> notebookChunks = loadNotebookChunks(allowed.values(), retrieval.candidates());
         Map<Long, RagUnitChunk> unitChunks = loadUnitChunks(retrieval.candidates());
 
         List<Map<String, Object>> rows = new ArrayList<>();
@@ -110,7 +113,7 @@ public class ContextCandidateHydrator {
             }
             Map<String, Object> row = RagNamespace.WIKI_PAGE.equals(unit.getNamespace())
                     ? wikiRow(unit, candidate, chunkId, unitChunks, contentCache)
-                    : notebookRow(unit, candidate, chunkId, notebookChunks, sourcesByRefId);
+                    : notebookRow(unit, candidate, chunkId, unitChunks, notebookChunks, sourcesByRefId);
             if (row == null) continue;
             row.put("retrievalMode", "VECTOR");
             row.put("distance", doubleValue(candidate.get("distance")));
@@ -129,11 +132,18 @@ public class ContextCandidateHydrator {
      * 指向了另一份资料的父块，是跨命名空间/跨资料撞车的形态，宁可丢掉也不能喂出去。
      */
     private Map<String, Object> notebookRow(RagIndexableUnit unit, Map<String, Object> candidate,
-                                            Long chunkId, Map<Long, AiSourceChunk> chunks,
+                                            Long chunkId, Map<Long, RagUnitChunk> unitChunks,
+                                            Map<Long, Map<Integer, AiSourceChunk>> notebookChunks,
                                             Map<Long, AiNotebookSource> sourcesByRefId) {
-        AiSourceChunk chunk = chunks.get(chunkId);
+        RagUnitChunk unitChunk = unitChunks.get(chunkId);
         AiNotebookSource source = sourcesByRefId.get(unit.getRefId());
-        if (chunk == null || source == null || !unit.getRefId().equals(chunk.getSourceId())) {
+        if (unitChunk == null || source == null || !unit.getId().equals(unitChunk.getUnitId())) {
+            metrics.recordDroppedCandidate(unit.getNamespace(), DROP_STALE_CHUNK);
+            return null;
+        }
+        Map<Integer, AiSourceChunk> byIndex = notebookChunks.get(unit.getRefId());
+        AiSourceChunk chunk = byIndex == null ? null : byIndex.get(unitChunk.getChunkIndex());
+        if (chunk == null || !unit.getRefId().equals(chunk.getSourceId())) {
             metrics.recordDroppedCandidate(unit.getNamespace(), DROP_STALE_CHUNK);
             return null;
         }
@@ -197,12 +207,35 @@ public class ContextCandidateHydrator {
         return row;
     }
 
-    private Map<Long, AiSourceChunk> loadNotebookChunks(List<Map<String, Object>> candidates) {
-        Set<Long> ids = chunkIdsOf(candidates);
-        Map<Long, AiSourceChunk> byId = new HashMap<>();
-        if (ids.isEmpty()) return byId;
-        chunkMapper.selectBatchIds(ids).forEach(chunk -> byId.put(chunk.getId(), chunk));
-        return byId;
+    /**
+     * Notebook 的父块正文按 (sourceId, chunkIndex) 取。候选带的 chunkId 是 rag_unit_chunk.id，
+     * 与 ai_source_chunk.id 不是同一个 id 空间；rag_unit_chunk 的 chunkIndex 与
+     * {@link NotebookSourceContentProvider} 的父块顺序一一对应（该 provider 按 ai_source_chunk.chunk_index
+     * 升序、用列表下标建 presetChunks，落库时 chunk_index 也是从 0 连续编号）。
+     */
+    private Map<Long, Map<Integer, AiSourceChunk>> loadNotebookChunks(Collection<RagIndexableUnit> units,
+                                                                     List<Map<String, Object>> candidates) {
+        // 只读有候选的资料（复核提出：原先把范围内所有已索引 Notebook 的所有父块正文都读进内存，
+        // 每次 RAG 查询都做，哪怕候选全是 Wiki）。
+        Set<Long> candidateUnitIds = new LinkedHashSet<>();
+        for (Map<String, Object> candidate : candidates) {
+            Long unitId = longValue(candidate.get("unitId"));
+            if (unitId != null) candidateUnitIds.add(unitId);
+        }
+        Set<Long> sourceIds = new LinkedHashSet<>();
+        for (RagIndexableUnit unit : units) {
+            if (RagNamespace.NOTEBOOK_SOURCE.equals(unit.getNamespace())
+                    && unit.getRefId() != null && candidateUnitIds.contains(unit.getId())) {
+                sourceIds.add(unit.getRefId());
+            }
+        }
+        Map<Long, Map<Integer, AiSourceChunk>> bySource = new HashMap<>();
+        if (sourceIds.isEmpty()) return bySource;
+        chunkMapper.selectList(new LambdaQueryWrapper<AiSourceChunk>()
+                        .in(AiSourceChunk::getSourceId, sourceIds))
+                .forEach(chunk -> bySource.computeIfAbsent(chunk.getSourceId(), ignored -> new HashMap<>())
+                        .put(chunk.getChunkIndex(), chunk));
+        return bySource;
     }
 
     private Map<Long, RagUnitChunk> loadUnitChunks(List<Map<String, Object>> candidates) {
@@ -214,13 +247,7 @@ public class ContextCandidateHydrator {
         return byId;
     }
 
-    /**
-     * 两张表都按候选里的 {@code chunkId} 取，<b>而两张表的 id 空间是独立的</b>。
-     *
-     * <p>所以取回来之后必须再验一次归属（{@code chunk.sourceId == unit.refId} /
-     * {@code chunk.unitId == unit.id}）：一个 {@code ai_source_chunk} 的 id 完全可能
-     * 等于某个 {@code rag_unit_chunk} 的 id，光按 id 取会取到毫不相干的一行。
-     */
+    /** 候选 chunkId 都是 {@code rag_unit_chunk.id}；取回来之后仍要验 {@code chunk.unitId == unit.id}。 */
     private Set<Long> chunkIdsOf(List<Map<String, Object>> candidates) {
         Set<Long> ids = new LinkedHashSet<>();
         candidates.forEach(candidate -> {

@@ -66,7 +66,7 @@ public class AiRunController {
         emitter.onCompletion(beat::close);
         emitter.onTimeout(beat::close);
         emitter.onError(e -> beat.close());
-        ChatRunHub.Attach attached = chatRunHub.attach(runId, emitter, Math.max(0, after));
+        ChatRunHub.Attach attached = chatRunHub.attach(runId, emitter, Math.max(0, after), beat::close);
         if (attached == ChatRunHub.Attach.GONE) {
             // 内存里没有这一轮了（服务重启过，或者早就跑完并清理了）：让页面回去读消息列表，
             // 不要在这儿挂着等一个永远不来的事件

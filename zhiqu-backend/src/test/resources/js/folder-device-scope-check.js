@@ -158,7 +158,7 @@ check('设备号稳定：第一次生成后一直用同一个，存在这台设�
   assert.equal(t.store.get('zq.device.id'), first, '设备号没有存下来，刷新一次就换了');
 });
 
-check('只聊天照样全设备同步，只有带文件夹的按设备分', () => {
+check('只聊天照样全设备同步，只有带文件夹的按设备分', async () => {
   const t = fixture({
     storage: { 'zq.device.id': MINE },
     notebooks: [
@@ -175,6 +175,12 @@ check('只聊天照样全设备同步，只有带文件夹的按设备分', () =
     '另一台设备建的文件夹对话没有挡住');
   assert.deepEqual(t.ctx.chatOnlyNotebooks().map((nb) => nb.id), [40],
     '只聊天没有照旧出现在对话列表里（它不该按设备分）');
+  // 第三百零一轮 F49：loadAiNotebooks 不能把函数直接交给 filter（第二个参数是下标）。
+  // 当前是 41（这台设备的文件夹对话），刷新后必须还停在 41，不能被切到 40。
+  t.state.notebookId = 41;
+  await t.ctx.loadAiNotebooks();
+  assert.equal(t.state.notebookId, 41,
+    '刷新后把当前文件夹对话切成了别的（filter 的下标被当成了文件夹列表）');
 });
 
 check('启动时不自动打开别的设备的文件夹对话，也不给它补记成这台电脑的', async () => {

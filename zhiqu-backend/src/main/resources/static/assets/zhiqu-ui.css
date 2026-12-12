@@ -821,13 +821,13 @@ textarea#zq-ask-input{min-height:100px;}   /* 单行的输入框也是这个 id�
 .zq-decision-progress{color:var(--zq-text3);font-size:var(--zq-fs-xs);}
 .zq-decision-foot button:disabled{cursor:not-allowed;opacity:.45;}
 .zq-composer{display:flex;flex-direction:column;gap:8px;padding:0;}
-.zq-composer-box{display:flex;align-items:flex-start;gap:8px;padding:10px 10px 10px 12px;border:1px solid var(--zq-border);border-radius:var(--zq-rl);background:var(--zq-card);box-shadow:var(--zq-sh1);transition:border-color .2s cubic-bezier(.19,1,.22,1),box-shadow .2s cubic-bezier(.19,1,.22,1);}
+.zq-composer-box{display:flex;align-items:flex-start;gap:8px;padding:20px 10px 20px 12px;border:1px solid var(--zq-border);border-radius:var(--zq-rl);background:var(--zq-card);box-shadow:var(--zq-sh1);transition:border-color .2s cubic-bezier(.19,1,.22,1),box-shadow .2s cubic-bezier(.19,1,.22,1);}
 .zq-composer:focus-within .zq-composer-box{border-color:var(--zq-text3);box-shadow:0 0 0 4px color-mix(in srgb, var(--zq-text) 7%, transparent);}
 /* 左边那个圆形的 +（第三百零一轮，照 Claude）：上传文件；输入框和发送都在同一行 */
-.zq-composer-plus{width:28px;height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0;margin-top:1px;border:1px solid var(--zq-border);border-radius:50%;background:transparent;color:var(--zq-text2);cursor:pointer;transition:background .16s ease,color .16s ease,border-color .16s ease;}
-.zq-composer-plus:hover{background:var(--zq-sb-active-bg);color:var(--zq-text);border-color:var(--zq-text3);}
+.zq-composer-plus{width:28px;height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0;margin-top:-3px;border:none;border-radius:var(--zq-rs);background:transparent;color:var(--zq-text2);cursor:pointer;transition:background .16s ease,color .16s ease;}
+.zq-composer-plus:hover{background:transparent;color:var(--zq-text);}
 .zq-composer-plus .zq-icon{width:16px;height:16px;stroke-width:2;}
-.zq-composer textarea{display:block;width:100%;height:44px;max-height:200px;padding:0 4px 0 0;border:none;outline:none;background:transparent;color:var(--zq-text);font:var(--zq-fw-regular) var(--zq-fs-md)/22px var(--zq-fontBody);resize:none;overflow-y:auto;}
+.zq-composer textarea{display:block;width:100%;height:22px;max-height:200px;padding:0 4px 0 0;border:none;outline:none;background:transparent;color:var(--zq-text);font:var(--zq-fw-regular) var(--zq-fs-md)/22px var(--zq-fontBody);resize:none;overflow-y:auto;}
 .zq-composer textarea::placeholder{color:var(--zq-text3);}
 /* 聚焦时里面不再画一圈（第一百零三轮，用户截图里的「矩形框」）：外框 .zq-composer:focus-within 变色就是聚焦的样子；全站的 textarea:focus 光圈在这里不要 */
 .zq-composer textarea:focus{box-shadow:none;}
@@ -863,7 +863,7 @@ textarea#zq-ask-input{min-height:100px;}   /* 单行的输入框也是这个 id�
 .zq-composer-model:hover{background-color:var(--zq-sb-active-bg);}
 .zq-composer-model:focus{border-color:var(--zq-border);}
 /* 发送键照 Claude（第三百零一轮）：一个不铺底的箭头，有字才露出来；悬停才铺一层浅底。 */
-.zq-send{width:28px;height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0;margin-top:1px;border:none;border-radius:var(--zq-rs);background:transparent;color:var(--zq-text2);cursor:pointer;transition:background .16s ease,color .16s ease,opacity .12s ease;}
+.zq-send{width:28px;height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0;margin-top:-3px;border:none;border-radius:var(--zq-rs);background:transparent;color:var(--zq-text2);cursor:pointer;transition:background .16s ease,color .16s ease,opacity .12s ease;}
 .zq-send .zq-icon{width:16px;height:16px;stroke-width:2;}
 .zq-send:hover{background:var(--zq-sb-active-bg);color:var(--zq-text);}
 .zq-send:active:not(.is-busy){transform:none;}

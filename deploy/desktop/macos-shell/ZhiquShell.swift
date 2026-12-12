@@ -141,6 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         updateBadge.onSkip = { [weak self] in
             guard let self else { return }
             if let release = self.updater.phase.release { self.skippedUpdate = release.version }
+            self.updater.dismiss()
             self.updateBadge.show(.idle)
         }
         checkForUpdates()

@@ -55,7 +55,7 @@ public class NotebookSourceContentProvider implements UnitContentProvider {
         String canonical = CanonicalText.notebook(texts);
         if (canonical.isBlank()) return UnitContent.unusable("EMPTY_CONTENT");
 
-        return UnitContent.ok(source.getTitle(), canonical, presetChunks(texts, canonical));
+        return UnitContent.ok(source.getTitle(), canonical, presetChunks(chunks, canonical));
     }
 
     /**
@@ -72,18 +72,22 @@ public class NotebookSourceContentProvider implements UnitContentProvider {
      * 偏移就会整体错位，而错位不抛异常、只会截出偏移几个字的内容。
      * 代价要说清楚——它是运行时断言，会在生产里炸，不会在 CI 里炸。
      */
-    private List<RagUnitChunker.Chunk> presetChunks(List<String> texts, String canonical) {
+    private List<RagUnitChunker.Chunk> presetChunks(List<AiSourceChunk> chunks, String canonical) {
         String separator = RagContentHashService.CHUNK_SEPARATOR;
         int separatorLength = separator.codePointCount(0, separator.length());
 
-        List<RagUnitChunker.Chunk> result = new ArrayList<>(texts.size());
+        List<RagUnitChunker.Chunk> result = new ArrayList<>(chunks.size());
         int cursor = 0;
-        for (int i = 0; i < texts.size(); i++) {
-            String text = texts.get(i);
+        for (int i = 0; i < chunks.size(); i++) {
+            AiSourceChunk chunk = chunks.get(i);
+            String text = chunk.getContent() == null ? "" : chunk.getContent();
             int length = text.codePointCount(0, text.length());
-            result.add(new RagUnitChunker.Chunk(i, cursor, cursor + length));
+            // 用库里的 chunk_index，不用列表下标：回填侧按它把 rag_unit_chunk 映射回 ai_source_chunk，
+            // 有空洞/重排时下标就错位了（第三百零一轮 F25 复核）。
+            int index = chunk.getChunkIndex() == null ? i : chunk.getChunkIndex();
+            result.add(new RagUnitChunker.Chunk(index, cursor, cursor + length));
             cursor += length;
-            if (i < texts.size() - 1) cursor += separatorLength;
+            if (i < chunks.size() - 1) cursor += separatorLength;
         }
 
         int canonicalLength = canonical.codePointCount(0, canonical.length());

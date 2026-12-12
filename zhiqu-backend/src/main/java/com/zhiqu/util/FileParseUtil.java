@@ -2,9 +2,12 @@ package com.zhiqu.util;
 
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.poi.openxml4j.util.ZipSecureFile;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
@@ -21,6 +24,16 @@ import java.util.Base64;
 import java.util.List;
 
 public class FileParseUtil {
+    /** 全文抽取最多看这么多页；剩下的页不渲染、不抽文本（第三百零一轮 G5）。 */
+    static final int MAX_PDF_TEXT_PAGES = 300;
+    /** 一次最多渲染这么多页（视觉模型只看前几页；再多是上传者自己的问题，不该把堆打爆）。 */
+    static final int MAX_PDF_IMAGE_PAGES = 10;
+    /** 单页最多渲染这么多像素（4M ≈ A4 在 144 DPI 的 2 倍），超了降 DPI；降到 36 还超就拒绝。 */
+    static final long MAX_RENDER_PIXELS = 4_000_000L;
+    /** Excel 一格最多这么多列、一格文字最多这么长（第三百零一轮 G6）：20MB 的 xlsx 解压后可放大到数 GB。 */
+    static final int MAX_EXCEL_COLUMNS = 200;
+    static final int MAX_EXCEL_CELL_CHARS = 1000;
+    static final int MAX_EXCEL_TEXT_CHARS = 15_000;
 
     /** 判断文件是否为图片 */
     public static boolean isImage(String contentType) {
@@ -74,8 +87,15 @@ public class FileParseUtil {
      */
     public static String extractPdfText(MultipartFile file) throws IOException {
         try (PDDocument doc = Loader.loadPDF(file.getBytes())) {
+            int pages = doc.getNumberOfPages();
             PDFTextStripper stripper = new PDFTextStripper();
+            // 只抽前 MAX_PDF_TEXT_PAGES 页：一份几千页的 PDF 全文抽取会占住请求线程几分钟。
+            stripper.setStartPage(1);
+            stripper.setEndPage(Math.min(pages, MAX_PDF_TEXT_PAGES));
             String text = stripper.getText(doc);
+            if (pages > MAX_PDF_TEXT_PAGES) {
+                text = "...（PDF 共 " + pages + " 页，只提取前 " + MAX_PDF_TEXT_PAGES + " 页）\n" + text;
+            }
             if (text.length() > 15000) {
                 text = text.substring(0, 15000) + "\n...(内容过长已截断)";
             }
@@ -88,9 +108,23 @@ public class FileParseUtil {
         List<PdfPageImage> images = new ArrayList<>();
         try (PDDocument doc = Loader.loadPDF(file.getBytes())) {
             PDFRenderer renderer = new PDFRenderer(doc);
-            int pageCount = Math.min(Math.max(maxPages, 1), doc.getNumberOfPages());
+            int pageCount = Math.min(Math.max(maxPages, 1),
+                    Math.min(doc.getNumberOfPages(), MAX_PDF_IMAGE_PAGES));
             for (int i = 0; i < pageCount; i++) {
-                BufferedImage image = renderer.renderImageWithDPI(i, 144, ImageType.RGB);
+                PDPage page = doc.getPage(i);
+                PDRectangle box = page.getMediaBox();
+                double area = Math.max(1d, box.getWidth() * box.getHeight());
+                int dpi = 144;
+                double pixels = area * Math.pow(dpi / 72d, 2);
+                if (pixels > MAX_RENDER_PIXELS) {
+                    // 扫描件/恶意构造的超大页面：先降 DPI；降到 36 还超就拒绝，不拿堆去赌。
+                    dpi = (int) Math.floor(72d * Math.sqrt(MAX_RENDER_PIXELS / area));
+                    if (dpi < 36) {
+                        throw new IOException("PDF 第 " + (i + 1) + " 页尺寸过大（"
+                                + Math.round(box.getWidth()) + "×" + Math.round(box.getHeight()) + " pt），无法安全渲染");
+                    }
+                }
+                BufferedImage image = renderer.renderImageWithDPI(i, dpi, ImageType.RGB);
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
                 ImageIO.write(image, "png", out);
                 images.add(new PdfPageImage(i + 1, Base64.getEncoder().encodeToString(out.toByteArray()), "image/png"));
@@ -101,6 +135,13 @@ public class FileParseUtil {
 
     /** 提取 Excel 表格为模型可读文本 */
     public static String extractExcelText(MultipartFile file) throws IOException {
+        // 先把解压上限压住：一个 20MB 的 xlsx 可以解出几 GB 的 XML / 共享字符串（第三百零一轮 G6）。
+        try {
+            ZipSecureFile.setMaxTextSize(20_000_000L);
+            ZipSecureFile.setMaxEntrySize(50_000_000L);
+        } catch (RuntimeException ignored) {
+            // 老版本 POI 没有这些开关也不影响下面的行列上限
+        }
         StringBuilder sb = new StringBuilder();
         DataFormatter formatter = new DataFormatter();
         try (Workbook workbook = WorkbookFactory.create(file.getInputStream())) {
@@ -116,12 +157,18 @@ public class FileParseUtil {
                     }
                     List<String> cells = new ArrayList<>();
                     short lastCell = row.getLastCellNum();
-                    for (int c = 0; c < Math.max(lastCell, 0); c++) {
-                        cells.add(formatter.formatCellValue(row.getCell(c)).trim());
+                    int columns = Math.min(Math.max(lastCell, 0), MAX_EXCEL_COLUMNS);
+                    for (int c = 0; c < columns; c++) {
+                        String cell = formatter.formatCellValue(row.getCell(c)).trim();
+                        if (cell.length() > MAX_EXCEL_CELL_CHARS) {
+                            cell = cell.substring(0, MAX_EXCEL_CELL_CHARS) + "…";
+                        }
+                        cells.add(cell);
                     }
+                    if (lastCell > MAX_EXCEL_COLUMNS) cells.add("…");
                     sb.append(String.join(" | ", cells)).append('\n');
-                    if (sb.length() > 15000) {
-                        return sb.substring(0, 15000) + "\n...(内容过长已截断)";
+                    if (sb.length() > MAX_EXCEL_TEXT_CHARS) {
+                        return sb.substring(0, MAX_EXCEL_TEXT_CHARS) + "\n...(内容过长已截断)";
                     }
                 }
                 sb.append('\n');

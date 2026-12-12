@@ -215,7 +215,7 @@ class DesktopPageViewTest {
     @DisplayName("链接：同一主机的明文页面、不在名单里的本机都交给系统浏览器；file:// 不交给系统（.app 会被运行），mailto 交；站内链接留在窗口里")
     void 链接按服务器那一个主机分里外() throws Exception {
         Map<String, String> out = runCheck();
-        assertEquals("http://zhiqu.test/plain,http://127.0.0.1:47615/x,https://example.com/after-file,mailto:a@zhiqu.test,https://example.com/blank",
+        assertEquals("http://zhiqu.test/plain,http://127.0.0.1:47616/x,https://example.com/after-file,mailto:a@zhiqu.test,https://example.com/blank",
                 out.get("site.opened"),
                 "交给系统的不对：明文的同名主机、名单外的本机要外开；file:// 两条路（导航、target=_blank）都不许交给系统");
         assertEquals("ok", out.get("site.ok"), "站内链接没在窗口里载入完");

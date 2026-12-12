@@ -280,6 +280,31 @@ test('桌面 / 网页（每一轮是新进程，没有会话记录）：没做�
   assert.ok(!third.messages.some((m) => /昨天/.test(String(m.content))));
 });
 
+test('正常收尾时只留 repeat：说「继续」之后同一条调用仍然被拦（第三百零一轮 F60）', () => {
+  const dir = tmpdir();
+  const file = path.join(dir, '.zhiqu', 'state.json');
+  const first = new WorkState(file);
+  first.beginTurn('看看');
+  first.addSaid('用户原话');
+  first.rememberRepeat('list_files:{"path":"."}', 5);
+  first.endTurn(true, { discardWhenDone: true });
+
+  const reopened = WorkState.open(file);
+  const repeat = reopened.recalledRepeat();
+  assert.ok(repeat && repeat.key.includes('list_files'), '正常收尾后 repeat 没留下');
+  assert.equal(reopened.data.said.length, 0, '只该留 repeat，用户原话不该留在盘上');
+});
+
+test('ephemeral 会话不落状态卡（第三百零一轮 F63）', () => {
+  const root = tmpdir();
+  const store = new SessionStore(root);
+  assert.equal(statePath({ store, session: { id: 'ephemeral-abc' }, root }), null);
+  const w = new WorkState(statePath({ store, session: { id: 'ephemeral-abc' }, root }));
+  w.beginTurn('用户原话');
+  w.endTurn(true);
+  assert.equal(fs.existsSync(path.join(root, '.zhiqu', 'state.json')), false, 'ephemeral 把状态卡写到磁盘了');
+});
+
 test('状态文件坏了、版本不认识：当没有，不把这一轮弄挂', async () => {
   const root = tmpdir();
   fs.mkdirSync(path.join(root, '.zhiqu'));

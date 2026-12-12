@@ -97,10 +97,17 @@
       } else if (m.type === 'logout' && mine && mine === m.token) {
         revokePrivateMedia();
         sessionStorage.removeItem('token'); sessionStorage.removeItem('role');
+        if (localStorage.getItem('token') === m.token) { localStorage.removeItem('token'); localStorage.removeItem('role'); }
         if (page !== 'index.html') location.replace('index.html');
       } else if (m.type === 'refresh' && mine && mine === m.old && m.token) {
         revokePrivateMedia();
         sessionStorage.setItem('token', m.token);
+        // 「记住我」的那份也要换：原来只改 sessionStorage，localStorage 里作废的旧令牌留着，
+        // 下次打开先拿到它，又显示成没登录（第三百零一轮 F45）。
+        if (localStorage.getItem('token') === m.old) {
+          localStorage.setItem('token', m.token);
+          if (m.role) localStorage.setItem('role', m.role);
+        }
       }
     };
   }
@@ -243,7 +250,9 @@
   function isAuthFailure(json) {
     if (!json) return false;
     if (json.code === 401 || json.code === 403) return true;
-    return /未登录|登录状态|登录已过期|请先登录|无权限/.test(json.message || '');
+    // 「无权限」不算登录失效（第三百零一轮 F41）：「Notebook 不存在或无权限访问」「任务不存在或无权限关联专注记录」
+    // 这类正常业务失败也带这三个字，判成登录失效会清掉会话把用户踢回登录页，番茄钟 outbox 还会每页重演。
+    return /未登录|登录状态|登录已过期|请先登录/.test(json.message || '');
   }
   // ── 请求：超时、只在安全时重试、看不懂的响应要说人话 ────────────────────
   //
@@ -578,7 +587,10 @@
     opts = opts || {};
     var mask = document.createElement('div');
     mask.className = 'zq-modal-mask';
-    var w = opts.width ? ('width:' + opts.width + ';') : '';
+    // 数字宽度补 px：原来 'width:520;' 是非法 CSS，整条声明作废，弹窗按默认 440px 打开（第三百零一轮 F48）。
+    var width = opts.width == null ? '' : String(opts.width).trim();
+    if (/^\d+$/.test(width)) width += 'px';
+    var w = width ? ('width:' + width + ';') : '';
     mask.innerHTML = '<div class="zq-modal" role="dialog" aria-modal="true" style="' + w + '">'
       + '<div class="zq-modal-head"><h3 class="zq-modal-title">' + esc(opts.title || '') + '</h3>'
       + '<button type="button" class="zq-modal-close" aria-label="关闭">' + icon('x') + '</button></div>'
@@ -850,6 +862,9 @@
       if (timer) { clearTimeout(timer); timer = null; }
       if (!dirty) return;
       dirty = false;
+      // 退出登录已经清掉了草稿：pagehide 在 clearAuth 之后还会跑一次，原来会把框里的字又写回去（第三百零一轮 F46）。
+      // 判据把 keepDraft 单独抠出来跑，没有 token()；只有页面里真有这个函数时才看它。
+      if (typeof token === 'function' && !token()) return;
       drafts.save(shownKey, el.value);
     }
     function show() {
@@ -862,7 +877,8 @@
       if (timer) clearTimeout(timer);
       timer = setTimeout(flush, DRAFT_SAVE_DELAY_MS);
     });
-    window.addEventListener('pagehide', flush);
+    // once：监听器不跟着这个输入框一直留着（第三百零一轮 F46）；定时保存仍然在。
+    window.addEventListener('pagehide', flush, { once: true });
     return {
       flush: flush,
       /** 换了键（换 Notebook）：先把这边打的存到原来的键，再换成那边的草稿。 */
@@ -1124,13 +1140,30 @@
   // 行为判据：src/test/resources/js/pomo-outbox-check.js（直接跑这里发布的实现）。
   var POMO_OUTBOX = 'zq-pomo-outbox';
   var pomoFlushing = null;
+  // 刚记的那一条还在写 outbox（等 Web Locks / 微任务）时，打开页面的补记先等它：不然补记会把这一个当成「之前没补的」，
+  // 补完还说一句「补记了 1 个」（第三百零一轮 F44 收口时照出来的）。
+  var pomoRecording = null;
   function readPomoOutbox() {
     try { var v = JSON.parse(localStorage.getItem(POMO_OUTBOX) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; }
   }
   function writePomoOutbox(list) {
     try { if (list.length) localStorage.setItem(POMO_OUTBOX, JSON.stringify(list)); else localStorage.removeItem(POMO_OUTBOX); } catch (e) { /* 存不下：照旧只能当场发 */ }
   }
-  function dropPomodoro(key) { writePomoOutbox(readPomoOutbox().filter(function (x) { return x.key !== key; })); }
+  // 两个标签页同时补记：读—改—写要串行，不然一边的「删掉已发的那条」会拿旧清单把另一边刚加进去的盖掉（第三百零一轮 F44）。
+  function withPomoOutbox(fn) {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.locks && navigator.locks.request) {
+        return navigator.locks.request('zq-pomo-outbox', fn);
+      }
+    } catch (e) { /* 没有 Web Locks：退回不串行 */ }
+    // 没有 Web Locks 时同步做：判据（和没有这把锁的浏览器）按原来的时序走；有锁的浏览器才异步排队。
+    try { return Promise.resolve(fn()); } catch (e) { return Promise.reject(e); }
+  }
+  function dropPomodoro(key) {
+    return withPomoOutbox(function () {
+      writePomoOutbox(readPomoOutbox().filter(function (x) { return x.key !== key; }));
+    });
+  }
   function pomoOwner() { return state.user && state.user.id != null ? String(state.user.id) : ''; }
   function pendingPomodoros() { var me = pomoOwner(); return readPomoOutbox().filter(function (x) { return x.user === me; }); }
   function postPomodoro(x) {
@@ -1148,12 +1181,12 @@
         var x = list[i];
         try {
           await postPomodoro(x);
-          dropPomodoro(x.key);
+          await dropPomodoro(x.key);
           result.sent++;
         } catch (e) {
           // 还连不上 / 服务器不确定 / 登录过期了：留着，下次再补（后面的也先不试）
           if (e.uncertain || e.retryable || e.network || e.auth) { result.waiting = list.length - i; break; }
-          dropPomodoro(x.key);             // 服务器明确拒了：留着也补不上，说出来
+          await dropPomodoro(x.key);       // 服务器明确拒了：留着也补不上，说出来
           result.failed.push(e.message);
         }
       }
@@ -1169,9 +1202,13 @@
    */
   async function recordPomodoro(rec) {
     var item = { key: rec.key || writeKey(), user: pomoOwner(), day: rec.day || today(), taskId: rec.taskId == null ? null : rec.taskId, durationMinutes: rec.durationMinutes, note: rec.note || '' };
-    var list = readPomoOutbox();
-    if (!list.some(function (x) { return x.key === item.key; })) list.push(item);
-    writePomoOutbox(list);
+    var adding = withPomoOutbox(function () {
+      var list = readPomoOutbox();
+      if (!list.some(function (x) { return x.key === item.key; })) list.push(item);
+      writePomoOutbox(list);
+    });
+    pomoRecording = adding;
+    try { await adding; } finally { if (pomoRecording === adding) pomoRecording = null; }
     var kept = function () { return readPomoOutbox().some(function (x) { return x.key === item.key; }); };
     var r;
     if (!kept()) {
@@ -1194,6 +1231,7 @@
   }
   /** 打开页面、网回来了、每分钟（有待补的时候）：补一趟，补上了说一声。 */
   async function catchUpPomodoros() {
+    if (pomoRecording) await pomoRecording;
     if (!pendingPomodoros().length) return;
     // 正在发的那一趟（刚专注完的那一个、另一路补记）自己说结果：等它发完再看还剩什么。原来和它共用结果 —— 关着页面时到点的番茄钟，
     // 打开页面那一刻「记它」和「打开页面的补记」撞在一起，刚记的这一个被说成「补记了 1 个番茄钟（专注完的时候网断了）」（第四十九轮真浏览器）
@@ -1532,16 +1570,22 @@
       + (isNew ? field('zq-tf-weeks', '每周重复（周，可留空）', '<input id="zq-tf-weeks" type="number" min="1" max="52" step="1" class="zq-input" placeholder="填 2 以上：从开始时间起每周建一条，最多 52 周">') : '')
       + '<div class="zq-modal-actions"><button type="button" class="zq-btn-ghost" id="zq-tf-cancel">取消</button><button type="button" class="zq-btn" id="zq-tf-ok">' + (isNew ? '创建' : '保存') + '</button></div>';
   }
-  /** 编辑时「截止前提醒」显示成现在真的排着的那几天（服务端不单独存这个设置，只存排好的提醒）；查不到就按默认。 */
-  async function currentRemind(id) {
+  /**
+   * 编辑时「截止前提醒」显示成现在真的排着的那几天（服务端不单独存这个设置，只存排好的提醒）。
+   * 要把**所有** AUTO 提醒都算上，不能只看 PENDING：已到点的节点原来被忽略，编辑一次自定义天数就丢了；
+   * 一条 AUTO 都没有、但有截止时间，说明用户当时选的是「不提醒」，不能显示成默认再把提醒加回来（第三百零一轮 F42）。
+   */
+  async function currentRemind(task) {
     try {
-      var list = (await api.get('/task/' + id + '/reminders')) || [];
+      var list = (await api.get('/task/' + task.id + '/reminders')) || [];
+      var auto = list.filter(function (r) { return r.reminderType === 'AUTO'; });
       var days = [];
-      list.forEach(function (r) {
-        if (r.reminderType === 'AUTO' && r.status === 'PENDING' && r.offsetDays != null && days.indexOf(r.offsetDays) < 0) days.push(r.offsetDays);
+      auto.forEach(function (r) {
+        if (r.offsetDays != null && days.indexOf(r.offsetDays) < 0) days.push(r.offsetDays);
       });
       days.sort(function (a, b) { return b - a; });
-      return days.length ? { mode: TASK_REMIND.CUSTOM, days: days.join(',') } : { mode: TASK_REMIND.DEFAULT };
+      if (auto.length) return days.length ? { mode: TASK_REMIND.CUSTOM, days: days.join(',') } : { mode: TASK_REMIND.DEFAULT };
+      return task.deadline ? { mode: TASK_REMIND.NONE } : { mode: TASK_REMIND.DEFAULT };
     } catch (e) {
       return { mode: TASK_REMIND.DEFAULT };
     }
@@ -1561,7 +1605,7 @@
   async function openTaskForm(id, onSaved) {
     var before = id == null ? null : state.tasks.find(function (x) { return x.id === id; });
     if (id != null && !before) return;
-    var remind = before ? await currentRemind(id) : { mode: TASK_REMIND.DEFAULT };
+    var remind = before ? await currentRemind(before) : { mode: TASK_REMIND.DEFAULT };
     openModal({
       title: before ? '编辑任务' : '新建任务',
       width: '560px',
@@ -1950,15 +1994,34 @@
       html += '<blockquote>' + quoteBuf.join('<br>') + '</blockquote>';
       quoteBuf = [];
     }
+    // 只按没转义的 | 分格。不能用后行断言 /(?<!\\)\|/：Safari 16.4 之前的 WebKit 整份脚本解析失败（第三百零一轮 F43）。
+    function splitUnescapedPipes(line) {
+      var out = [], cur = '', escaped = false;
+      for (var i = 0; i < line.length; i++) {
+        var ch = line[i];
+        if (escaped) { cur += ch; escaped = false; continue; }
+        if (ch === '\\') { cur += ch; escaped = true; continue; }
+        if (ch === '|') { out.push(cur); cur = ''; continue; }
+        cur += ch;
+      }
+      out.push(cur);
+      return out;
+    }
     function flushTable() {
       if (!tableBuf.length) return;
       // 格子里的 \| 是字面的竖线（GFM；Wiki 表格在格子里打 | 时就写成这样）：只按没转义的 | 分格，分完再把 \| 换回 |。
       // 原来一律按 | 切：「30\|1」切成「30\」和「1」，后面那一格超出表头的列数、不见了（第八十五轮 review，桌面应用里打出来的）
       var rows = tableBuf.map(function (l) {
-        return l.replace(/^\|/, '').replace(/(^|[^\\])\|\s*$/, '$1').split(/(?<!\\)\|/).map(function (c) { return c.replace(/\\\|/g, '|').trim(); });
+        return splitUnescapedPipes(l.replace(/^\|/, '').replace(/(^|[^\\])\|\s*$/, '$1')).map(function (c) { return c.replace(/\\\|/g, '|').trim(); });
       });
       // 只有横线（第四十四轮；原来每一格四面描边、表头灰底，一张表像一张格子纸），表头的线深一档 —— 样子在 zhiqu-ui.css 的 .zq-md table
       var hasHeader = rows.length > 1 && rows[1].length && rows[1].every(function (c) { return c === '' || /^:?-{2,}:?$/.test(c); }) && rows[1].some(function (c) { return /-{2,}/.test(c); });
+      // 没有 | --- | 分隔线就不是表格：原文照常当段落画，不能把第一行数据当表头、把别的行吞掉（第三百零一轮 F51）。
+      if (!hasHeader) {
+        html += tableBuf.map(function (l) { return '<p>' + mdInline(l) + '</p>'; }).join('');
+        tableBuf = [];
+        return;
+      }
       var out = '<div class="zq-md-table"><table>';
       if (hasHeader) {
         out += '<thead><tr>' + rows[0].map(function (c) { return '<th>' + mdInline(c) + '</th>'; }).join('') + '</tr></thead>';
@@ -2607,11 +2670,18 @@
   var dayWatched = false;
   function watchBusinessDay(reload) {
     var day = today();
-    function check() {
+    async function check() {
       var now = today();
       if (now === day) return;
-      day = now;
-      safe('刷新今天', reload);
+      // 先别把 day 改掉：重载失败时下一分钟还要再试（第三百零一轮 F47）。
+      // 原来的 safe() 把失败吞了，day 却已经前进一天，看板/例行计划一直停在昨天的数据。
+      try {
+        await reload();
+        day = now;
+      } catch (e) {
+        console.error('[zhiqu-api] 刷新今天', e);
+        toast(e && e.message ? e.message : '刷新今天失败', 'error');
+      }
     }
     setInterval(check, 60000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) check(); });

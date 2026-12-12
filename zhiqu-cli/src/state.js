@@ -194,9 +194,16 @@ export class WorkState {
     // 生成到产物的临时空间里不该多出一个 .zhiqu
     if (discardWhenDone && this.file && !this.unfinished()) {
       try {
-        fs.rmSync(this.file, { force: true });
-        const dir = path.dirname(this.file);
-        if (path.basename(dir) === '.zhiqu' && !fs.readdirSync(dir).length) fs.rmdirSync(dir);
+        // 「上一轮被拒过的那条调用」要跨回合留着（第三百轮），但只有它值得留：
+        // 写一份只带 repeat 的最小状态卡，用户原话/清单/文件名单都不落盘（第三百零一轮 F60/F63）。
+        if (this.data.repeat) {
+          fs.mkdirSync(path.dirname(this.file), { recursive: true });
+          writeFileAtomic(this.file, `${JSON.stringify({ v: 1, repeat: this.data.repeat })}\n`);
+        } else {
+          fs.rmSync(this.file, { force: true });
+          const dir = path.dirname(this.file);
+          if (path.basename(dir) === '.zhiqu' && !fs.readdirSync(dir).length) fs.rmdirSync(dir);
+        }
       } catch { /* 留着也没关系 */ }
       return;
     }
@@ -427,7 +434,10 @@ export class WorkState {
 
 /** 这段会话的状态卡放哪：有会话记录就挨着它（sessions/<id>.state.json），没有（桌面 / 网页那一份）就放 .zhiqu/state.json。 */
 export function statePath({ store, session, root }) {
-  if (store && session && session.id && /^[A-Za-z0-9_-]{1,64}$/.test(session.id) && !String(session.id).startsWith('ephemeral-')) {
+  // --ephemeral 连状态卡也不落盘（第三百零一轮 F63）：原来没有 store 时会退回
+  // <工作区>/.zhiqu/state.json，把用户原话和清单留在磁盘上。
+  if (session && String(session.id).startsWith('ephemeral-')) return null;
+  if (store && session && session.id && /^[A-Za-z0-9_-]{1,64}$/.test(session.id)) {
     return path.join(store.sessionsDir, `${session.id}.state.json`);
   }
   return root ? path.join(root, '.zhiqu', 'state.json') : null;

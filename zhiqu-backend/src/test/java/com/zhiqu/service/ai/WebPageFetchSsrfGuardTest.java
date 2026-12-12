@@ -3,6 +3,7 @@ package com.zhiqu.service.ai;
 import com.zhiqu.common.BusinessException;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -61,6 +62,25 @@ class WebPageFetchSsrfGuardTest {
         // 运营商级 NAT（100.64.0.0/10）：不是 RFC1918，isSiteLocalAddress 认不出，
         // 所以代码里有专门的 isCarrierNat。少了它这一条会漏。
         assertRefused("http://100.64.0.1/x", "内网地址");
+        // IPv6 ULA（fc00::/7）：Java 的 isSiteLocalAddress 对 IPv6 只认已废弃的 fec0::/10，
+        // ULA 不满足任何一条；第三百零一轮 G1 之前能直接访问内网 IPv6 服务。
+        assertRefused("http://[fd00::1]/x", "内网地址");
+        assertRefused("http://[fd00:ec2::254]/latest/meta-data/", "内网地址");
+        // 嵌入式 IPv4 的几种 IPv6 写法（mapped / compatible / NAT64 / 6to4）也要还原成 IPv4 再判。
+        assertRefused("http://[::ffff:10.0.0.5]/x", "内网地址");
+        assertRefused("http://[::127.0.0.1]/x", "内网地址");
+        assertRefused("http://[64:ff9b::10.0.0.5]/x", "内网地址");
+        assertRefused("http://[2002:0a00:0005::]/x", "内网地址");
+    }
+
+    @Test
+    void 连接前的那一层校验单独钉住() {
+        // 复核提出：删掉 fetchResponse 里的 assertConnectTarget 现有测试仍绿（初始 URL 还有 normalizeUrl 挡）。
+        // 这个包内方法直接测一次；重定向路径的调用点由代码 review 守着。
+        WebPageFetchProvider provider = guarded();
+        assertThrows(BusinessException.class, () -> provider.assertConnectTarget("http://127.0.0.1:8080/x"));
+        assertThrows(BusinessException.class, () -> provider.assertConnectTarget("http://[fd00::1]/x"));
+        assertDoesNotThrow(() -> provider.assertConnectTarget("http://1.1.1.1/x"));
     }
 
     @Test

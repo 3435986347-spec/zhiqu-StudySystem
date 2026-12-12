@@ -69,7 +69,13 @@ public interface SysUserMapper extends BaseMapper<SysUser> {
     @Update("UPDATE sys_user SET avatar = #{avatar} WHERE id = #{userId} AND deleted = 0")
     int updateAvatar(@Param("userId") Long userId, @Param("avatar") String avatar);
 
-    @Update("UPDATE sys_user SET status = #{status} WHERE id = #{userId} AND deleted = 0")
+    /**
+     * 禁用时把 token_epoch 也推进一格：否则重新启用之后，禁用前签发的 JWT 会原样复活。
+     * 第三百零一轮 F2（个人访问令牌由 AccessTokenService.revokeAll 一起撤）。
+     */
+    @Update("UPDATE sys_user SET status = #{status}, "
+            + "token_epoch = COALESCE(token_epoch, 0) + CASE WHEN #{status} = 0 THEN 1 ELSE 0 END "
+            + "WHERE id = #{userId} AND deleted = 0")
     int updateStatus(@Param("userId") Long userId, @Param("status") int status);
 
     @Select("SELECT COALESCE(memory_epoch, 0) FROM sys_user WHERE id = #{userId}")

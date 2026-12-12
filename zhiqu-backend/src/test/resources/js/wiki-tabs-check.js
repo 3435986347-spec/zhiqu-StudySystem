@@ -47,6 +47,7 @@ function harness(pages) {
       removeItem: (k) => { delete store[k]; }
     },
     painted: [],
+    treePaints: 0,
     store
   };
   // paintWikiDoc / paintWikiTabs / paintWikiTree / $ / empty 都被这段代码调用，
@@ -62,7 +63,7 @@ function harness(pages) {
       trackWikiNavigation(p, opts);
       if (p) state.wikiCur = p;
     }
-    function paintWikiTree() {}
+    function paintWikiTree() { __env.treePaints += 1; }
     function $(sel) { return __env.dollar ? __env.dollar(sel) : null; }
     function icon() { return ''; }
     function $all() { return []; }
@@ -192,6 +193,29 @@ function open(api, env, id, opts) {
   api.closeWikiTab(2);
   judge('关掉右边的标签当前索引不动', env.state.wikiTabIdx === 0 && env.state.wikiTabs.length === 2,
     'idx=' + env.state.wikiTabIdx);
+}
+{
+  // 第三百零一轮 F50：关后台标签不能重画当前页 —— 重画会滚回顶部、用旧正文重建编辑器。
+  const { env, api } = harness(PAGES);
+  open(api, env, 1);
+  open(api, env, 2, { newTab: true });
+  open(api, env, 3, { newTab: true });   // 当前是 3，标签 [1,2,3]
+  env.painted.length = 0;
+  api.closeWikiTab(0);                    // 关左边的后台标签 1
+  judge('关左边的后台标签不重画当前页（不丢未保存正文）', env.painted.length === 0,
+    JSON.stringify(env.painted));
+  judge('关后台标签仍重画目录', env.treePaints > 0, 'treePaints=' + env.treePaints);
+}
+{
+  // 关右边的后台标签同样不能重画当前页（复核建议补的场景）。
+  const { env, api } = harness(PAGES);
+  open(api, env, 1);
+  open(api, env, 2, { newTab: true });
+  open(api, env, 3, { newTab: true });   // 当前是 3，标签 [1,2,3]
+  api.activateWikiTab(0);                // 当前是 1
+  env.painted.length = 0;
+  api.closeWikiTab(2);                    // 关右边后台的 3
+  judge('关右边的后台标签也不重画当前页', env.painted.length === 0, JSON.stringify(env.painted));
 }
 
 // ── 6. 切标签不污染任何一个标签的历史 ─────────────────────────────────

@@ -17,6 +17,7 @@ import com.zhiqu.service.RuntimeFlagService;
 import com.zhiqu.service.SharedPlanEventService;
 import com.zhiqu.service.SharedPlanService;
 import com.zhiqu.service.TrafficMonitorService;
+import com.zhiqu.service.harness.AccessTokenService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -48,6 +49,7 @@ public class AdminController {
     private final RagAdminService ragAdminService;
     private final com.zhiqu.rag.RagIndexJobService ragIndexJobService;
     private final RuntimeFlagService runtimeFlagService;
+    private final AccessTokenService accessTokenService;
 
     public AdminController(AdminGuard adminGuard,
                            TrafficMonitorService trafficMonitorService,
@@ -59,7 +61,8 @@ public class AdminController {
                            PasswordEncoder passwordEncoder,
                            RagAdminService ragAdminService,
                            com.zhiqu.rag.RagIndexJobService ragIndexJobService,
-                           RuntimeFlagService runtimeFlagService) {
+                           RuntimeFlagService runtimeFlagService,
+                           AccessTokenService accessTokenService) {
         this.adminGuard = adminGuard;
         this.trafficMonitorService = trafficMonitorService;
         this.userMapper = userMapper;
@@ -71,6 +74,7 @@ public class AdminController {
         this.ragAdminService = ragAdminService;
         this.ragIndexJobService = ragIndexJobService;
         this.runtimeFlagService = runtimeFlagService;
+        this.accessTokenService = accessTokenService;
     }
 
     @GetMapping("/overview")
@@ -144,6 +148,11 @@ public class AdminController {
         if (userMapper.updateStatus(user.getId(), status != null && status == 0 ? 0 : 1) != 1) {
             throw new BusinessException("账号状态没有改成，请刷新后重试");
         }
+        // 禁用时连同个人访问令牌一起撤；updateStatus 的 SQL 还会把 token_epoch 推进一格，
+        // 这样重新启用后禁用前签发的 JWT 也不会复活（第三百零一轮 F2）。
+        if (status != null && status == 0) {
+            accessTokenService.revokeAll(user.getId());
+        }
         return Result.success();
     }
 
@@ -157,6 +166,8 @@ public class AdminController {
         String tempPassword = randomPassword();
         // 重置 = 这个人之前签发的登录令牌全部作废（V37）；一条语句只动密码相关的几列
         userMapper.changePassword(user.getId(), passwordEncoder.encode(tempPassword));
+        // 个人访问令牌不看 token_epoch，单独撤（第三百零一轮 F2）
+        accessTokenService.revokeAll(user.getId());
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("tempPassword", tempPassword);
         return Result.success(data);

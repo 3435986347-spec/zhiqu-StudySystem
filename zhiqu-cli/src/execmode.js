@@ -1,6 +1,7 @@
 // zhiqu exec（第一百一十三轮，Codex 同级第 6 步）：给脚本和 CI 用的非交互模式。
 //   stdout 只有最终结论（--json 时是事件流），进度走 stderr。默认只读，--mode auto 才能写，没有人能回答确认。
 //   退出码：0 成功，1 失败，2 用法不对，3 轮数用完，4 金额 / 超时上限，130 被中断。
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { archiveTurn, runTurn } from './agent.js';
@@ -146,10 +147,12 @@ const schemaNudge = (errors, schema) => `你的回答不符合要求的格式：
 
 export function writeAtomic(file, text) {
   const abs = path.resolve(file);
-  const tmp = `${abs}.zhiqu-tmp-${process.pid}`;
+  // 随机名 + wx（O_EXCL）：不可预测，且见到已存在（包括软链）直接失败（第三百零一轮 F22）。
+  const tmp = `${abs}.zhiqu-tmp-${crypto.randomBytes(8).toString('hex')}`;
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   try {
-    fs.writeFileSync(tmp, text);
+    fs.writeFileSync(tmp, text, { flag: 'wx' });
+    try { fs.chmodSync(tmp, fs.statSync(abs).mode); } catch { /* 新文件没有旧权限可保 */ }
     fs.renameSync(tmp, abs);
   } finally {
     try { fs.rmSync(tmp, { force: true }); } catch { /* 已经改名走了 */ }

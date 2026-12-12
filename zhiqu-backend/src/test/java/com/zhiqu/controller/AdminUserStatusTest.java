@@ -9,6 +9,7 @@ import com.zhiqu.rag.RagAdminService;
 import com.zhiqu.rag.RagIndexJobService;
 import com.zhiqu.service.AdminGuard;
 import com.zhiqu.service.RuntimeFlagService;
+import com.zhiqu.service.harness.AccessTokenService;
 import com.zhiqu.service.SharedPlanEventService;
 import com.zhiqu.service.SharedPlanService;
 import com.zhiqu.service.TrafficMonitorService;
@@ -41,10 +42,11 @@ import static org.mockito.Mockito.when;
 class AdminUserStatusTest {
 
     private final SysUserMapper users = mock(SysUserMapper.class);
+    private final AccessTokenService tokens = mock(AccessTokenService.class);
     private final AdminController admin = new AdminController(mock(AdminGuard.class), mock(TrafficMonitorService.class), users,
             mock(UserFeedbackMapper.class), mock(RuntimeIssueMapper.class), mock(SharedPlanService.class),
             mock(SharedPlanEventService.class), new BCryptPasswordEncoder(4), mock(RagAdminService.class),
-            mock(RagIndexJobService.class), mock(RuntimeFlagService.class));
+            mock(RagIndexJobService.class), mock(RuntimeFlagService.class), tokens);
 
     @BeforeEach
     void loggedInAsAdmin() {
@@ -68,6 +70,17 @@ class AdminUserStatusTest {
         admin.updateUserStatus(7L, 0);
         verify(users).updateStatus(7L, 0);
         verify(users, never()).updateById(any(SysUser.class));
+        // 禁用时个人访问令牌也要撤（第三百零一轮 F2）
+        verify(tokens).revokeAll(7L);
+    }
+
+    @Test
+    @DisplayName("启用不动令牌；只禁用才撤（禁用前签发的 JWT 由 token_epoch 挡）")
+    void 启用不撤令牌() {
+        when(users.updateStatus(anyLong(), anyInt())).thenReturn(1);
+        admin.updateUserStatus(7L, 1);
+        verify(users).updateStatus(7L, 1);
+        verify(tokens, never()).revokeAll(anyLong());
     }
 
     @Test
@@ -75,5 +88,6 @@ class AdminUserStatusTest {
     void 没改成要说() {
         when(users.updateStatus(anyLong(), anyInt())).thenReturn(0);
         assertThrows(BusinessException.class, () -> admin.updateUserStatus(7L, 0));
+        verify(tokens, never()).revokeAll(anyLong());
     }
 }

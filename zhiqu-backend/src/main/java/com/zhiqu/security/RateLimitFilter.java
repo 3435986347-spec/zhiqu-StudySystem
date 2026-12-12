@@ -32,7 +32,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request,
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
-        String path = request.getRequestURI();
+        String path = pathOf(request);
         Limit limit = limitFor(request.getMethod(), path);
         if (limit != null && !allow(clientIpResolver.resolve(request) + ":" + limit.key, limit.maxRequests, limit.windowMs)) {
             response.setStatus(429);
@@ -42,6 +42,16 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return;
         }
         filterChain.doFilter(request, response);
+    }
+
+    /**
+     * 用解码后的 servletPath 分桶，不用原始 requestURI：Tomcat 的 getRequestURI() 保留 %XX，
+     * 而 Spring MVC 按解码后的路径匹配 —— /api/auth/%6cogin 会进 login，却只算通用 api 桶（第三百零一轮 F1）。
+     * servletPath 为空（默认 servlet）时才退回 requestURI。
+     */
+    static String pathOf(HttpServletRequest request) {
+        String servletPath = request.getServletPath();
+        return servletPath != null && !servletPath.isEmpty() ? servletPath : request.getRequestURI();
     }
 
     Limit limitFor(String method, String path) {

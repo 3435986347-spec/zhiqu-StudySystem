@@ -51,9 +51,18 @@ test('找浏览器：ZHIQU_CHROME 优先，找不到就是 null（这个工具�
   assert.equal(findChrome({ env: {}, platform: 'linux', exists: (p) => p === '/usr/bin/chromium' }), '/usr/bin/chromium');
 });
 
-test('静态服务：只给工作区里的文件，跳出工作区的一律 403', async () => {
+test('静态服务：只给工作区里的文件，跳出工作区的一律 403', async (t) => {
   const root = tmpdir();
   write(root, 'index.html', '<h1>hi</h1>');
+  // 工作区里的软链指到工作区外：词法前缀还在工作区里，真正读之前必须 realpath 再判（第三百零一轮 F57）。
+  const outside = tmpdir();
+  write(outside, 'secret.txt', 'TOP-SECRET-TOKEN\n');
+  try {
+    fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(root, 'leak.txt'));
+    fs.symlinkSync(outside, path.join(root, 'leakdir'));
+  } catch {
+    return t.skip('这台机器不能建软链，跳过后面的软链判据');
+  }
   const site = await serveDir(root);
   try {
     const ok = await fetch(`http://127.0.0.1:${site.port}/index.html`);
@@ -65,6 +74,12 @@ test('静态服务：只给工作区里的文件，跳出工作区的一律 403'
     const escape = await fetch(`http://127.0.0.1:${site.port}/%2e%2e/%2e%2e/etc/passwd`);
     assert.notEqual(escape.status, 200, '路径跳出了工作区');
     assert.doesNotMatch(await escape.text(), /root:/);
+    const leaked = await fetch(`http://127.0.0.1:${site.port}/leak.txt`);
+    assert.notEqual(leaked.status, 200, '软链指到工作区外，静态服务却给了 200');
+    assert.doesNotMatch(await leaked.text(), /TOP-SECRET/);
+    const leakedDir = await fetch(`http://127.0.0.1:${site.port}/leakdir/secret.txt`);
+    assert.notEqual(leakedDir.status, 200, '目录软链指到工作区外，静态服务却给了 200');
+    assert.doesNotMatch(await leakedDir.text(), /TOP-SECRET/);
   } finally { await site.close(); }
 });
 

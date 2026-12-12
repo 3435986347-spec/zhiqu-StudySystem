@@ -47,6 +47,9 @@ import java.util.Objects;
 
 @Service
 public class SharedPlanServiceImpl implements SharedPlanService {
+    /** 一个共享计划最多多少项（任务 + 例行）。一次请求能写多少行要有上限（第三百零一轮 F40）。 */
+    static final int MAX_PLAN_ITEMS = 500;
+
     /**
      * 参考计划的分类（第二十六轮改成办公方向）。库里的种子在 {@code V40__office_plan_categories.sql}，页面的筛选在
      * {@code zhiqu-api.js} 的 {@code PLAN_CATEGORIES} —— 三份由 {@code PlanCategoryListTest} 核对一致。
@@ -117,6 +120,10 @@ public class SharedPlanServiceImpl implements SharedPlanService {
         }
         List<Map<String, Object>> tasks = castList(body.get("tasks"));
         List<Map<String, Object>> routines = castList(body.get("routines"));
+        // 一次请求能写多少行要有上限（第三百零一轮 F40）：原来任意多，一个人能一次插几万条。
+        if (tasks.size() + routines.size() > MAX_PLAN_ITEMS) {
+            throw new BusinessException("一个共享计划最多 " + MAX_PLAN_ITEMS + " 项（任务 + 例行）");
+        }
         SharedPlanTemplate template = new SharedPlanTemplate();
         template.setUserId(userId);
         template.setTitle(clean(required(body.get("title"), "计划标题不能为空"), 160));
@@ -294,6 +301,14 @@ public class SharedPlanServiceImpl implements SharedPlanService {
             throw new BusinessException("该计划暂不可套用");
         }
         LocalDate start = LocalDate.parse(value(body.get("startDate"), clock.today().toString()));
+        // 老模板可能比现在的上限大：套用前也挡一次（第三百零一轮 F40）。
+        long totalItems = taskTemplateMapper.selectCount(new LambdaQueryWrapper<SharedPlanTaskTemplate>()
+                .eq(SharedPlanTaskTemplate::getTemplateId, id))
+                + routineTemplateMapper.selectCount(new LambdaQueryWrapper<SharedPlanRoutineTemplate>()
+                .eq(SharedPlanRoutineTemplate::getTemplateId, id));
+        if (totalItems > MAX_PLAN_ITEMS) {
+            throw new BusinessException("这个计划有 " + totalItems + " 项，超过一次套用的上限 " + MAX_PLAN_ITEMS);
+        }
         int createdTasks = 0;
         int createdRoutines = 0;
         for (SharedPlanTaskTemplate taskTemplate : taskTemplateMapper.selectList(new LambdaQueryWrapper<SharedPlanTaskTemplate>()

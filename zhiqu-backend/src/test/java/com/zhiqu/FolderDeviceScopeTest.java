@@ -106,8 +106,8 @@ class FolderDeviceScopeTest {
         String sidebar = between(js, "async function loadLocalChats", "async function rememberedFolders");
         assertTrue(sidebar.contains("folderChatVisible(nb, folders)"), "左侧文件夹还画别的设备的对话");
         String load = between(js, "async function loadAiNotebooks", "function currentChatTitle");
-        assertTrue(load.contains("var visible = state.notebooks.filter(folderChatVisible)"),
-                "启动时没有过滤别的设备的文件夹对话");
+        assertTrue(load.contains("var visible = state.notebooks.filter(function (nb) { return folderChatVisible(nb); })"),
+                "启动时没有过滤别的设备的文件夹对话（filter 的第二个参数是下标，必须包一层）");
         assertTrue(load.contains("selectedStillExists = visible.some"),
                 "记住的那段是别的设备的文件夹对话时，启动仍会打开它");
 

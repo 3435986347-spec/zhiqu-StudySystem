@@ -109,7 +109,8 @@ test('没有沙箱、联网开着、只读档：能查外网域名，不能把�
     command: 'node -e "require(\'dns\').lookup(\'example.com\',(e,a)=>{if(e){console.log(\'ERR:\'+e.code);process.exit(1)}console.log(\'IP:\'+a)})"',
   }));
   assert.equal(looked.exitCode, 0, looked.content);
-  assert.match(looked.content, /IP:\d+\.\d+\.\d+\.\d+/);
+  // IPv4 / IPv6 都算「查到了外网域名」：这台机器的 DNS 可能只回 AAAA（收口实测）。
+  assert.match(looked.content, /IP:(?:\d+\.\d+\.\d+\.\d+|[0-9a-f:]+)/i);
   const wrote = await tools.commitShell(tools.prepareShell({ command: 'echo no > inside.txt' }));
   assert.equal(wrote.exitCode, 126);
   assert.equal(fs.existsSync(path.join(root, 'inside.txt')), false);

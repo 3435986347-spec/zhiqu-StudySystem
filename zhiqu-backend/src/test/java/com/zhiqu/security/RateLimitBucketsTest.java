@@ -66,4 +66,17 @@ class RateLimitBucketsTest {
         assertEquals("harness-model", f.limitFor("POST", "/api/harness/model/stream").key());
         assertEquals("api", f.limitFor("GET", "/api/task/list").key());
     }
+
+    @Test
+    @DisplayName("百分号编码的登录路径也进 auth 桶（原始 requestURI 是 %6c，servletPath 已解码）")
+    void 编码路径按解码后的桶算() throws Exception {
+        RateLimitFilter f = filter();
+        MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/auth/%6cogin");
+        req.setServletPath("/api/auth/login");
+        assertEquals("auth", f.limitFor("POST", RateLimitFilter.pathOf(req)).key(),
+                "编码过的 /api/auth/%6cogin 被当成通用 api 桶，登录限流从 12 次变成 180 次");
+        MockHttpServletRequest raw = new MockHttpServletRequest("POST", "/api/harness/model/%73tream");
+        raw.setServletPath("/api/harness/model/stream");
+        assertEquals("harness-model", f.limitFor("POST", RateLimitFilter.pathOf(raw)).key());
+    }
 }

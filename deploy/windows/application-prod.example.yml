@@ -10,6 +10,10 @@ server:
     mime-types: text/html,text/css,text/plain,text/javascript,application/javascript,application/json,image/svg+xml
 
 spring:
+  # 生产判定只有 DeploymentProfiles.isProduction 一个出处：没有 prod profile，
+  # 磁盘接口、执行能力、密钥校验这些闸门都按开发机算（第三百零一轮 F4）。
+  profiles:
+    active: prod
   application:
     name: zhiqu-backend
   datasource:

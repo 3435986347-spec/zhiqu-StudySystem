@@ -31,6 +31,34 @@ const HOME_SECRETS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.
 // 工作区里不让写的：见文件开头。
 const PROTECTED = ['.git', '.zhiqu'];
 
+/**
+ * 工作区里嵌套的 .git / .zhiqu（第三百零一轮 F26）。bwrap 只能按具体路径挂载，没法写通配；
+ * 走一遍工作区把它们找出来（有上限，不跟软链），每个都只读挂回去。
+ */
+function nestedProtectedDirs(root) {
+  const out = [];
+  const skip = new Set(['node_modules', 'target', 'build', 'dist', 'out', '.venv', 'venv', '.gradle', '.m2',
+    '__pycache__', '.idea', '.vscode', 'coverage']);
+  const walk = (dir, depth) => {
+    if (depth > 5 || out.length >= 50) return;
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const p = path.join(dir, entry.name);
+      if (entry.isSymbolicLink()) continue;
+      if (entry.name === '.git' || entry.name === '.zhiqu') {
+        if (p !== path.join(root, entry.name)) out.push(p);
+        continue;
+      }
+      if (!entry.isDirectory() || skip.has(entry.name)) continue;
+      walk(p, depth + 1);
+      if (out.length >= 50) return;
+    }
+  };
+  walk(root, 0);
+  return out;
+}
+
 // 只放基本的目录、日志、通知（实测 git、python3、clang、node、npm、java、mvn 都够）。没有 launchservices、appleevents（open、osascript 叫别的程序）、
 // pasteboard（剪贴板）、SecurityServer（钥匙串）、cfprefsd（defaults read 能读到家目录下读不到的偏好设置）。
 const MACH_SERVICES = ['com.apple.system.opendirectoryd.libinfo', 'com.apple.system.opendirectoryd.membership', 'com.apple.system.notification_center',
@@ -137,6 +165,10 @@ function seatbeltProfile({ policy, network, toolchains, gitRoots, repoChain, sec
   if (policy === WORKSPACE_WRITE) {
     rules.push('(allow file-write* (subpath (param "ROOT")))');
     rules.push(`(deny file-write* ${PROTECTED.map((d) => `(subpath (string-append (param "ROOT") "/${d}"))`).join(' ')})`);
+    // 嵌套仓库的 .git / .zhiqu 也要挡（第三百零一轮 F26）：subpath 只挡顶层，
+    // 而 sub/.git/hooks 一样能在下一次 git 时执行。用路径段正则匹配任意深度；
+    // 不拼 root（root 里可能有空格、引号，拼进 sandbox 字符串会解析失败）。
+    rules.push('(deny file-write* (regex #"(^|/)\\.git(/|$)") (regex #"(^|/)\\.zhiqu(/|$)"))');
   }
   // Unix socket（第二百一十三轮，M11）：只放工作区和私有目录里的（测试框架、语言服务器自己起的），联网开着关着都一样。
   // 原来联网开着时 (allow network*) 连 /var/run 下的系统服务也放了（mDNSResponder、cupsd、usbmuxd 都连得上）；关着时连工作区里自己的也不放。
@@ -181,6 +213,10 @@ function bwrapArgs({ root, cwd, policy, network, toolchains, gitRoots, repoChain
   for (const dir of repoChain) for (const f of GIT_RULE_FILES) args.push('--ro-bind-try', path.join(dir, f), path.join(dir, f));
   args.push('--bind', privateDir, privateDir);
   args.push(policy === WORKSPACE_WRITE ? '--bind' : '--ro-bind', root, root);
+  // 嵌套的 .git / .zhiqu：在可写的工作区上再盖一层只读挂载（后面的挂载盖前面的）。
+  if (policy === WORKSPACE_WRITE) {
+    for (const p of nestedProtectedDirs(root)) args.push('--ro-bind-try', p, p);
+  }
   // bwrap 只能挡已有的路径（Seatbelt 按名字挡，没有的也算）：工作区里还没有 .git / .zhiqu 时放一个只读的空目录占住，
   // 不然命令能建出来（第一百零九轮，容器里试出来的）。占位要在工作区上留一个挂载点，跑完收掉（sandboxedLaunch）。
   const placeholders = [];

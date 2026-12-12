@@ -345,6 +345,21 @@ public final class AiStreamAdapterSupport {
         if (usage.has("prompt_tokens")) row.put("promptTokens", usage.path("prompt_tokens").asInt());
         if (usage.has("completion_tokens")) row.put("completionTokens", usage.path("completion_tokens").asInt());
         if (usage.has("total_tokens")) row.put("totalTokens", usage.path("total_tokens").asInt());
+        // 缓存命中数（第三百零一轮 F15）：网页聊天原来只取 prompt/completion/total，命中数全丢了。
+        // OpenAI 放在 prompt_tokens_details.cached_tokens；DeepSeek 用 prompt_cache_hit_tokens；
+        // 经中转的 Anthropic 用 cache_read_input_tokens。
+        JsonNode details = usage.path("prompt_tokens_details");
+        if (details.has("cached_tokens")) {
+            row.put("cachedTokens", details.path("cached_tokens").asInt());
+        } else if (usage.has("prompt_cache_hit_tokens")) {
+            row.put("cachedTokens", usage.path("prompt_cache_hit_tokens").asInt());
+        } else if (usage.has("cache_read_input_tokens")) {
+            row.put("cachedTokens", usage.path("cache_read_input_tokens").asInt());
+        }
+        if (!row.containsKey("totalTokens") && row.containsKey("promptTokens") && row.containsKey("completionTokens")) {
+            row.put("totalTokens", ((Number) row.get("promptTokens")).intValue()
+                    + ((Number) row.get("completionTokens")).intValue());
+        }
         return row;
     }
 

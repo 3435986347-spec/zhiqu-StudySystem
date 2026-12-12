@@ -169,6 +169,11 @@ public class DeviceLoginService {
                 // 已经换过一次了：同一个 deviceCode 不能换第二张令牌
                 return Map.of("status", "EXPIRED");
             case "APPROVED":
+                // 已批准的授权也会过期：原来只在 PENDING 分支查 expiresAt，
+                // 用户批准后隔很久才轮询仍能换出永久令牌（第三百零一轮 F5）。
+                if (grant.getExpiresAt() == null || !grant.getExpiresAt().isAfter(LocalDateTime.now())) {
+                    return Map.of("status", "EXPIRED");
+                }
                 return exchange(grant);
             default:
                 if (grant.getExpiresAt().isBefore(LocalDateTime.now())) {

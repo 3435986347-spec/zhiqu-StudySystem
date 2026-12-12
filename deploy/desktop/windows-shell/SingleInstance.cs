@@ -48,6 +48,8 @@ namespace Zhiqu.Desktop
             {
                 return;
             }
+            // 迷你模式下主窗口是 Hide 的，ShowWindow 叫不回来：让已有实例自己 ShowMain（第三百零一轮 F76）。
+            NativeMethods.PostMessage(window, ShellForm.ShowMainMessage, IntPtr.Zero, IntPtr.Zero);
             if (NativeMethods.IsIconic(window))
             {
                 NativeMethods.ShowWindow(window, NativeMethods.SwRestore);

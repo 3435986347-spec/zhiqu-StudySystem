@@ -35,9 +35,12 @@ public class DevicePushServiceImpl implements DevicePushService {
             throw new BusinessException("缺少设备推送 endpoint");
         }
         String endpointHash = cryptoService.sha256Hex(endpoint);
-        DevicePushToken token = tokenMapper.selectOne(new LambdaQueryWrapper<DevicePushToken>()
-                .eq(DevicePushToken::getUserId, userId)
-                .eq(DevicePushToken::getEndpointHash, endpointHash));
+        // 连软删的也找：软删行仍占着唯一键，只在 active 里查就会走 insert，撞唯一键 500（第三百零一轮 F37）。
+        DevicePushToken token = tokenMapper.selectIncludingDeleted(userId, endpointHash);
+        if (token != null && token.getDeleted() != null && token.getDeleted() == 1) {
+            tokenMapper.restore(token.getId());
+            token.setDeleted(0);
+        }
         if (token == null) {
             token = new DevicePushToken();
             token.setUserId(userId);

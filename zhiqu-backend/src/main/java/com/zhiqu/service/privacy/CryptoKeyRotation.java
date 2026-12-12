@@ -87,6 +87,9 @@ public final class CryptoKeyRotation {
             new TableSpec("user_knowledge_revision", "encrypted_content"),
             new TableSpec("user_ai_memory", "encrypted_memory_text"),
             new TableSpec("user_ai_memory_item", "encrypted_text"),
+            // 幂等结果也加密落库（IdempotencyService.seal）：不轮换的话，换主密钥后同键重试
+            // 解不开旧结果，会把已经完成过的写再做一遍（第三百零一轮 F7）。
+            new TableSpec("idempotency_record", "result_json"),
             // 主密钥哨兵（第二十八轮，CryptoKeyCanary）：轮换时不跟着换的话，换完主密钥服务就起不来了
             new TableSpec("crypto_canary", "encrypted_value")
     );

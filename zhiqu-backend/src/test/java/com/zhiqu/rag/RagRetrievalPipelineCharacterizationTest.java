@@ -158,6 +158,8 @@ class RagRetrievalPipelineCharacterizationTest {
     private Long unitId;
     private Long generationId;
     private final List<Long> chunkIds = new ArrayList<>();
+    /** rag_unit_chunk.id：候选里的 chunkId 用的是这一份（第三百零一轮 F25）。 */
+    private final List<Long> notebookChunkIds = new ArrayList<>();
 
     @BeforeEach
     void prepareData() {
@@ -167,6 +169,7 @@ class RagRetrievalPipelineCharacterizationTest {
         jdbc.update("DELETE FROM rag_indexable_unit");
         jdbc.update("UPDATE rag_index_generation SET status='RETIRED' WHERE status='ACTIVE'");
         chunkIds.clear();
+        notebookChunkIds.clear();
 
         String suffix = UUID.randomUUID().toString().replace("-", "");
         jdbc.update("INSERT INTO sys_user(username,password,nickname,role,deleted) VALUES(?,?,?,'USER',0)",
@@ -194,6 +197,8 @@ class RagRetrievalPipelineCharacterizationTest {
         registry.refreshUnitIfLive(RagNamespace.NOTEBOOK_SOURCE, sourceId);
         RagIndexableUnitRow unit = unitRow();
         unitId = unit.id();
+        notebookChunkIds.addAll(jdbc.queryForList("SELECT id FROM rag_unit_chunk WHERE unit_id=? " +
+                "ORDER BY chunk_index", Long.class, unitId));
         // step 2 改的是**夹具**，一个期望值都没动 —— 两者的区别正是这个类要守住的东西。
         // 从「source_id + 资料哈希」的混合行换成 upsertUnitState 真正会写的那种行：
         // source_id 恒为 NULL（RagIndexJobService.java:729），content_hash 存的是
@@ -226,9 +231,9 @@ class RagRetrievalPipelineCharacterizationTest {
     @Test
     void notebook检索的候选集与顺序() {
         CANDIDATES.set(List.of(
-                candidate(chunkIds.get(1), 0, 12, 0.11),
-                candidate(chunkIds.get(0), 0, 12, 0.22),
-                candidate(chunkIds.get(2), 0, 12, 0.33)));
+                candidate(notebookChunkIds.get(1), 0, 12, 0.11),
+                candidate(notebookChunkIds.get(0), 0, 12, 0.22),
+                candidate(notebookChunkIds.get(2), 0, 12, 0.33)));
 
         List<Map<String, Object>> rows = workspaceService.sourceContext(userId, notebookId,
                 Map.of("query", "象限法怎么分类"));
@@ -255,8 +260,8 @@ class RagRetrievalPipelineCharacterizationTest {
     @Test
     void 不属于本范围的候选被丢弃() {
         CANDIDATES.set(List.of(
-                candidate(chunkIds.get(0), 0, 12, 0.11),
-                candidate(chunkIds.get(0) + 999_000L, 0, 12, 0.12)));
+                candidate(notebookChunkIds.get(0), 0, 12, 0.11),
+                candidate(notebookChunkIds.get(0) + 999_000L, 0, 12, 0.12)));
 
         List<Map<String, Object>> rows = workspaceService.sourceContext(userId, notebookId,
                 Map.of("query", "象限法"));

@@ -10,6 +10,7 @@ import com.zhiqu.mapper.LoginLogMapper;
 import com.zhiqu.mapper.SysUserMapper;
 import com.zhiqu.security.JwtUtils;
 import com.zhiqu.service.UserService;
+import com.zhiqu.service.harness.AccessTokenService;
 import com.zhiqu.util.UploadPathResolver;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -40,17 +41,20 @@ public class UserServiceImpl implements UserService {
     private final UploadPathResolver uploadPathResolver;
     private final LoginLogMapper loginLogMapper;
     private final JwtUtils jwtUtils;
+    private final AccessTokenService accessTokenService;
 
     public UserServiceImpl(SysUserMapper sysUserMapper,
                            PasswordEncoder passwordEncoder,
                            UploadPathResolver uploadPathResolver,
                            LoginLogMapper loginLogMapper,
-                           JwtUtils jwtUtils) {
+                           JwtUtils jwtUtils,
+                           AccessTokenService accessTokenService) {
         this.sysUserMapper = sysUserMapper;
         this.passwordEncoder = passwordEncoder;
         this.uploadPathResolver = uploadPathResolver;
         this.loginLogMapper = loginLogMapper;
         this.jwtUtils = jwtUtils;
+        this.accessTokenService = accessTokenService;
     }
 
     @Override
@@ -129,7 +133,13 @@ public class UserServiceImpl implements UserService {
         if (sysUserMapper.changePassword(userId, passwordEncoder.encode(request.getNewPassword())) != 1) {
             throw new BusinessException("密码没有改成，请刷新后重试");
         }
-        int epoch = (user.getTokenEpoch() == null ? 0 : user.getTokenEpoch()) + 1;
+        // 个人访问令牌（zqp_）不看 token_epoch，必须单独吊销；否则改密码之后被偷的那张还能用（第三百零一轮 F2）。
+        accessTokenService.revokeAll(userId);
+        // 用库里刷新后的 epoch 签新令牌：并发改密码时两个请求各自 +1，先算好的那个会签出已作废的令牌（F6）。
+        SysUser refreshed = sysUserMapper.selectById(userId);
+        int epoch = refreshed != null && refreshed.getTokenEpoch() != null
+                ? refreshed.getTokenEpoch()
+                : (user.getTokenEpoch() == null ? 0 : user.getTokenEpoch()) + 1;
         java.util.Date expiresAt = keepExpiresAt != null ? keepExpiresAt
                 : new java.util.Date(System.currentTimeMillis() + jwtUtils.getExpiration());
         Map<String, Object> result = new LinkedHashMap<>();

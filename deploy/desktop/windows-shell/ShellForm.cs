@@ -14,6 +14,8 @@ namespace Zhiqu.Desktop
     internal sealed class ShellForm : Form
     {
         internal const string WindowTitle = "知趣象限";
+        /** 第二个实例叫主窗口回来：迷你模式下主窗口是 Hide 的，ShowWindow 叫不回来（第三百零一轮 F76）。 */
+        internal const int ShowMainMessage = 0x8000 + 0x51;
 
         /// <summary>就绪后打开哪一页（和 macOS 外壳一样开看板；没登录时网站自己会跳到登录页）。</summary>
         private const string LandingPage = "/dashboard.html";
@@ -354,6 +356,16 @@ namespace Zhiqu.Desktop
             if (_mini != null && !_mini.IsDisposed) _mini.Hide();
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
             Show(); Activate();
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == ShowMainMessage)
+            {
+                ShowMain();
+                return;
+            }
+            base.WndProc(ref m);
         }
 
         private void StartUpdates()

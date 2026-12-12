@@ -21,7 +21,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * 桌面应用一启动，服务器上正在生成的回答就被收成「服务在回答途中重启了」。心跳说的是「还有没有人在做它」，不管是哪个进程。
  * 用数据库的 {@code NOW()}：不同机器的钟对不齐，数据库只有一个。
  *
- * <p>心跳最多跳 {@code maxBeats} 次（默认 30 分钟）：一个卡死的线程会一直心跳，那条回答就永远收不掉。
+ * <p>心跳最多跳 {@code maxBeats} 次（默认 240 分钟，和 {@code AiWorkspaceService.STREAM_TIMEOUT_MS} 的 4 小时对齐）：
+ * 一个卡死的线程会一直心跳，那条回答就永远收不掉。原来默认 30 分钟，但第一百三十六轮起代码模式不再限时，
+ * 超过 30 分钟的长活会被 {@code InterruptedWorkRecovery} 当成「服务重启」标成 ERROR（第三百零一轮 F11）。
  */
 @Component
 public class StreamLiveness {
@@ -37,7 +39,7 @@ public class StreamLiveness {
         return t;
     });
 
-    public StreamLiveness(JdbcTemplate jdbc, @Value("${app.ai.stream.max-heartbeat-minutes:30}") int maxMinutes) {
+    public StreamLiveness(JdbcTemplate jdbc, @Value("${app.ai.stream.max-heartbeat-minutes:240}") int maxMinutes) {
         this.jdbc = jdbc;
         this.maxBeats = Math.max(1, maxMinutes * 60 / INTERVAL_SECONDS);
     }

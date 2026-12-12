@@ -1,12 +1,15 @@
 package com.zhiqu.service.impl;
 
 import com.zhiqu.common.BusinessException;
+import com.zhiqu.dto.UpdatePasswordRequest;
 import com.zhiqu.dto.UpdateProfileRequest;
 import com.zhiqu.entity.SysUser;
 import com.zhiqu.mapper.LoginLogMapper;
 import com.zhiqu.mapper.SysUserMapper;
 import com.zhiqu.security.JwtUtils;
+import com.zhiqu.service.harness.AccessTokenService;
 import com.zhiqu.util.UploadPathResolver;
+import io.jsonwebtoken.Claims;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -42,11 +45,20 @@ class UserRecordWritesTest {
 
     @TempDir Path uploads;
     private final SysUserMapper users = mock(SysUserMapper.class);
+    private final AccessTokenService tokens = mock(AccessTokenService.class);
+    private final JwtUtils jwt = testJwt();
+
+    private static JwtUtils testJwt() {
+        JwtUtils utils = new JwtUtils();
+        ReflectionTestUtils.setField(utils, "secret", "0123456789abcdef0123456789abcdef");
+        ReflectionTestUtils.setField(utils, "expiration", 86_400_000L);
+        return utils;
+    }
 
     private UserServiceImpl service() {
         UploadPathResolver resolver = new UploadPathResolver();
         ReflectionTestUtils.setField(resolver, "uploadDir", uploads.toString());
-        return new UserServiceImpl(users, new BCryptPasswordEncoder(4), resolver, mock(LoginLogMapper.class), new JwtUtils());
+        return new UserServiceImpl(users, new BCryptPasswordEncoder(4), resolver, mock(LoginLogMapper.class), jwt, tokens);
     }
 
     private SysUser user(long id, String avatar) {
@@ -73,6 +85,30 @@ class UserRecordWritesTest {
         service().updateProfile(7L, request);
         verify(users).updateProfile(eq(7L), eq("新昵称"), isNull(), isNull(), isNull());
         verify(users, never()).updateById(any(SysUser.class));
+    }
+
+    @Test
+    @DisplayName("改密码：个人访问令牌一起吊销，新令牌用库里刷新后的 epoch 签（第三百零一轮 F2/F6）")
+    void 改密码吊销个人令牌并用新纪元() {
+        SysUser before = user(7, null);
+        before.setPassword(new BCryptPasswordEncoder(4).encode("old-pass"));
+        before.setTokenEpoch(3);
+        SysUser after = new SysUser();
+        after.setId(7L);
+        after.setUsername("u7");
+        after.setTokenEpoch(4);
+        when(users.selectById(7L)).thenReturn(before, after);
+        when(users.changePassword(eq(7L), anyString())).thenReturn(1);
+
+        UpdatePasswordRequest request = new UpdatePasswordRequest();
+        request.setOldPassword("old-pass");
+        request.setNewPassword("new-pass-123");
+        java.util.Map<String, Object> result = service().updatePassword(7L, request, null);
+
+        verify(tokens).revokeAll(7L);
+        String token = String.valueOf(result.get("token"));
+        Claims claims = jwt.parseToken(token);
+        assertEquals(4, JwtUtils.epochOf(claims), "新令牌用的还是旧 epoch，改完密码立刻就会失效：" + token);
     }
 
     @Test

@@ -116,6 +116,8 @@ class RagRetrievalUnitDialectBaselineTest {
     private Long pageUnitId;
     private Long generationId;
     private final List<Long> chunkIds = new ArrayList<>();
+    /** Notebook 单元的 rag_unit_chunk.id；候选里的 chunkId 用的是这一份（第三百零一轮 F25）。 */
+    private final List<Long> notebookChunkIds = new ArrayList<>();
     private final List<Long> pageChunkIds = new ArrayList<>();
 
     @BeforeEach
@@ -126,6 +128,7 @@ class RagRetrievalUnitDialectBaselineTest {
         jdbc.update("DELETE FROM rag_indexable_unit");
         jdbc.update("UPDATE rag_index_generation SET status='RETIRED' WHERE status='ACTIVE'");
         chunkIds.clear();
+        notebookChunkIds.clear();
         pageChunkIds.clear();
 
         String suffix = UUID.randomUUID().toString().replace("-", "");
@@ -166,6 +169,8 @@ class RagRetrievalUnitDialectBaselineTest {
         registry.refreshUnitIfLive(RagNamespace.WIKI_PAGE, pageId);
         sourceUnitId = unitIdOf(RagNamespace.NOTEBOOK_SOURCE, sourceId);
         pageUnitId = unitIdOf(RagNamespace.WIKI_PAGE, pageId);
+        notebookChunkIds.addAll(jdbc.queryForList("SELECT id FROM rag_unit_chunk WHERE unit_id=? " +
+                "ORDER BY chunk_index", Long.class, sourceUnitId));
         pageChunkIds.addAll(jdbc.queryForList("SELECT id FROM rag_unit_chunk WHERE unit_id=? " +
                 "ORDER BY chunk_index", Long.class, pageUnitId));
 
@@ -233,7 +238,7 @@ class RagRetrievalUnitDialectBaselineTest {
     @Test
     void payload按unitIds与namespaces过滤() {
         CANDIDATES.set(List.of(unitCandidate(sourceUnitId, RagNamespace.NOTEBOOK_SOURCE,
-                chunkIds.get(0), 0.10)));
+                notebookChunkIds.get(0), 0.10)));
 
         workspaceService.sourceContext(userId, notebookId, Map.of("query", "象限法"));
 
@@ -266,7 +271,7 @@ class RagRetrievalUnitDialectBaselineTest {
         List<Map<String, Object>> candidates = new ArrayList<>();
         for (int index = 0; index < 5; index++) {
             candidates.add(unitCandidate(sourceUnitId, RagNamespace.NOTEBOOK_SOURCE,
-                    chunkIds.get(index), 0.10 + index * 0.01));
+                    notebookChunkIds.get(index), 0.10 + index * 0.01));
         }
         CANDIDATES.set(candidates);
 

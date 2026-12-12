@@ -117,18 +117,31 @@ public class AnthropicMessagesAdapter implements ModelStreamAdapter {
         }
         if (root.has("usage")) {
             JsonNode node = root.path("usage");
-            Map<String, Object> row = new LinkedHashMap<>();
-            if (node.has("input_tokens")) row.put("promptTokens", node.path("input_tokens").asInt());
-            if (node.has("output_tokens")) row.put("completionTokens", node.path("output_tokens").asInt());
-            if (!row.isEmpty()) {
-                int total = ((Number) row.getOrDefault("promptTokens", 0)).intValue()
-                        + ((Number) row.getOrDefault("completionTokens", 0)).intValue();
-                row.put("totalTokens", total);
+            // Anthropic 的 message_start 回 input/cache，message_delta 只回 output：
+            // 原来每一帧都 clear，后面的 output 把前面的 input 抹掉（第三百零一轮 F15）。合并。
+            int input = node.has("input_tokens") ? node.path("input_tokens").asInt() : intValue(usage.get("promptTokens"));
+            int output = node.has("output_tokens") ? node.path("output_tokens").asInt() : intValue(usage.get("completionTokens"));
+            int cached = node.has("cache_read_input_tokens")
+                    ? node.path("cache_read_input_tokens").asInt() : intValue(usage.get("cachedTokens"));
+            int cacheWrite = node.has("cache_creation_input_tokens")
+                    ? node.path("cache_creation_input_tokens").asInt() : 0;
+            if (node.has("input_tokens") || node.has("output_tokens")
+                    || node.has("cache_read_input_tokens") || !usage.isEmpty()) {
+                Map<String, Object> row = new LinkedHashMap<>(usage);
+                // promptTokens 算总输入（含缓存读/写），cachedTokens 只是命中那一部分；和 OpenAI 的口径一致。
+                row.put("promptTokens", input + cached + cacheWrite);
+                row.put("completionTokens", output);
+                row.put("cachedTokens", cached);
+                row.put("totalTokens", input + cached + cacheWrite + output);
                 usage.clear();
                 usage.putAll(row);
                 sink.accept(NormalizedStreamEvent.usage(row));
             }
         }
+    }
+
+    private static int intValue(Object value) {
+        return value instanceof Number number ? number.intValue() : 0;
     }
 
     private HttpHeaders anthropicHeaders(ModelStreamRequest request) {

@@ -756,6 +756,13 @@ async function confirmAutorun(ctx, items) {
 async function confirmWrite(ctx, prep) {
   const ui = ctx.ui;
   const lines = hunks(prep.oldText, prep.newText, 3);
+  // 宿主里的本地工具（草稿层 / 生成到产物）不在这里问：确认是页面上做的。
+  // 宿主里的 UI 是非交互的，在这里问会等一行永远不来的输入（第三百零一轮 N1：桌面 manual 档写文件整轮挂死；
+  // 复核又照出 ArtifactTools 这条：网页 manual 档没选文件夹就是生成到产物，也会挂）。
+  if (isHostedLocal(ctx)) {
+    ui.diff(lines, 16);
+    return true;
+  }
   const auto = await confirmAutorun(ctx, [{ rel: prep.rel, why: autorunReason(prep.rel, prep.oldText, prep.newText) }]);
   if (auto !== null) { ui.diff(lines, 400); return auto; }
   if (ctx.mode === 'auto' || ctx.allow.write) {
@@ -781,6 +788,7 @@ async function confirmDelete(ctx, prep) {
 }
 
 async function confirmRun(ctx, prep) {
+  if (isHostedLocal(ctx)) return true;
   if (ctx.mode === 'auto' || ctx.allow.run) return true;
   const pick = await ctx.ui.choose(`运行 ${[prep.command, ...prep.args].join(' ')}${prep.cwdRel === '.' ? '' : `（在 ${prep.cwdRel}）`}？`, [
     { key: 'y', label: '运行' }, { key: 'n', label: '不运行' }, { key: 'a', label: '本会话都允许运行命令' },
@@ -792,6 +800,14 @@ async function confirmRun(ctx, prep) {
 /** 所有文件的 diff 摆出来，问一次。带删除的：「本会话都允许写文件」不算，和 delete_file 一样要问 */
 async function confirmPatch(ctx, prep) {
   const ui = ctx.ui;
+  // 同 confirmWrite：宿主里的本地工具不在这里问，页面确认草稿时才会落盘。
+  if (isHostedLocal(ctx)) {
+    for (const w of prep.writes) {
+      ui.note(`    ${w.movedFrom ? `${w.movedFrom} → ` : ''}${w.rel}${w.creating && !w.movedFrom ? '（新建）' : ''}`);
+      ui.diff(hunks(w.oldText, w.newText, 3), 16);
+    }
+    return true;
+  }
   const auto = await confirmAutorun(ctx, prep.writes.map((w) => ({ rel: w.rel, why: autorunReason(w.rel, w.creating ? null : w.oldText, w.newText) })));
   if (auto === false) return false;
   const noAsk = ctx.mode === 'auto' || ((ctx.allow.write || auto === true) && (!prep.deletes.length || ctx.allow.delete));
@@ -809,6 +825,8 @@ async function confirmPatch(ctx, prep) {
 }
 
 async function confirmShell(ctx, prep) {
+  // 宿主里没有终端可问；页面的档位已经决定了这条命令能不能跑（第三百零一轮 N1 复核）。
+  if (isHostedLocal(ctx)) return true;
   if (ctx.allow.run) return true;
   const pick = await ctx.ui.choose(`运行 ${prep.command}${prep.cwdRel === '.' ? '' : `（在 ${prep.cwdRel}）`}？（在系统沙箱里）`, [
     { key: 'y', label: '运行' }, { key: 'n', label: '不运行' }, { key: 'a', label: '本会话都允许运行命令' },
@@ -819,6 +837,8 @@ async function confirmShell(ctx, prep) {
 
 /** 没有「本会话都允许」：出沙箱每次都要人点头（「本会话都允许运行命令」只算沙箱里的） */
 async function confirmUnsandboxed(ctx, prep) {
+  // 宿主里没有人能回答「要不要绕过沙箱」：一律不跑，别挂死。
+  if (isHostedLocal(ctx)) return false;
   const pick = await ctx.ui.choose(`这条命令可能被系统沙箱挡住了：${prep.command}\n不带沙箱再跑一次？它能读写你电脑上的任何文件、能联网。`, [
     { key: 'n', label: '不跑' }, { key: 'y', label: '不带沙箱跑这一次' },
   ], 'n');
@@ -1248,6 +1268,8 @@ function remoteSummary(content) {
 }
 /** 改动只是草稿（网页选了文件夹）；生成到产物（ArtifactTools 继承了 drafts 这个 Map）写的是真的 */
 const isDraft = (local) => Boolean(local && local.drafts && !local.artifact && !local.directWrite);
+/** 宿主里的本地工具（网页草稿 / 生成到产物 / 桌面本机）：UI 是非交互的，确认在页面上做，不能在这里等终端输入。 */
+const isHostedLocal = (ctx) => Boolean(ctx.local && (ctx.local.drafts || ctx.local.artifact));
 /** 有就记（runTool 里的各分支用）。n 可以是函数：要算 diff 的那几种只在真的要记时才算（终端里没有 stepLog，不白算） */
 const stepNote = (ctx, n) => { if (ctx.stepNote) ctx.stepNote(typeof n === 'function' ? n() : n); };
 

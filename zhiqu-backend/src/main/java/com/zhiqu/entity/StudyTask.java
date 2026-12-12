@@ -19,6 +19,9 @@ public class StudyTask {
      */
     @JsonIgnore
     private String encryptedTitle;
+    // 可清空的字段必须显式 ALWAYS：MyBatis-Plus 默认 NOT_NULL，updateById 会把 null 整列跳过，
+    // 于是「清空描述 / 截止时间 / 提醒」「完成改回未完成清 completedAt」永远写不进去（第三百零一轮 F32）。
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String description;
     @JsonIgnore
     private String encryptedDescription;
@@ -27,16 +30,24 @@ public class StudyTask {
     private Integer quadrant;
     private Integer priority;
     private Integer status;
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private LocalDateTime startTime;
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private Integer durationMinutes;
     private Integer repeatWeeks;
     private String repeatGroupId;
     private Integer repeatWeekNumber;
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String taskType;
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private Integer difficulty;
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String aiReminderReason;
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private LocalDateTime deadline;
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private LocalDateTime reminderTime;
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private LocalDateTime completedAt;
 
     @TableField(fill = FieldFill.INSERT)

@@ -18,6 +18,10 @@ const DELETES = [
   ['python3', ['-c', "import os; os.remove('x')"]],
   ['python3', ['-c', "from pathlib import Path; Path('x').unlink()"]],
   ['node', ['-e', 'rm -rf x']],
+  // 贴在短参数后面的代码也要进删除扫描（第三百零一轮 F23）
+  ['python3', ['-cimport shutil; shutil.rmtree("x")']],
+  ['python3', ['-Bcimport os; os.remove("x")']],
+  ['node', ['-pfs.rmSync("x")']],
 ];
 
 test('行内代码里不许删文件：删除只有 delete_file 一条路', () => {

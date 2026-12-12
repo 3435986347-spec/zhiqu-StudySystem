@@ -12,6 +12,8 @@ public class UserAiConfig {
     private Long id;
     private Long userId;
     private String apiUrl;
+    // 旧明文 Key 迁移/清理时要能写成 null；默认 NOT_NULL 会整列跳过（第三百零一轮 F3/F10）。
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String apiKey;
     private String modelName;
 

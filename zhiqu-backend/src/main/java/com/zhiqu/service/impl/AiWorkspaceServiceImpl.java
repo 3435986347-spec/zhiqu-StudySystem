@@ -42,6 +42,7 @@ import com.zhiqu.util.FileParseUtil;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
@@ -88,6 +89,8 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
     private final TransactionTemplate deleteTx;
     /** 和 deleteTx 同一个事务管理器。桌面这一轮的落库用它，锁在事务外面 */
     private final TransactionTemplate writeTx;
+    /** 计划草稿逐条落库：每条一个独立事务，一条失败不把整个确认标成 rollback-only（第三百零一轮 F33）。 */
+    private final TransactionTemplate itemTx;
     private final KnowledgeSourceMapper knowledgeSourceMapper;
     private final KnowledgePatchSetMapper knowledgePatchSetMapper;
     private final UserKnowledgeRevisionMapper knowledgeRevisionMapper;
@@ -159,6 +162,8 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
         this.conversationLocks = conversationLocks;
         this.deleteTx = new TransactionTemplate(transactionManager);
         this.writeTx = new TransactionTemplate(transactionManager);
+        this.itemTx = new TransactionTemplate(transactionManager);
+        this.itemTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.knowledgeSourceMapper = knowledgeSourceMapper;
         this.knowledgePatchSetMapper = knowledgePatchSetMapper;
         this.knowledgeRevisionMapper = knowledgeRevisionMapper;
@@ -743,6 +748,13 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
     @Transactional
     public AiAgentRun beginRun(Long userId, Long notebookId, String agentMode, Map<String, Object> contextOptions,
                                AiMessage userMessage, AiMessage assistantMessage) {
+        return beginRun(userId, notebookId, agentMode, contextOptions, userMessage, assistantMessage, null);
+    }
+
+    @Override
+    @Transactional
+    public AiAgentRun beginRun(Long userId, Long notebookId, String agentMode, Map<String, Object> contextOptions,
+                               AiMessage userMessage, AiMessage assistantMessage, Long memoryEpoch) {
         Long resolvedNotebookId = notebookId == null ? null : ownedNotebook(userId, notebookId).getId();
         AiAgentRun run = new AiAgentRun();
         run.setUserId(userId);
@@ -753,7 +765,7 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
         run.setAgentMode(normalizeAgentMode(agentMode));
         // 纪元快照：这一轮产出的记忆草稿，确认时要拿它和用户活值比对。
         // 中间用户清空过记忆的话，草稿就是从已被清掉的对话里提炼的，不能再落库。
-        run.setMemoryEpoch(userMapper.currentMemoryEpoch(userId));
+        run.setMemoryEpoch(memoryEpoch != null ? memoryEpoch : userMapper.currentMemoryEpoch(userId));
         run.setContextOptionsJson(toJson(contextOptions == null ? Map.of() : contextOptions));
         // 建图在 beginRun 之后，此刻还不知道本轮有没有并发组 —— 先按顺序写，
         // 建完图由 markExecutionMode 按真实形态订正。不在这里猜。
@@ -1209,12 +1221,16 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
             try {
                 TaskCreateRequest request = toTaskCreateRequest(task);
                 if (request.getRepeatWeeks() != null && request.getRepeatWeeks() > 1 && request.getStartTime() != null) {
-                    List<StudyTask> created = studyTaskService.createRepeated(userId, request);
-                    for (StudyTask item : created) {
-                        taskIds.add(item.getId());
+                    // 每条一个独立事务：业务异常被 catch 住时，外层事务不会已经被标成 rollback-only
+                    List<StudyTask> created = itemTx.execute(status -> studyTaskService.createRepeated(userId, request));
+                    if (created != null) {
+                        for (StudyTask item : created) {
+                            taskIds.add(item.getId());
+                        }
                     }
                 } else {
-                    taskIds.add(studyTaskService.create(userId, request).getId());
+                    StudyTask created = itemTx.execute(status -> studyTaskService.create(userId, request));
+                    if (created != null) taskIds.add(created.getId());
                 }
             } catch (Exception e) {
                 failures.add(Map.of(
@@ -1229,7 +1245,8 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
             try {
                 Map<String, Object> body = new LinkedHashMap<>(routine);
                 body.put("title", text(body.get("title"), "AI routine"));
-                routineIds.add(routineService.create(userId, body).getId());
+                StudyRoutine created = itemTx.execute(status -> routineService.create(userId, body));
+                if (created != null) routineIds.add(created.getId());
             } catch (Exception e) {
                 failures.add(Map.of(
                         "type", "ROUTINE",

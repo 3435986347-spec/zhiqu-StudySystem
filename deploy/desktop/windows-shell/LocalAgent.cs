@@ -586,6 +586,13 @@ namespace Zhiqu.Desktop
         {
             lock (_gate) _exited = true;
             FinishIfDone();
+            // 宿主进程退了，但它起的后台进程还可能攥着 stdout，_stdoutDone 永远不来（第三百零一轮 F68）。
+            // 给 1 秒把已写出的读干净，然后就按「已经退出」收尾，不让这一轮永远挂着。
+            _ = Task.Delay(1000).ContinueWith(_ =>
+            {
+                lock (_gate) { if (!_exited || _process == null) return; _stdoutDone = true; }
+                FinishIfDone();
+            });
         }
 
         private void FinishIfDone()

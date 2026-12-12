@@ -446,6 +446,89 @@
     {
       "command": "python3",
       "args": [
+        "-cprint(1)"
+      ],
+      "expect": "INLINE_CODE",
+      "why": "值贴在短参数后面（第三百零一轮 F23/F24）"
+    },
+    {
+      "command": "python3",
+      "args": [
+        "-Bcprint(1)"
+      ],
+      "expect": "INLINE_CODE",
+      "why": "合写 + 贴值"
+    },
+    {
+      "command": "node",
+      "args": [
+        "-pfoo"
+      ],
+      "expect": "INLINE_CODE",
+      "why": "node -p 的值贴在后面"
+    },
+    {
+      "command": "python3",
+      "args": [
+        "-B",
+        "main.py"
+      ],
+      "expect": "OK",
+      "why": "-B 不含 c / i，不能误伤"
+    },
+    {
+      "command": "node",
+      "args": [
+        "--import=data:text/javascript,console.log(1)"
+      ],
+      "expect": "INLINE_CODE",
+      "why": "node --import 的 data: 值就是一段代码（第三百零一轮 F24 复核）"
+    },
+    {
+      "command": "node",
+      "args": [
+        "--import",
+        "data:text/javascript,void 0"
+      ],
+      "expect": "INLINE_CODE",
+      "why": "分开写的 data: 值"
+    },
+    {
+      "command": "node",
+      "args": [
+        "--experimental-loader=https://example.invalid/x.mjs"
+      ],
+      "expect": "INLINE_CODE",
+      "why": "loader 值是远程 URL"
+    },
+    {
+      "command": "node",
+      "args": [
+        "--import",
+        "./setup.mjs"
+      ],
+      "expect": "OK",
+      "why": "工作区里的相对文件照常允许（用户看得见）"
+    },
+    {
+      "command": "python3",
+      "args": [
+        "C:\\Windows\\x.py"
+      ],
+      "expect": "ABSOLUTE_PATH",
+      "why": "Windows 盘符路径（第三百零一轮 F31）"
+    },
+    {
+      "command": "python3",
+      "args": [
+        "\\\\server\\share\\x.py"
+      ],
+      "expect": "ABSOLUTE_PATH",
+      "why": "UNC 路径"
+    },
+    {
+      "command": "python3",
+      "args": [
         "-u",
         "main.py"
       ],

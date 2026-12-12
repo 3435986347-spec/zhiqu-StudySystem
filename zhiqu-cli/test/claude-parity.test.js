@@ -343,6 +343,26 @@ test('Ctrl+R 搜索：输入过滤、Esc 取消（原来的字还在）', async 
   ui.close();
 });
 
+test('Ctrl+R 搜索没有命中时按 Enter：原话放回去，不抛 TypeError（第三百零一轮 F59）', async () => {
+  const { ui, input } = tty(60);
+  const first = ui.askComposer();
+  await tick();
+  input.write('npm test\r');
+  await first;
+  ui.askComposer();
+  await tick();
+  input.write('\u0012');            // Ctrl+R
+  await tick(); await tick();
+  input.write('zzz');                // 没有命中
+  await tick(); await tick();
+  assert.equal(ui.search.matches.length, 0, '过滤没起作用');
+  input.write('\r');                // Enter：没有命中，应该把原话放回去
+  await tick(); await tick();
+  assert.equal(ui.search, null);
+  assert.equal(ui.rl.line, '', '没有命中时应放回搜索前的空行，实际：' + JSON.stringify(ui.rl.line));
+  ui.close();
+});
+
 test('Ctrl+S 暂存草稿：再按一次取回来', async () => {
   const { ui, input } = tty(60);
   ui.askComposer();

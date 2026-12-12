@@ -74,6 +74,10 @@ public interface AiWorkspaceService {
     AiAgentRun beginRun(Long userId, Long notebookId, String agentMode, Map<String, Object> contextOptions,
                         AiMessage userMessage, AiMessage assistantMessage);
 
+    /** memoryEpoch 由调用方在落首批消息之前取好：清空记忆插在「消息落库」和「建 run」之间时不能漏掉（F18）。 */
+    AiAgentRun beginRun(Long userId, Long notebookId, String agentMode, Map<String, Object> contextOptions,
+                        AiMessage userMessage, AiMessage assistantMessage, Long memoryEpoch);
+
     AiAgentStep startStep(Long runId, String agentType, int order, String publicSummary);
 
     AiAgentStep startStep(Long runId, Long taskId, String agentType, int order, String publicSummary);

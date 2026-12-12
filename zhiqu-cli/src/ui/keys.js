@@ -40,9 +40,12 @@ export function searchKey(s, key) {
     return true;
   }
   if (key && (key.name === 'return' || key.name === 'enter')) {
+    const before = this.search.before;
     const hit = this.search.matches[this.search.index];
     this.search = null;
-    this.setLineQuiet(hit || this.search.before || '');
+    // 没有命中时用搜索前的原话；原来在 search=null 之后还读 this.search.before，
+    // 没命中的 Enter 直接抛 TypeError 把整个进程带走（第三百零一轮 F59）。
+    this.setLineQuiet(hit || before || '');
     this.repaint();
     return true;
   }

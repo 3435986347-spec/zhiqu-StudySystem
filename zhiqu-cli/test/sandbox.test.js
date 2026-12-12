@@ -150,6 +150,17 @@ test('.git 和 .zhiqu 不能写：写一个 hook、改一下设置，下次就�
   assert.equal(fs.readFileSync(path.join(root, '.git-test', 'a'), 'utf8'), '旁边的可以\n', '名字像 .git 的目录不该被连带挡住');
 });
 
+test('嵌套仓库的 .git / .zhiqu 也不能写（第三百零一轮 F26）', { skip }, async () => {
+  const { root, run } = rig();
+  fs.mkdirSync(path.join(root, 'sub', '.git', 'hooks'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'sub', '.zhiqu'), { recursive: true });
+  const r = await run('echo x > sub/.git/hooks/pre-commit; echo x > sub/.zhiqu/settings.json; mkdir -p sub/.git-test && echo 旁可以 > sub/.git-test/a; echo done');
+  assert.match(r.output, /done/);
+  assert.equal(fs.existsSync(path.join(root, 'sub', '.git', 'hooks', 'pre-commit')), false, '嵌套 .git 的 hook 被写进去了');
+  assert.equal(fs.existsSync(path.join(root, 'sub', '.zhiqu', 'settings.json')), false, '嵌套 .zhiqu 被写进去了');
+  assert.equal(fs.readFileSync(path.join(root, 'sub', '.git-test', 'a'), 'utf8'), '旁可以\n', '名字像 .git 的目录不该被连带挡住');
+});
+
 test('读不到家目录：密钥、令牌、别的文件；工具链读得到，工具链旁边的凭据读不到', { skip }, async () => {
   const { home, run } = rig();
   const r = await run(`for f in .ssh/id_rsa .zhiqu/config.json notes.txt .cargo/credentials.toml; do cat ${home}/$f; done; ls ${home}; cat ${home}/.mytool/lib.txt; echo done`);

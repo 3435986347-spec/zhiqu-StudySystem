@@ -11,20 +11,27 @@ const section = src.slice(a, b);
 const tabs = [];
 function tab(initialToken, page) {
   const store = new Map();
+  const localStore = new Map();
   if (initialToken) { store.set('token', initialToken); store.set('role', 'USER'); }
   const sessionStorage = {
     getItem: k => (store.has(k) ? store.get(k) : null),
     setItem: (k, v) => store.set(k, String(v)),
     removeItem: k => store.delete(k)
   };
+  // 「记住我」的那份（F45）：和 sessionStorage 分开，判据要看换令牌 / 退出有没有一起动它。
+  const localStorage = {
+    getItem: k => (localStore.has(k) ? localStore.get(k) : null),
+    setItem: (k, v) => localStore.set(k, String(v)),
+    removeItem: k => localStore.delete(k)
+  };
   const location = { replaced: null, replace(u) { this.replaced = u; } };
   const token = () => sessionStorage.getItem('token') || '';
   let revoked = 0;
   const revokePrivateMedia = () => { revoked++; };
-  const api = new Function('sessionStorage', 'location', 'page', 'token', 'revokePrivateMedia',
+  const api = new Function('sessionStorage', 'localStorage', 'location', 'page', 'token', 'revokePrivateMedia',
     section + '\nreturn { borrowToken, announceLogout, announceNewToken, close: function () { if (authChannel) authChannel.close(); } };')(
-    sessionStorage, location, page || 'dashboard.html', token, revokePrivateMedia);
-  const t = { store, location, api, revoked: () => revoked };
+    sessionStorage, localStorage, location, page || 'dashboard.html', token, revokePrivateMedia);
+  const t = { store, localStore, location, api, revoked: () => revoked };
   tabs.push(t);
   return t;
 }
@@ -55,18 +62,24 @@ function judge(name, got, want) {
 
   // 让 B 明确拿着 T1，再看退出 / 换令牌只动同一张令牌的那些页
   B.store.set('token', 'T1');
+  B.localStore.set('token', 'T1'); B.localStore.set('role', 'USER');
+  C.localStore.set('token', 'T2'); C.localStore.set('role', 'USER');
   A.api.announceNewToken('T1', 'T3');
   await tick(60);
   judge('改密码换了令牌：拿着旧令牌的标签页换成新的', B.store.get('token'), 'T3');
+  judge('换令牌：记住登录的那份也换成新的（F45）', B.localStore.get('token'), 'T3');
   judge('换令牌：旧令牌下的私有媒体链接失效', B.revoked(), 1);
   judge('别人的标签页不受影响', C.store.get('token'), 'T2');
+  judge('换令牌：别人记住的那份不受影响', C.localStore.get('token'), 'T2');
   A.store.set('token', 'T3');
   A.api.announceLogout('T3');
   await tick(60);
   judge('退出：同一张令牌的标签页也退出', B.store.has('token'), false);
+  judge('退出：记住登录的那份也删掉', B.localStore.has('token'), false);
   judge('退出：私有媒体链接失效', B.revoked(), 2);
   judge('退出：跳回首页', B.location.replaced, 'index.html');
   judge('退出：别人的标签页不受影响', C.store.get('token'), 'T2');
+  judge('退出：别人记住的那份不受影响', C.localStore.get('token'), 'T2');
   judge('没登录的标签页没被打扰', E.location.replaced, null);
 
   tabs.forEach(t => t.api.close());

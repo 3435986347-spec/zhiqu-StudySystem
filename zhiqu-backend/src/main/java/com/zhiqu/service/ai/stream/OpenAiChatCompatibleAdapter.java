@@ -147,9 +147,10 @@ public class OpenAiChatCompatibleAdapter implements ModelStreamAdapter {
         }
         Map<String, Object> chunkUsage = AiStreamAdapterSupport.usageFromOpenAi(root);
         if (!chunkUsage.isEmpty()) {
-            usage.clear();
+            // 合并而不是整份替换：有的供应商在最后一帧只回 completion_tokens，
+            // 整份换掉会把前面的 prompt / cached 抹掉（第三百零一轮 F15）。
             usage.putAll(chunkUsage);
-            sink.accept(NormalizedStreamEvent.usage(chunkUsage));
+            sink.accept(NormalizedStreamEvent.usage(new HashMap<>(usage)));
         }
     }
 }

@@ -11,13 +11,19 @@ import java.security.NoSuchAlgorithmException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Stream;
 
 /**
@@ -450,6 +456,18 @@ public class WorkspaceService {
         if (!file.ok()) {
             throw new BusinessException(describe(file.reason(), relativePath));
         }
+        assertNotProtected(file.path());
+    }
+
+    /** .git / .zhiqu 逐段挡（第三百零一轮 F30）：Node 草稿阶段有 protectedDir，Java 确认写盘这一层原来没有。 */
+    private void assertNotProtected(Path target) {
+        Path relative = guard.root().relativize(target);
+        for (Path part : relative) {
+            String name = part.toString().toLowerCase(Locale.ROOT);
+            if (".git".equals(name) || ".zhiqu".equals(name)) {
+                throw new BusinessException("不能写 " + part + " 里的文件：那是版本库 / 命令行自己的配置");
+            }
+        }
     }
 
 /** 文件还不存在时的基线取值 —— 用一个明确的标记，而不是 null。 */
@@ -573,15 +591,35 @@ public class WorkspaceService {
         if (!file.ok()) {
             throw new BusinessException(describe(file.reason(), relativePath));
         }
+        assertNotProtected(file.path());
         if (body.getBytes(StandardCharsets.UTF_8).length > properties.getMaxFileBytes()) {
             throw new BusinessException("要写入的内容超过了 " + properties.getMaxFileBytes() + " 字节的上限");
         }
         checkBaseline(relativePath, expectedBaseline);
-        Path tmp = file.path().resolveSibling(file.path().getFileName() + ".zhiqu-tmp");
+        Path tmp = null;
         try {
             // 上级目录不存在就建出来（草稿里已经列出了会建哪些，用户确认的就是这个）
             Files.createDirectories(file.path().getParent());
-            Files.writeString(tmp, body, StandardCharsets.UTF_8);
+            // 临时文件用不可预测的随机名 + CREATE_NEW + NOFOLLOW_LINKS（第三百零一轮 F21）：
+            // 原来固定叫 <目标>.zhiqu-tmp，工作区里预置一个同名软链（恶意仓库提交，或 EXEC 档模型用 shell 建），
+            // 用户确认草稿时 Files.writeString 会跟着软链写到工作区外；随后改名把软链变成目标。
+            // 名字同时带 .zhiqu-tmp- 前缀，ArtifactFiles 会把它当临时文件跳过（复核提出）。
+            tmp = file.path().getParent().resolve(".zhiqu-tmp-" + UUID.randomUUID());
+            // 权限位在建文件时就定好（F61）：可执行脚本 0755 不能变成 0644；
+            // 也不让内容先以默认权限落盘、再 chmod（复核提出的短暂可读窗口）。
+            try {
+                Set<PosixFilePermission> perms;
+                if (Files.exists(file.path(), LinkOption.NOFOLLOW_LINKS)) {
+                    perms = Files.getPosixFilePermissions(file.path(), LinkOption.NOFOLLOW_LINKS);
+                } else {
+                    perms = PosixFilePermissions.fromString("rw-r--r--");
+                }
+                Files.createFile(tmp, PosixFilePermissions.asFileAttribute(perms));
+            } catch (UnsupportedOperationException e) {
+                Files.createFile(tmp);   // 非 POSIX 文件系统（Windows）没有权限位
+            }
+            Files.writeString(tmp, body, StandardCharsets.UTF_8,
+                    StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
             try {
                 Files.move(tmp, file.path(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             } catch (AtomicMoveNotSupportedException e) {
@@ -592,10 +630,12 @@ public class WorkspaceService {
         } catch (IOException e) {
             throw new BusinessException("写入失败：" + e.getMessage());
         } finally {
-            try {
-                Files.deleteIfExists(tmp);
-            } catch (IOException ignored) {
-                // 临时文件残留不影响正确性，不值得把一次成功的写入变成失败
+            if (tmp != null) {
+                try {
+                    Files.deleteIfExists(tmp);
+                } catch (IOException ignored) {
+                    // 临时文件残留不影响正确性，不值得把一次成功的写入变成失败
+                }
             }
         }
     }

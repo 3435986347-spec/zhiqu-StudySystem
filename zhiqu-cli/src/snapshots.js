@@ -108,16 +108,56 @@ export class WorkspaceSnapshots {
   }
 
   removeUntracked(files, keep) {
-    let removed = 0;
+    // 恢复快照时快照之后新建的未跟踪文件要去哪：挪进 .zhiqu/trash/<时间>/，不再 unlink（第三百零一轮 F58）。
+    // 用户自己在这一轮里保存的文件、没被忽略的构建产物，原来会被永久删掉；回收站和 delete_file 是同一条路。
+    const todo = [];
     for (const rel of files) {
       if (keep.has(rel)) continue;
       const abs = path.resolve(this.root, rel);
       if (path.relative(this.root, abs).startsWith('..')) continue;
       try {
-        if (!fs.lstatSync(abs).isDirectory()) {
-          fs.unlinkSync(abs);
-          removed++;
-        }
+        if (!fs.lstatSync(abs).isDirectory()) todo.push({ rel, abs });
+      } catch { /* 已经不在了 */ }
+    }
+    if (!todo.length) return 0;   // 没有要挪的，不建空目录（复核提出）
+
+    // 先验证 .zhiqu / .zhiqu/trash 不是软链、且真实路径在工作区里，再建时间戳目录。
+    // 原来先 mkdir 再 realpath：恶意仓库把 .zhiqu/trash 做成指到外面的软链时，
+    // 会在工作区外先建出一个时间戳目录（复核提出）。
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    let stampDir;
+    try {
+      const rootReal = fs.realpathSync(this.root);
+      const zhiquDir = path.join(rootReal, '.zhiqu');
+      const trashDir = path.join(zhiquDir, 'trash');
+      let zhiquReal = zhiquDir;
+      for (const p of [zhiquDir, trashDir]) {
+        let st = null;
+        try { st = fs.lstatSync(p); } catch { /* 还不存在 */ }
+        if (!st) continue;
+        if (st.isSymbolicLink() || !st.isDirectory()) return 0;   // 不安全的回收站：文件全部保留
+        const real = fs.realpathSync(p);
+        if (!(real === rootReal || real.startsWith(rootReal + path.sep))) return 0;
+        if (p === zhiquDir) zhiquReal = real;
+      }
+      const base = path.join(zhiquReal, 'trash');
+      fs.mkdirSync(base, { recursive: true });
+      const verified = fs.realpathSync(base);
+      if (!(verified === rootReal || verified.startsWith(rootReal + path.sep))) return 0;
+      stampDir = path.join(verified, stamp);
+      fs.mkdirSync(stampDir, { recursive: true });
+    } catch {
+      return 0;   // 回收站建不出来：宁可留着，不永久删
+    }
+
+    let removed = 0;
+    for (const { rel, abs } of todo) {
+      try {
+        const dest = path.join(stampDir, rel);
+        if (path.relative(stampDir, dest).startsWith('..')) continue;
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.renameSync(abs, dest);
+        removed++;
       } catch { continue; }
       let dir = path.dirname(abs);
       while (dir !== this.root && path.dirname(dir) !== dir) {

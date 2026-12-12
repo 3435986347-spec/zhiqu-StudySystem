@@ -1,5 +1,6 @@
 package com.zhiqu.common;
 
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -30,14 +31,15 @@ public final class SystemPageTitles {
     /**
      * 标题是否是系统页保留标题。
      *
-     * <p>规则逐字保留自 {@code KnowledgeServiceImpl.isSystemPageTitle} 的原实现：
-     * 先 trim；{@code index} / {@code log} 忽略大小写，{@code Wiki 维护规则} 精确匹配。
-     * 改动这里会同时改变知识库的改名/移动/删除保护与 RAG 的排除范围。
+     * <p>归一方式必须和 {@code KnowledgeServiceImpl.normalizeTitle} 一致（去掉全部空白、转小写）：
+     * {@code findPageByTitle} 按那个口径找页，而保护只按 trim 判的话，
+     * 「Wiki维护规则」（少一个空格）会被当成普通页建出来，下一次 ensureSystemPage 按归一标题
+     * 找到它并覆写内容（第三百零一轮 F34）。改动这里会同时改变知识库的保护与 RAG 的排除范围。
      */
     public static boolean matches(String title) {
-        String trimmed = title == null ? "" : title.trim();
-        return "index".equalsIgnoreCase(trimmed)
-                || "log".equalsIgnoreCase(trimmed)
-                || "Wiki 维护规则".equals(trimmed);
+        String normalized = title == null ? "" : title.replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
+        return "index".equals(normalized)
+                || "log".equals(normalized)
+                || "wiki维护规则".equals(normalized);
     }
 }

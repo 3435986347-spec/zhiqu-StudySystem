@@ -50,11 +50,20 @@ export function wikiLinkRanges(text, offset = 0) {
 /** 行内公式 $…$：两边不贴空格、不是 $$、没被转义（和 renderMarkdown 认的写法一致） */
 export function inlineMathRanges(text, offset = 0) {
   const out = [];
-  const re = /(^|[^\\\x24])\x24(?!\s)([^\x24\n]+?)(?<!\s)\x24(?!\x24)/g;   // \x24 就是 $
-  let m;
-  while ((m = re.exec(text))) {
-    const start = m.index + m[1].length;
-    out.push({ from: offset + start, to: offset + m.index + m[0].length, tex: m[2] });
+  // 手动扫，不用后行断言 (?<!\s)：Safari 16.4 之前的 WebKit 整份脚本解析失败（第三百零一轮 F43）。
+  // 规则和原来一致：$ 不被转义、后面不贴空格、不是 $$、闭合 $ 前面不贴空格、闭合 $ 后面不是 $。
+  const s = String(text || '');
+  let i = 0;
+  while (i < s.length) {
+    if (s[i] !== '$' || s[i - 1] === '\\' || s[i + 1] === '$' || s[i + 1] === '\n' || /\s/.test(s[i + 1] || '')) { i++; continue; }
+    let j = i + 1;
+    while (j < s.length && s[j] !== '$' && s[j] !== '\n') j++;
+    if (j < s.length && s[j] === '$' && s[j + 1] !== '$' && !/\s/.test(s[j - 1] || '')) {
+      out.push({ from: offset + i, to: offset + j + 1, tex: s.slice(i + 1, j) });
+      i = j + 1;
+      continue;
+    }
+    i++;
   }
   return out;
 }
@@ -517,6 +526,9 @@ const touched = touchedSel;
  *  空格子（| |）给一个空范围，落在左边竖线后面隔一个空格的地方 —— 往里写字就是「| 字 |」 */
 export function tableCellRange(source, row, col) {
   const lines = String(source || '').split('\n');
+  const separator = lines[1] || '';
+  // 没有 | --- | 分隔线就不是 GFM 表格：不能把第一行数据当表头、把下面几行当成分隔线（第三百零一轮 F51）。
+  if (lines.length < 2 || !separator.includes('|') || !/^\s*\|?\s*:?-+/.test(separator)) return null;
   const li = row <= 0 ? 0 : row + 1;   // 原文第 1 行是 | --- | 分隔线，不是一行表格
   if (li >= lines.length) return null;
   let start = 0;

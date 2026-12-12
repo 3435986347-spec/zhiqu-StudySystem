@@ -335,7 +335,13 @@ public class RagIndexWorker {
             // **operationId 必须带代次。**sidecar 按 (operationId, batchNo) 做幂等键，
             // 同一条作业写两个代次时批号会从 0 重来一遍 —— 不带代次的话第二个代次的每一批
             // 都会被当成「这批已经收过了」而跳过，且它返回成功。
-            payload.put("operationId", "job-" + job.getId() + "-g" + generation.getId());
+            // 还要带单元的内容哈希（第三百零一轮 F29/G4）：作业重试时会重新加载快照，
+            // 用户在 RUNNING 期间保存的新内容可能换了批次内容；operationId 不变的话，
+            // 已完成的批次按 (operationId, batchNo) 被跳过，编辑后的首批永远不进索引。
+            String contentTag = snapshot.unit().getCanonicalHash();
+            if (contentTag == null || contentTag.isBlank()) contentTag = "nohash";
+            if (contentTag.length() > 16) contentTag = contentTag.substring(0, 16);
+            payload.put("operationId", "job-" + job.getId() + "-g" + generation.getId() + "-" + contentTag);
             payload.put("mutationToken", job.getId());
             payload.put("userId", snapshot.unit().getUserId());
             payload.put("namespace", snapshot.unit().getNamespace());

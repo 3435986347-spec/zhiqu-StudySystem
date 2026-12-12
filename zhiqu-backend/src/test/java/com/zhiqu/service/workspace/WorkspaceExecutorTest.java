@@ -40,6 +40,25 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class WorkspaceExecutorTest {
 
+    @Test
+    void Windows的PATH用分号拆并认cmd后缀(@TempDir Path dir) throws IOException {
+        Files.writeString(dir.resolve("npm.cmd"), "echo hi", StandardCharsets.UTF_8);
+        Path found = WorkspaceExecutor.resolveOnPath("npm", dir + ";" + dir, ";", true);
+        assertTrue(found != null && found.getFileName().toString().equals("npm.cmd"),
+                "Windows 上没找到 npm.cmd：" + found);
+    }
+
+    @Test
+    void POSIX的PATH用冒号拆(@TempDir Path dir) throws IOException {
+        org.junit.jupiter.api.Assumptions.assumeFalse(
+                System.getProperty("os.name", "").toLowerCase().contains("win"), "Windows 没有 POSIX 可执行位");
+        Path python = dir.resolve("python3");
+        Files.writeString(python, "#!/bin/sh\n", StandardCharsets.UTF_8);
+        python.toFile().setExecutable(true);
+        Path found = WorkspaceExecutor.resolveOnPath("python3", dir.toString(), ":", false);
+        assertTrue(found != null && found.getFileName().toString().equals("python3"), "POSIX 上没找到 python3：" + found);
+    }
+
     private static WorkspaceProperties props(Path root, String mode) {
         WorkspaceProperties p = new WorkspaceProperties();
         p.setMode(mode);

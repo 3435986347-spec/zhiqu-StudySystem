@@ -96,7 +96,9 @@ public class WikiToolAgent {
     }
 
     private String normWikiTitle(String t) {
-        return t == null ? "" : t.trim().toLowerCase(Locale.ROOT);
+        // 和 KnowledgeServiceImpl.normalizeTitle 同一口径：去掉全部空白、转小写。
+        // 只 trim 的话「Wiki 维护规则」和「Wiki维护规则」会被当成两页，同一页生成两条草稿（第三百零一轮 G9）。
+        return t == null ? "" : t.replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
     }
 
     /** 工具循环的产出：注入最终回答的上下文 + 是否已生成待合入草稿（用于对 WIKI_DRAFT 工件去重）。 */

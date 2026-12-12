@@ -9,6 +9,7 @@ import com.zhiqu.service.workspace.WorkspaceAccess;
 import com.zhiqu.service.workspace.WorkspaceExecutor;
 import com.zhiqu.service.workspace.SingleAccountRegistry;
 import com.zhiqu.service.workspace.WorkspaceRegistry;
+import com.zhiqu.service.workspace.WorkspaceMode;
 import com.zhiqu.service.workspace.WorkspaceProperties;
 import com.zhiqu.service.workspace.WorkspaceService;
 import org.junit.jupiter.api.BeforeEach;
@@ -70,6 +71,7 @@ class JsCodeAgentTest {
         assertNotNull(node, "找不到 node：这几条判据没有跑 —— 这不是通过（-Dzhiqu.nodePath 指过来，或 -Dzhiqu.skipNodeTests=true 写明跳过）");
         WorkspaceAccess access = mock(WorkspaceAccess.class);
         when(access.root()).thenReturn(root);
+        when(access.effectiveMode()).thenReturn(WorkspaceMode.WRITE);
         when(workspace.access()).thenReturn(access);
         config.setId(42L);
         config.setModelName("deepseek-v4-pro");

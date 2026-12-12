@@ -9,6 +9,7 @@ import com.zhiqu.service.support.ChatRunHub;
 import com.zhiqu.service.workspace.SingleAccountRegistry;
 import com.zhiqu.service.workspace.WorkspaceAccess;
 import com.zhiqu.service.workspace.WorkspaceExecutor;
+import com.zhiqu.service.workspace.WorkspaceMode;
 import com.zhiqu.service.workspace.WorkspaceProperties;
 import com.zhiqu.service.workspace.WorkspaceService;
 import org.junit.jupiter.api.BeforeEach;
@@ -56,6 +57,7 @@ class JsCodeAgentDecisionTest {
         assertNotNull(node, "找不到 node：这几条判据没有跑");
         WorkspaceAccess access = mock(WorkspaceAccess.class);
         when(access.root()).thenReturn(root);
+        when(access.effectiveMode()).thenReturn(WorkspaceMode.WRITE);
         when(workspace.access()).thenReturn(access);
         config.setId(42L);
         config.setModelName("fake");

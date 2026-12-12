@@ -28,6 +28,8 @@ async function bootAiAssistant() {
   // 必须包一层：直接写 sendBtn.onclick = sendAiMessage 会把点击事件当成 queuedText，
   // 用户打的字变成 "[object PointerEvent]"（第一百三十四轮线上）
   if (sendBtn) sendBtn.onclick = function () { sendAiMessage(); };
+  var stopBtn = $('#zq-stop');
+  if (stopBtn) stopBtn.onclick = function () { stopDesktopTurn(); };
   bindDecisionPanel();
   bindFilesToggle();
   if (draft) {
@@ -675,12 +677,12 @@ async function askLocalContext(key) {
   if (ctxUsage.localAskedAt[key] && Date.now() - ctxUsage.localAskedAt[key] < 3000) return;
   ctxUsage.localAskedAt[key] = Date.now();
   var modelSel = $('#zq-model');
-  var minted = await api.post('/access-tokens/desktop-code', {});
-  if (!minted || !minted.token) return;
+  var token = await desktopCodeToken();
+  if (!token) return;
   var runId = 'ctx-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
   var reply = await localCall({ action: 'run', clientRunId: runId, folder: state.localChatFolder, message: '', history: [],
     sessionId: state.localChatId, model: modelSel && modelSel.value ? Number(modelSel.value) : null, effort: aiEffort,
-    level: 'READ', userDecision: false, command: 'context', token: minted.token });
+    level: 'READ', userDecision: false, command: 'context', token: token });
   if (!reply || !reply.runId) return;
   var result = await waitLocal(reply.runId, {}, function () { return ctxKey() === key; }, 0, null);
   localCall({ action: 'ack', runId: reply.runId }).catch(function () {});
@@ -1227,8 +1229,11 @@ function revealArtifactsPanel() {
 }
 
 function receiveAgentArtifact(raw) {
-  var incoming = normalizeArtifact(raw);
-  if (incoming.id == null) return null;
+  // 刷新后接回进行中的流时，第一条 artifact.created 可能先于 state 初始化到（第三百零一轮 F54）：
+  // 原来 state.agentArtifacts 不是数组时 findIndex 抛 TypeError，整个接回悄悄退化成 2 秒轮询。
+  if (!Array.isArray(state.agentArtifacts)) state.agentArtifacts = [];
+  var incoming = normalizeArtifact(raw || {});
+  if (!incoming || incoming.id == null) return null;
   var existingIndex = state.agentArtifacts.findIndex(function (item) {
     return String(normalizeArtifact(item).id) === String(incoming.id);
   });
@@ -1757,12 +1762,10 @@ function filesForTurn(m, i) {
     if (row && row.role !== 'user' && String(row.status || '').toUpperCase() !== 'STREAMING') { last = j; break; }
   }
   if (i !== last) return [];
-  var claimed = {};
-  state.messages.forEach(function (msg) {
-    if (msg && msg.role === 'user' && msg.id != null) claimed[String(msg.id)] = true;
-  });
+  // 只有「没有来源号的旧文件」才挂到最新一条回答下。有来源号但那条用户消息已经不在最近 50 条里的，
+  // 属于更早的轮次，挂到最新回答下面会让人以为是这一轮生成的（第三百零一轮 F55）；它们在右侧「之前生成的文件」里。
   return files.filter(function (f) {
-    return f.sourceMessageId == null || !claimed[String(f.sourceMessageId)];
+    return f.sourceMessageId == null;
   });
 }
 // 这段对话之前生成的文件：面板只显示最近一轮的产物，不单独列的话换一轮、刷新之后就点不到了。这一轮卡片上已有的路径不重复
@@ -2067,8 +2070,17 @@ async function renderAgentPanels() {
     var current = (state.agentArtifacts || []).find(function (item) { return String(item.id) === String(incoming.id); });
     return mergeAgentArtifact(current, incoming);
   });
-  state.agentArtifacts = artifacts;
-  renderArtifacts(artifacts);
+  // 上一轮还没确认/忽略的草稿要留在产物栏（第三百零一轮 F53）：下面只取最新一轮 run 的 artifacts，
+  // 用户刚发出下一句时上一轮的 DRAFT 就不在这个列表里了，卡片消失、之后再也点不到确认或忽略。
+  var previous = state.agentArtifacts || [];
+  var combined = artifacts.slice();
+  previous.forEach(function (item) {
+    if (String(item && item.status || '').toUpperCase() !== 'DRAFT') return;
+    if (item.notebookId != null && String(item.notebookId) !== String(nbId)) return;
+    if (!combined.some(function (x) { return String(x.id) === String(item.id); })) combined.push(item);
+  });
+  state.agentArtifacts = combined;
+  renderArtifacts(combined);
   // 新生成的计划草稿主动弹窗：右侧产物卡片容易被忽略，而计划要用户确认后才写入日历，
   // 不弹的话用户会以为"什么都没发生"。每个草稿只弹一次，之后可从卡片「查看并确认」重开。
   showFreshPlanDraft(artifacts);
@@ -2751,7 +2763,9 @@ async function loadAiNotebooks() {
   if (workspaceLoad) {
     try { await workspaceLoad; } catch (e) { /* 工作区没回来：按设备号认，没有设备号的旧文件夹对话先不显示 */ }
   }
-  var visible = state.notebooks.filter(folderChatVisible);
+  // 过滤回调的第二个参数是下标，不是文件夹列表（第三百零一轮 F49）：必须包一层，
+  // 否则除下标 0 外的文件夹对话都会被判成「这台电脑不认识这个文件夹」。
+  var visible = state.notebooks.filter(function (nb) { return folderChatVisible(nb); });
   if (!visible.length) {
     // 账号里有对话，但全是别的设备上文件夹里的：不自动打开，落在空白新对话上
     setAiNotebookId(null);
@@ -3225,7 +3239,7 @@ async function streamRunStream(runId, after, handlers, st) {
 }
 
 /** 单行时的高度，与同排按钮对齐；也是清空后要回到的高度。 */
-var DRAFT_BASE_HEIGHT = 44;   // 两行（输入框行高 22px，第四十四轮起没有上下内边距和边框 —— 框是外面那一层 .zq-composer）
+var DRAFT_BASE_HEIGHT = 22;   // 一行起（输入框行高 22px；第三百零一轮照 Claude：空态文字和加号在框里垂直居中）
 var DRAFT_MAX_HEIGHT = 200;
 /**
  * 输入框自适应高度。先置 auto 再读 scrollHeight —— 不置的话 scrollHeight 会被
@@ -3322,6 +3336,11 @@ function waitLocal(runId, assistant, sameNb, timeoutMs, st) {
 async function sendDesktopTurn(txt, codeCommand) {
   var inp = $('#zq-draft'), folder = wsStatus && wsStatus.selectedRoot;
   if (!folder) { toast('先选一个项目文件夹', 'error'); return; }
+  // 本机代码宿主读不到服务器上的附件：原来静默忽略，附件还留在输入框里，下一条消息可能把它带走（第三百零一轮 F52）。
+  if ((state.pendingSources || []).length) {
+    toast('本机代码模式还不能带附件：先切回普通聊天发，或把文件放进项目文件夹', 'error');
+    return;
+  }
   if (state.chatDraft) state.chatDraft.flush();
   var draftKey = state.chatDraft ? state.chatDraft.key() : null, sentNb = state.notebookId, sentLocal = localScope();
   // 所有请求上下文在第一个 await 前取快照，切去 B 不能让 A 带上 B 的历史、模型和档位。
@@ -3361,9 +3380,9 @@ async function sendDesktopTurn(txt, codeCommand) {
   beginTurn(st); renderAiMessages();
   try {
     await safe('本机代码', async function () {
-      var minted = await api.post('/access-tokens/desktop-code', {});
-      if (!minted || !minted.token) throw requestError('没拿到本机代码的登录令牌');
-      body.token = minted.token;
+      var token = await desktopCodeToken();
+      if (!token) throw requestError('没拿到本机代码的登录令牌');
+      body.token = token;
       body.clientRunId = clientKey;
       // 编号在调用外壳前写下；即使原页面没等到回复就离开，新页面仍能找到已经启动的任务。
       st.runId = clientKey;
@@ -3581,7 +3600,19 @@ function syncTurnUi() {
     button.classList.toggle('is-busy', !!st);
     button.setAttribute('aria-label', st ? '生成中（发送 = 补充给这一轮）' : '发送（回车）');
   }
+  // 本机代码模式原来没有停止入口：唯一的 stop 调用是「0 = 不限」时永远不触发的旧定时器（第三百零一轮 F72）。
+  var stop = $('#zq-stop');
+  if (stop) stop.hidden = !(st && st.desktopInfo);
   renderDecision();
+}
+function stopDesktopTurn() {
+  var st = currentTurn();
+  if (!st || !st.desktopInfo) return;
+  try {
+    var pending = localCall({ action: 'stop' });
+    if (pending && pending.catch) pending.catch(function () { /* 外壳没接住：终态会照实回来 */ });
+  } catch (e) { /* 外壳不在：没什么可停的 */ }
+  toast('正在停下本机这一轮');
 }
 function beginTurn(st) {
   st.turnKey = st.turnKey || turnKey(st.nb, st.localChat);
@@ -4354,6 +4385,18 @@ function inDesktop() {
 function localCall(body) {
   return window.webkit.messageHandlers.zqLocal.postMessage(body);
 }
+// 12 小时的本机代码令牌一直复用（第三百零一轮 F77）：原来每一轮、每次上下文面板都新签一张，
+// 设置里的令牌列表和库里的行无限累积。11 小时后重新签一张，留一小时余量。
+var desktopTokenCache = { token: '', at: 0 };
+async function desktopCodeToken() {
+  if (desktopTokenCache.token && Date.now() - desktopTokenCache.at < 11 * 3600 * 1000) return desktopTokenCache.token;
+  var minted = await api.post('/access-tokens/desktop-code', {});
+  if (minted && minted.token) {
+    desktopTokenCache = { token: minted.token, at: Date.now() };
+    return minted.token;
+  }
+  return '';
+}
 // 用户 2026-11-02：「在输入框上方选择项目里面选择目录，参考其他的 coding agent 产品，几个模式档位也用按钮点击切换」「模式的名字改成plan，auto，manual，close」；
 // 2026-11-05：「左侧下面的工作区去掉」「点击选择文件夹应该直接打开系统的文件夹和文件页面」「档位切换有明显卡顿，放在输入框下方，点击向上拉起切换档位的面板」。
 // 项目按钮在输入框上方，档位按钮在输入框下面那条工具里。前提（回环 / 目录存在 / 本机的请求）由后端裁决，前端不复述 ——
@@ -4366,7 +4409,7 @@ var WS_MODE_DESC = {
   OFF: '关闭。普通聊天，AI 助手看不到任何本机文件。',
   READ: '只读。AI 能读项目文件夹、跑命令查东西，出方案；命令关在系统沙箱里，一个字节都改不了。',
   WRITE: '能改文件，每一处改动都要你在草稿里确认后才落盘；命令还是只读的。',
-  EXEC: '能改文件，还能自己跑命令：命令关在系统沙箱里（只能写这个文件夹、断网、读不到家目录），写的东西直接落盘；AI 用编辑工具改的照样要你确认。没有系统沙箱的电脑退回白名单命令。仅本机自用。'
+  EXEC: '能改文件，还能自己跑命令：有系统沙箱时命令只能写这个文件夹、读不到家目录，联网默认开着（可以关）；Windows 没有系统沙箱时是本机直接命令，能读写当前用户的文件、能联网。写的东西直接落盘；AI 用编辑工具改的照样要你确认。仅本机自用。'
 };
 var WS_MODE_HINT = {
   READ: '先出计划，批准了再改',
@@ -4890,6 +4933,9 @@ function listedFolderSession(session) {
   var appId = /^app-(\d+)$/.exec(String(session.id));
   if (state.notebooksLoaded && appId && !sessionNotebook(session)
       && !(state.notebooks || []).some(function (nb) { return Number(nb.id) === Number(appId[1]); })) return false;
+  // 本机会话索引里可能留着另一台设备建的文件夹对话：它的 notebook 行带别人的设备号时也不能列（第三百零一轮 F56）。
+  var nb = sessionNotebook(session);
+  if (nb && nb.deviceId && String(nb.deviceId) !== String(deviceId())) return false;
   if (session.draft) return true;
   var count = Number(session.messages);
   if (!Number.isFinite(count)) count = 0;

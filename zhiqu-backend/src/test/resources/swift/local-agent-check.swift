@@ -148,6 +148,7 @@ final class Inbox: NSObject, WKScriptMessageHandler {
 }
 let inbox = Inbox()
 let web = PageView(frame: NSRect(x: 0, y: 0, width: 600, height: 400), persistent: false)
+web.expectedPortOverride = 47615   // 页面装在本机 47615；桥只认 Server.url 的端口（F67）
 web.configuration.userContentController.add(inbox, name: "t")
 web.localAgent = LocalAgent(config: config)
 web.localFolders = LocalFolders(defaults: defaults, home: home.path)
@@ -296,7 +297,11 @@ func replyBody(_ tag: String) -> [String: Any] {
     return ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
 }
 func reportSnapshot(_ tag: String) { out("snapshot." + tag, message(tag + ":")) }
-func navigate(_ page: String) { web.load(URLRequest(url: gateway.appendingPathComponent("desktop-local-check/" + page))) }
+func navigate(_ page: String) {
+    // 假网关是另一个本机端口：导航到它之前把应认的端口换成网关的（页面里的 zqLocal / 主框架桥也要过）。
+    web.expectedPortOverride = Int(gateway.port ?? 80)
+    web.load(URLRequest(url: gateway.appendingPathComponent("desktop-local-check/" + page)))
+}
 step("snapshot.original", {
     web.localAgent = LocalAgent(config: snapshotConfig)
     navigate("original")
@@ -587,6 +592,7 @@ step("decision.nativeUiReport", {
 
 // 迷你窗那样没设 localAgent 的页面：一律说没有
 let mini = PageView(frame: NSRect(x: 0, y: 0, width: 300, height: 68), persistent: false)
+mini.expectedPortOverride = 47615   // 迷你窗的页面也是 47615
 let miniInbox = Inbox()
 mini.configuration.userContentController.add(miniInbox, name: "t")
 step("mini", {

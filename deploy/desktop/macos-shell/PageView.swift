@@ -128,6 +128,9 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
     /// 页面经桥发来的消息也只认它的主框架。外壳按服务器地址设；检查程序在本机起页面，用默认的本机。
     /// 不是本机的只认 https（`isOwnSite`）：同一个域名的明文页面可能是半路被人换过的
     var allowedHosts: Set<String> = ["127.0.0.1", "localhost"]
+    /// 检查程序用：页面的服务器端口和外壳的 Server.url 不同时（本机小服务器用随机端口），显式给出应认的端口。
+    /// 生产外壳不设它。
+    var expectedPortOverride: Int? = nil
     /// 主框架载入完了（nil）或者没载入成（断网、服务器在重启）：外壳据此收起「正在连接」或者说清楚
     var onLoad: (Error?) -> Void = { _ in }
     /// 本机代码助手（第一百二十九轮，LocalAgent.swift）：只有主窗口设，迷你窗没有 —— 没设的页面问 zqLocal 一律回「没有」
@@ -196,11 +199,20 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
 
     required init?(coder: NSCoder) { fatalError("PageView 只从代码里建") }
 
-    func isOwnSite(scheme: String?, host: String?) -> Bool {
+    func isOwnSite(scheme: String?, host: String?, port: Int? = nil) -> Bool {
         guard let host, allowedHosts.contains(host) else { return false }
-        switch scheme?.lowercased() {
-        case "https": return true
-        case "http": return ["127.0.0.1", "localhost"].contains(host)
+        let scheme = scheme?.lowercased()
+        // 端口也要比（第三百零一轮 F67）：原来 https 只看主机，同主机另一个端口的页面也能拿到整座 zqLocal 桥。
+        // 服务器自己的主机用 Server.url 的端口（本机开发可能是 8080）；allowedHosts 里额外的主机（判据里的
+        // zhiqu.test）按协议缺省端口算 —— 它们不是这个应用的服务器地址。
+        let defaultPort = scheme == "https" ? 443 : 80
+        let expectedPort = expectedPortOverride ?? (host == Server.url.host?.lowercased()
+                ? (Server.url.port ?? defaultPort) : defaultPort)
+        // WKWebView 给 https 的 securityOrigin 有时报 0（loadHTMLString 的自定义来源）：0 当缺省端口。
+        let actualPort = (port == nil || port == 0) ? defaultPort : port!
+        switch scheme {
+        case "https": return actualPort == expectedPort
+        case "http": return ["127.0.0.1", "localhost"].contains(host) && actualPort == expectedPort
         default: return false   // file://localhost/… 也有主机，不是网站
         }
     }
@@ -213,7 +225,7 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
         // 页面在服务器上了：只认这个应用自己网站的主框架。嵌在页面里的框（AI 生成的 HTML 预览是 srcdoc 的 iframe，
         // 桥在每个框里都看得见）发的不理 —— 不然一段生成的网页就能弹通知、把主窗口缩没
         let origin = message.frameInfo.securityOrigin
-        guard message.frameInfo.isMainFrame, isOwnSite(scheme: origin.protocol, host: origin.host) else { return }
+        guard message.frameInfo.isMainFrame, isOwnSite(scheme: origin.protocol, host: origin.host, port: origin.port) else { return }
         guard let body = message.body as? [String: Any], let action = body["action"] as? String else { return }
         switch (message.name, action) {
         case ("zqMini", "shrink"), ("zqMini", "expand"):
@@ -269,7 +281,7 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
         let origin = message.frameInfo.securityOrigin
-        guard message.frameInfo.isMainFrame, isOwnSite(scheme: origin.protocol, host: origin.host) else {
+        guard message.frameInfo.isMainFrame, isOwnSite(scheme: origin.protocol, host: origin.host, port: origin.port) else {
             replyHandler(nil, "不认这个来源")
             return
         }
@@ -383,12 +395,20 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
             guard let folder = authorizedFolder(body["folder"] as? String) else {
                 replyHandler(nil, "这个文件夹还没在「选文件夹」里选过"); return
             }
-            replyHandler(LocalSessions.index(folder), nil)
+            // 会话索引在后台队列上读：大记录整份解析放主线程会让 AI 页卡死（第三百零一轮 F65）。
+            DispatchQueue.global(qos: .userInitiated).async {
+                let result = LocalSessions.index(folder)
+                DispatchQueue.main.async { replyHandler(result, nil) }
+            }
         case "transcript":
             guard let folder = authorizedFolder(body["folder"] as? String) else {
                 replyHandler(nil, "这个文件夹还没在「选文件夹」里选过"); return
             }
-            replyHandler(LocalSessions.transcript(folder, id: (body["id"] as? String) ?? ""), nil)
+            let sessionId = (body["id"] as? String) ?? ""
+            DispatchQueue.global(qos: .userInitiated).async {
+                let result = LocalSessions.transcript(folder, id: sessionId)
+                DispatchQueue.main.async { replyHandler(result, nil) }
+            }
         case "deleteSession":
             guard let folder = authorizedFolder(body["folder"] as? String) else {
                 replyHandler(nil, "这个文件夹还没在「选文件夹」里选过"); return
@@ -429,7 +449,7 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
         default:
             break
         }
-        guard let url, isOwnSite(scheme: url.scheme, host: url.host) else { return }
+        guard let url, isOwnSite(scheme: url.scheme, host: url.host, port: url.port) else { return }
         guard let data = try? JSONSerialization.data(withJSONObject: detail), let json = String(data: data, encoding: .utf8) else { return }
         evaluateJavaScript("window.dispatchEvent(new CustomEvent('zq-local', { detail: \(json) })); 0") { _, _ in }
     }
@@ -492,7 +512,7 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
             decisionHandler(.download)
             return
         }
-        if let url = navigationAction.request.url, url.host != nil, !isOwnSite(scheme: url.scheme, host: url.host) {
+        if let url = navigationAction.request.url, url.host != nil, !isOwnSite(scheme: url.scheme, host: url.host, port: url.port) {
             // 嵌在页面里的框自己跳走（生成的网页里一句 location.href）：不是人点的，不叫系统浏览器，就地拦下
             if navigationAction.targetFrame?.isMainFrame == false && navigationAction.navigationType != .linkActivated {
                 decisionHandler(.cancel)
@@ -516,7 +536,9 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
     private var destinations: [ObjectIdentifier: URL] = [:]
     /// 用户在保存面板里取消的那几个。页面上 a[download] 的下载取消了不会走到 didFailWithError；打开一个文件转成的下载
     /// （第一百二十五轮）取消了会走到 —— 不记下来的话，用户点了「取消」反倒看到「没有保存成功」
-    private var declined: Set<ObjectIdentifier> = []
+    /// 取消的下载不会走到 didFail，记录只能自己过期；带上时间、超过 64 个只留最近的 32 个，
+    /// 不让它无限增长（ObjectIdentifier 复用还可能吞掉真正的下载失败，第三百零一轮 F75）。
+    private var declined: [ObjectIdentifier: Date] = [:]
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
         download.delegate = self
@@ -537,20 +559,27 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
             if let url, FileManager.default.fileExists(atPath: url.path) {
                 try? FileManager.default.removeItem(at: url)
             }
-            if let url { self.destinations[ObjectIdentifier(download)] = url } else { self.declined.insert(ObjectIdentifier(download)) }
+            if let url { self.destinations[ObjectIdentifier(download)] = url } else {
+                self.declined[ObjectIdentifier(download)] = Date()
+                if self.declined.count > 64 {
+                    let keep = self.declined.sorted { $0.value > $1.value }.prefix(32)
+                    self.declined = Dictionary(uniqueKeysWithValues: Array(keep))
+                }
+            }
             completionHandler(url)
         }
     }
 
     func downloadDidFinish(_ download: WKDownload) {
         destinations[ObjectIdentifier(download)] = nil
+        declined.removeValue(forKey: ObjectIdentifier(download))
     }
 
     /// 写不进去（没有权限、盘满）。实测：在保存面板里点取消不会走到这里；而写不进只读目录时，
     /// WebKit 报的恰恰是「已取消」（NSURLErrorCancelled，没有说明）—— 所以不能按「取消」把它滤掉，
     /// 也不能只把 error 的说明拿给用户看（那是空的），要说出写的是哪儿。
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
-        if declined.remove(ObjectIdentifier(download)) != nil { return }
+        if declined.removeValue(forKey: ObjectIdentifier(download)) != nil { return }
         let place = destinations.removeValue(forKey: ObjectIdentifier(download))?.path ?? "选的位置"
         reportFailure("没能写到「\(place)」。可能是那个文件夹没有写入权限，或者磁盘满了 —— 换一个位置再试。", window)
     }
@@ -559,7 +588,12 @@ final class PageView: WKWebView, WKNavigationDelegate, WKUIDelegate, WKDownloadD
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let url = navigationAction.request.url {
-            openOutside(url)
+            // 站内 target=_blank 在本窗口打开（和 Windows 一致）：交给系统浏览器会变成未登录的另一个页面（第三百零一轮 F71）。
+            if isOwnSite(scheme: url.scheme, host: url.host, port: url.port) {
+                webView.load(URLRequest(url: url))
+            } else {
+                openOutside(url)
+            }
         }
         return nil
     }

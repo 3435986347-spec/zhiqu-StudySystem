@@ -44,6 +44,13 @@ test('快照恢复修改、新建和删除；忽略文件原样保留，不碰�
   assert.equal(read(root, 'a.txt'), 'old\n');
   assert.equal(read(root, 'b.txt'), 'bring me back\n');
   assert.equal(exists(root, 'new.txt'), false);
+  // 第三百零一轮 F58：快照之后新建的未跟踪文件不再 unlink，挪进 .zhiqu/trash/<时间>/，能恢复。
+  const trashRoot = path.join(root, '.zhiqu', 'trash');
+  assert.ok(fs.existsSync(trashRoot), '没有回收站目录');
+  const stamps = fs.readdirSync(trashRoot);
+  assert.equal(stamps.length, 1, '回收站里应当只有这一次的目录：' + JSON.stringify(stamps));
+  assert.equal(read(root, path.join('.zhiqu', 'trash', stamps[0], 'new.txt')), 'remove me\n',
+    '被恢复掉的未跟踪文件没有进回收站');
   assert.equal(read(root, 'ignored.txt'), 'user data\n');
   for (const [rel, before] of gitFiles) assert.deepEqual(fs.readFileSync(path.join(root, '.git', rel)), before, `.git/${rel} 不变`);
 });
@@ -126,4 +133,31 @@ test('/undo 在命令菜单里；没有快照时照实说，不叫模型', async
   await slash(ctx, '/undo');
   assert.match(ctx.ui.text(), /没有/);
   assert.equal(ctx.api.requests.length, 0);
+});
+
+test('回收站是软链时：未跟踪文件保留，工作区外不建目录（第三百零一轮 F58 复核）', () => {
+  const root = tmpdir();
+  write(root, 'a.txt', '0\n');
+  const snapshots = new WorkspaceSnapshots(root);
+  captureOk(snapshots);
+  write(root, 'user-note.md', 'keep me\n');
+  const outside = tmpdir();
+  fs.mkdirSync(path.join(root, '.zhiqu'), { recursive: true });
+  fs.symlinkSync(outside, path.join(root, '.zhiqu', 'trash'));
+
+  const r = snapshots.undo();
+  assert.equal(r.error, undefined, r.error);
+  assert.equal(exists(root, 'user-note.md'), true, '回收站是软链时文件被删/移走了');
+  assert.deepEqual(fs.readdirSync(outside), [], '在回收站指向的工作区外建了东西');
+});
+
+test('没有未跟踪文件时 /undo 不建空的回收站目录（第三百零一轮 F58 复核）', () => {
+  const root = tmpdir();
+  write(root, 'a.txt', '0\n');
+  const snapshots = new WorkspaceSnapshots(root);
+  captureOk(snapshots);
+  write(root, 'a.txt', '1\n');
+  const r = snapshots.undo();
+  assert.equal(r.error, undefined, r.error);
+  assert.equal(fs.existsSync(path.join(root, '.zhiqu', 'trash')), false, '没有文件要挪也建了回收站');
 });

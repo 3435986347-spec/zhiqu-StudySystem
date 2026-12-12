@@ -265,8 +265,12 @@ public class KnowledgeServiceImpl implements KnowledgeService {
         validateParentAssignment(userId, page.getId(), parentId);
 
         int targetIndex = Math.max(0, defaultInt(body == null ? null : body.get("sortOrder"), 0));
+        // 用显式 UPDATE 写 parent_id：移到根时 parentId 是 null，updateById 会整列跳过，
+        // 页面看起来「移动成功」其实没动，兄弟排序还按旧位置写了一轮（第三百零一轮 F36）。
+        int moved = pageMapper.reparentByVersion(userId, page.getId(), parentId, targetIndex * 10, page.getVersion());
+        if (moved != 1) throw knowledgePageConflict();
         page.setParentId(parentId);
-        updatePageOrThrow(page);
+        page.setVersion(page.getVersion() + 1);
 
         List<UserKnowledgePage> siblings = siblingPages(userId, parentId);
         siblings.removeIf(item -> item.getId().equals(page.getId()));
@@ -392,10 +396,18 @@ public class KnowledgeServiceImpl implements KnowledgeService {
         patchSet.setStatus("PENDING");
         patchSetMapper.insert(patchSet);
 
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> items = body.get("items") instanceof List<?> list
-                ? (List<Map<String, Object>>) (List<?>) list
-                : List.of();
+        // 每一项都要是对象：原来直接强转，数组里放一个字符串就 ClassCastException 500（第三百零一轮 F39）。
+        List<Map<String, Object>> items = new ArrayList<>();
+        if (body.get("items") instanceof List<?> list) {
+            for (Object item : list) {
+                if (!(item instanceof Map<?, ?> map)) {
+                    throw new BusinessException("items 里每一项都要是一个对象");
+                }
+                @SuppressWarnings("unchecked")
+                Map<String, Object> typed = (Map<String, Object>) map;
+                items.add(typed);
+            }
+        }
         if (items.isEmpty()) {
             String pageTitle = limit(value(body.get("pageTitle"), patchSet.getTitle()), 120);
             revisionMapper.insert(WikiDrafts.pending(userId, patchSet.getId(), pageTitle,
@@ -471,8 +483,11 @@ public class KnowledgeServiceImpl implements KnowledgeService {
                 })
                 .map(this::sourceRow)
                 .toList();
-        int from = Math.min(rows.size(), (safePage - 1) * safeSize);
-        int to = Math.min(rows.size(), from + safeSize);
+        // 用 long 算偏移：page 传 Integer.MAX_VALUE 时 (safePage-1)*safeSize 先溢出成负数，
+        // subList 负下标直接 500（第三百零一轮 F38）。
+        long offset = ((long) safePage - 1) * safeSize;
+        int from = (int) Math.min(rows.size(), Math.max(0L, offset));
+        int to = (int) Math.min(rows.size(), (long) from + safeSize);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("records", rows.subList(from, to));
         result.put("total", rows.size());
@@ -1074,13 +1089,12 @@ public class KnowledgeServiceImpl implements KnowledgeService {
 
     // 目标页被删除后，指向它的入链置为悬空（targetPageId=null），健康检查才能报出
     private void detachInboundLinks(Long userId, Long pageId) {
-        List<KnowledgePageLink> inbound = linkMapper.selectList(new LambdaQueryWrapper<KnowledgePageLink>()
+        // 一条显式 UPDATE：updateById 跳过 null，原来 targetPageId 根本置不成空，
+        // 删除后健康检查/图谱看不到悬空链接（第三百零一轮 F35）。
+        linkMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<KnowledgePageLink>()
                 .eq(KnowledgePageLink::getUserId, userId)
-                .eq(KnowledgePageLink::getTargetPageId, pageId));
-        for (KnowledgePageLink link : inbound) {
-            link.setTargetPageId(null);
-            linkMapper.updateById(link);
-        }
+                .eq(KnowledgePageLink::getTargetPageId, pageId)
+                .set(KnowledgePageLink::getTargetPageId, null));
     }
 
     // Revision/Patch 合入知识页的统一入口：所有权校验 + 系统页字段锁定 + 保留标题校验（与 savePage 一致）。

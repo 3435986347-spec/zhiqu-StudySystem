@@ -58,6 +58,29 @@ export function deleteCallIn(text) {
  * 这条命令里哪些参数是「行内代码」：行内代码开关（-c / -e / --eval…）后面的那些参数。
  * `--eval=…` 的代码写在同一个参数里（等号后面），合写的短参数（-pe、-Bc）后面是下一个参数。
  */
+// node 的 --import / --experimental-loader 可以带 data: / http(s): 值，等于把一段没写进文件的代码跑起来。
+// 这不是短参数合写，长参数带 = 的精确匹配也认不出来；单独判值的 URL scheme。
+const CODE_URL_FLAGS = new Set(['--import', '--experimental-loader', '--loader']);
+function codeUrlFlag(arg, next) {
+  const eq = arg.indexOf('=');
+  const flag = arg.startsWith('--') && eq > 0 ? arg.slice(0, eq) : arg;
+  if (!CODE_URL_FLAGS.has(flag)) return null;
+  const value = eq > 0 ? arg.slice(eq + 1) : (next == null ? '' : String(next));
+  return /^[A-Za-z][A-Za-z0-9+.-]*:/.test(value) ? value : null;
+}
+
+function shortFlagCluster(arg, letters) {
+  if (!letters || !arg.startsWith('-') || arg.startsWith('--')) return null;
+  // 短参数可以合写、也可以把值贴在后面：python3 -cprint(1)、-Bcprint(1)、node -pfoo。
+  // 第三百零一轮 F23：原来只认 /^-[A-Za-z]+$/，贴了值的写法整个被漏掉。
+  const m = /^-([A-Za-z]+)/.exec(arg);
+  if (!m) return null;
+  const cluster = m[1];
+  const at = [...cluster].findIndex((ch) => letters.includes(ch));
+  if (at < 0) return null;
+  return cluster.slice(at + 1) + arg.slice(1 + cluster.length);
+}
+
 function inlineCodeArgs(name, list) {
   const letters = INLINE_SHORT_LETTERS[name] || '';
   for (let i = 0; i < list.length; i++) {
@@ -67,7 +90,13 @@ function inlineCodeArgs(name, list) {
       const eq = arg.indexOf('=');
       return eq >= 0 ? [arg.slice(eq + 1), ...list.slice(i + 1)] : list.slice(i + 1);
     }
-    if (letters && /^-[A-Za-z]+$/.test(arg) && [...arg.slice(1)].some((ch) => letters.includes(ch))) return list.slice(i + 1);
+    const codeUrl = codeUrlFlag(arg, list[i + 1]);
+    if (codeUrl !== null) return [codeUrl, ...list.slice(i + 1)];
+    const rest = shortFlagCluster(arg, letters);
+    if (rest !== null) {
+      // 贴了值就把余下的当代码；没贴值（-pe / -Bc）代码在后面的参数里。
+      return rest ? [rest, ...list.slice(i + 1)] : list.slice(i + 1);
+    }
   }
   return [];
 }
@@ -97,12 +126,15 @@ export function checkCommand(allowedCommands, command, args, { inlineCode = fals
     return { refusal: ExecRefusal.REMOTE_CODE, arg: String(list[0]) };
   }
   const letters = inlineCode ? '' : INLINE_SHORT_LETTERS[name] || '';
-  for (const raw of list) {
+  for (let i = 0; i < list.length; i++) {
+    const raw = list[i];
     if (raw == null) return { refusal: ExecRefusal.NULL_ARG };
     const arg = String(raw);
     const flag = arg.startsWith('--') && arg.includes('=') ? arg.slice(0, arg.indexOf('=')) : arg;
     if (!inlineCode && INLINE_CODE_FLAGS.has(flag)) return { refusal: ExecRefusal.INLINE_CODE, arg };
-    if (letters && /^-[A-Za-z]+$/.test(arg) && [...arg.slice(1)].some((ch) => letters.includes(ch))) {
+    if (codeUrlFlag(arg, list[i + 1]) !== null) return { refusal: ExecRefusal.INLINE_CODE, arg };
+    // letters 非空才查短参数；cluster 里只要有会执行代码的字母就拒，不管值是不是贴在后面（F23）。
+    if (letters && shortFlagCluster(arg, letters) !== null) {
       return { refusal: ExecRefusal.INLINE_CODE, arg };
     }
     if (arg.startsWith('/') || arg.startsWith('~') || /^[A-Za-z]:[\\/]/.test(arg) || arg.startsWith('\\\\')) {

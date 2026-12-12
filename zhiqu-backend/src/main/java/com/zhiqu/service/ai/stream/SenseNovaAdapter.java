@@ -23,14 +23,20 @@ public class SenseNovaAdapter extends OpenAiChatCompatibleAdapter {
     @Override
     protected void handleChunk(JsonNode root, ModelStreamRequest request, Consumer<NormalizedStreamEvent> sink,
                                StringBuilder content, StringBuilder reasoning, Map<String, Object> usage) {
+        int contentBefore = content.length();
+        int reasoningBefore = reasoning.length();
         super.handleChunk(root, request, sink, content, reasoning, usage);
+        String superContent = content.substring(contentBefore);
+        String superReasoning = reasoning.substring(reasoningBefore);
         String customText = AiStreamAdapterSupport.firstTextAt(root,
                 "/delta/text",
                 "/output/text",
                 "/message/content",
                 "/content",
                 "/text");
-        if (AiStreamAdapterSupport.hasText(customText) && content.indexOf(customText) < 0) {
+        // 只跳过「这一帧 OpenAI 字段刚加过的同一段」；不能用全文 indexOf ——
+        // 合法的重复增量（模型真的又说了一遍）会被当成重复丢掉（第三百零一轮 F20）。
+        if (AiStreamAdapterSupport.hasText(customText) && !customText.equals(superContent)) {
             content.append(customText);
             sink.accept(NormalizedStreamEvent.message(customText));
         }
@@ -40,7 +46,7 @@ public class SenseNovaAdapter extends OpenAiChatCompatibleAdapter {
                     "/delta/reasoning",
                     "/reasoning_content",
                     "/thinking");
-            if (AiStreamAdapterSupport.hasText(thought) && reasoning.indexOf(thought) < 0) {
+            if (AiStreamAdapterSupport.hasText(thought) && !thought.equals(superReasoning)) {
                 reasoning.append(thought);
                 sink.accept(NormalizedStreamEvent.reasoning(thought));
             }

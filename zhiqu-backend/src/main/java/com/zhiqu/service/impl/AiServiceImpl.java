@@ -664,6 +664,9 @@ public class AiServiceImpl implements AiService {
         // 锁内短事务:归属校验、会话解析与首批落库原子完成,与清空记忆/删除 Notebook 串行;模型流式在锁外
         // 各处能塞多少由模型的上下文窗口决定；没填窗口时就是原来那组常量（ContextBudget.DEFAULT）
         ContextBudget contextBudget = ContextBudget.forWindow(config.getContextWindowTokens());
+        // 快照要在首批消息落库之前取：清空记忆插在「消息落库」和 beginRun 之间时，
+        // 原来 beginRun 里才读，读到的是清空后的新纪元，这一轮不会被丢弃（第三百零一轮 F18）。
+        Long startMemoryEpoch = userMapper.currentMemoryEpoch(userId);
         ChatWriteContext writeContext = conversationLocks.withUserLock(userId, () -> conversationTx.execute(tx -> {
             AiConversation liveConversation = getOrCreateConversation(userId, notebookId);
             List<AiMessage> fetchedHistory = getRecentMessages(userId, liveConversation.getId(), contextBudget.historyMessages());
@@ -712,7 +715,8 @@ public class AiServiceImpl implements AiService {
                 normalizedAgentMode,
                 contextOptions,
                 userMessage,
-                assistantMessage
+                assistantMessage,
+                startMemoryEpoch
         );
         leases.add(streamLiveness.hold(assistantMessage.getId(), agentRun.getId()));
         AgentTraceRecorder trace = new AgentTraceRecorder(objectMapper, aiWorkspaceService,
@@ -839,11 +843,12 @@ public class AiServiceImpl implements AiService {
             // 校验已过、Revision/草稿照常提交、run 标成 DONE、done 事件指向已删消息 ----
             executor.execute(AgentPhase.POST_STREAM, ctx, maxParallelTasks(agentRun));
 
-            // ---- 最终锁内短事务:归属校验、消息完成/成对重建与重绑、Revision 与草稿工件落库、
+            // ---- 最终锁内短事务:归属校验、消息完成、Revision 与草稿工件落库、
             // 步骤任务收尾、run 终态,全部原子完成(只有短 DB 操作,无模型调用)。
             // COMMIT 相位的 SSE 事件由 ctx 自动缓冲,事务提交后按序补发——回滚时不发,
             // 前端不会收到指向不存在数据的事件。
-            // 语义:占位对仍在 → 正常完成;被清空软删且 notebook 仍在 → 迟到问答成对重建;notebook 已删 → 清空胜出,取消 run。
+            // 语义:占位对仍在 → 正常完成;占位回答被删（用户删了这段对话/这条回答）→ 整轮丢弃,
+            // 不再成对重建（第三百零一轮 F9：原来会多出一份用户消息，并把已删回答复活）。
             StreamCompletionResult completion = conversationLocks.withUserLock(userId, () -> conversationTx.execute(tx -> {
                 // 「清空必须获胜」（V27 的字面语义，裁决见 ADR-0002）：run 开始时快照的纪元
                 // 与用户活值不符，说明这一轮进行中用户清空过记忆 —— 整轮丢弃，不重建消息对。
@@ -870,42 +875,10 @@ public class AiServiceImpl implements AiService {
                     state.liveUser = userMessage;
                     state.liveAssistant = assistantMessage;
                 } else {
-                    AiConversation live;
-                    try {
-                        live = getOrCreateConversation(userId, notebookId);
-                    } catch (BusinessException e) {
-                        aiWorkspaceService.cancelRun(agentRun, "Notebook 已删除，迟到回答已丢弃");
-                        return new StreamCompletionResult(userMessage, assistantMessage, "Notebook 已删除");
-                    }
-                    // 重建的消息对必须带回完整执行链路元数据(requestId/providerType/modelName/agentRunId),
-                    // 并把 run 外键与既有 artifact 来源重绑到新行——否则执行轨迹与 done 事件仍指向已软删的旧消息
-                    AiMessage rebuiltUser = saveChatMessage(userId, live.getId(), "user", limitedMessage);
-                    rebuiltUser.setAgentRunId(agentRun.getId());
-                    messageMapper.updateById(rebuiltUser);
-                    AiMessage rebuiltAssistant = createStreamingAssistantMessage(
-                            userId,
-                            live.getId(),
-                            requestId,
-                            config,
-                            normalizedReasoningMode,
-                            Boolean.TRUE.equals(enableWebSearch)
-                    );
-                    rebuiltAssistant.setAgentRunId(agentRun.getId());
-                    rebuiltAssistant.setNotice(state.finalNotice);
-                    completeAssistantMessage(
-                            rebuiltAssistant,
-                            state.finalReply,
-                            state.finalReasoningSummary,
-                            state.allCitationRows,
-                            state.retrievalStatus,
-                            state.usage,
-                            normalizedReasoningMode,
-                            Boolean.TRUE.equals(enableWebSearch)
-                    );
-                    aiWorkspaceService.rebindRunMessages(agentRun, rebuiltUser, rebuiltAssistant);
-                    state.liveUser = rebuiltUser;
-                    state.liveAssistant = rebuiltAssistant;
-                    state.rebuilt = true;
+                    // 占位回答已经不在了：用户在生成途中删了这条回答/这段对话。
+                    // 不再成对重建（原来会新插一条 user 消息、把已删回答复活），整轮丢弃。
+                    aiWorkspaceService.cancelRun(agentRun, "回答已被删除，迟到的回答不再写回");
+                    return new StreamCompletionResult(userMessage, assistantMessage, "回答已被删除");
                 }
                 executor.execute(AgentPhase.COMMIT, ctx);
                 state.trace.settleUnrunTasks(ctx);
@@ -938,8 +911,10 @@ public class AiServiceImpl implements AiService {
                 ctx.emit("done", canceled);
                 return;
             }
+            // 走 channel（先进 ChatRunHub 再推连接）：原来直接写最初的 SseEmitter，
+            // COMMIT 期间的 artifact.created 不在回放里，重连 / 第二个标签页永远收不到（第三百零一轮 F16）。
             for (AgentSseEvent pendingEvent : ctx.deferredEvents()) {
-                emitSse(emitter, pendingEvent.name(), pendingEvent.payload());
+                channel.emit(pendingEvent.name(), pendingEvent.payload());
             }
             Map<String, Object> done = new LinkedHashMap<>();
             done.put("requestId", requestId);
@@ -3207,8 +3182,9 @@ public class AiServiceImpl implements AiService {
     }
 
     @Override
-    @Transactional
     public Map<String, Object> probeModel(Long userId, Long id) {
+        // 不做成 @Transactional：下面最多三次外部模型调用（连通性 / 视觉 / 思考），
+        // 每次几十秒；放在事务里会一直占着数据库连接（第三百零一轮 F19）。最后只写一行探测结果。
         AiModelConfig model = requireModel(userId, id);
         Map<String, Object> result = new LinkedHashMap<>();
 
@@ -3915,10 +3891,13 @@ public class AiServiceImpl implements AiService {
 
     private String getMemoryText(Long userId, String queryText) {
         List<String> parts = new ArrayList<>();
-        // 逐条拼回来的（作废、被改掉的不在里面）
-        String manual = memoryStore.read(userId);
-        if (hasText(manual)) {
-            parts.add("手动长期记忆：\n" + manual);
+        // 逐条拼回来的（作废、被改掉的不在里面）。按预算读：置顶/最近用过的在前，
+        // 不再拿整段文本在 4000 字处从头截断（第三百零一轮 F12：最新记忆和所有 Wiki 页会被悄悄丢掉）。
+        LongTermMemoryStore.Budgeted manual = memoryStore.budgeted(userId, 2000);
+        if (hasText(manual.text())) {
+            String more = manual.included() < manual.total()
+                    ? "\n（还有 " + (manual.total() - manual.included()) + " 条未放进上下文）" : "";
+            parts.add("手动长期记忆：\n" + manual.text() + more);
         }
         List<UserKnowledgePage> pages = knowledgePageMapper.selectList(new LambdaQueryWrapper<UserKnowledgePage>()
                 .eq(UserKnowledgePage::getUserId, userId)
@@ -3933,10 +3912,13 @@ public class AiServiceImpl implements AiService {
         if (selected.isEmpty()) {
             selected = pages.stream().limit(4).toList();
         }
+        // 手动记忆占 2000 字，Wiki 页分剩下的 1800；没有手动记忆时 Wiki 页可以用到 3600。
+        int wikiBudget = hasText(manual.text()) ? 1800 : 3600;
+        int perPage = selected.isEmpty() ? 0 : Math.max(240, Math.min(800, wikiBudget / selected.size()));
         for (UserKnowledgePage page : selected) {
             String content = cryptoService.decrypt(page.getEncryptedContent());
             if (hasText(content)) {
-                parts.add("[" + page.getPageType() + "] " + page.getTitle() + "\n" + limitText(content, 800));
+                parts.add("[" + page.getPageType() + "] " + page.getTitle() + "\n" + limitText(content, perPage));
             }
         }
         return limitText(String.join("\n\n", parts), 4000);
@@ -4648,8 +4630,15 @@ public class AiServiceImpl implements AiService {
 
     private AiCallResult callAiApiDetailed(AiModelConfig config, List<Map<String, Object>> messages, String reasoningMode) {
         provider.validateProviderRequestUrl(config.getApiUrl());
-        if ("ANTHROPIC".equals(provider.normalizeProviderType(config.getProviderType()))) {
+        String type = provider.normalizeProviderType(config.getProviderType());
+        if ("ANTHROPIC".equals(type)) {
             return callAnthropicApi(config, messages, reasoningMode);
+        }
+        // Gemini / OpenAI Responses / SenseNova 的请求体和地址都不是 /chat/completions：
+        // 原来一律走 OpenAI 兼容那条路，标题、摘要、记忆、计划、文件分析、模型测试全拼错地址（第三百零一轮 F13）。
+        // 这几家复用已经写好的流式适配器（地址、请求体、响应解析同一份），把流收完当非流式结果用。
+        if ("GEMINI".equals(type) || "OPENAI_RESPONSES".equals(type) || "SENSENOVA".equals(type)) {
+            return callAiApiStream(config, messages, reasoningMode, event -> { });
         }
         return callOpenAiCompatibleApi(config, messages, reasoningMode);
     }

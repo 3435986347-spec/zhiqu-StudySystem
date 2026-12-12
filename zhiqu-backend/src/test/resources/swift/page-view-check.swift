@@ -5,6 +5,10 @@ import AppKit
 import Network
 import WebKit
 
+// 检查程序把页面装在 127.0.0.1:47615（桥只认服务器自己的主机和端口，第三百零一轮 F67）：
+// 在 Server.url 第一次取值之前把外壳的服务器地址指到这里，否则 zqNotify / zqMini / zqLocal 的判据都会被拒。
+setenv("ZHIQU_DESKTOP_SERVER", "http://127.0.0.1:47615", 1)
+
 let tmp = URL(fileURLWithPath: CommandLine.arguments[1])
 let fm = FileManager.default
 let fileA = tmp.appendingPathComponent("笔记 A.txt")
@@ -270,7 +274,7 @@ step("panel", {
 //     嵌在页面里的框（AI 生成的 HTML 预览是 sandbox 的 srcdoc iframe）发的消息不理、自己跳走不叫系统浏览器；
 //     交给系统的只有 http / https / mailto；主框架载入完了、5xx、连不上都告诉外壳
 var served: [String] = []
-let listener = try! NWListener(using: .tcp, on: .any)
+let listener = try! NWListener(using: .tcp, on: NWEndpoint.Port(rawValue: 47615)!)
 listener.newConnectionHandler = { conn in
     conn.start(queue: .main)
     conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, _, _ in
@@ -289,7 +293,7 @@ listener.newConnectionHandler = { conn in
 }
 listener.start(queue: .main)
 let site = PageView(frame: NSRect(x: 0, y: 0, width: 400, height: 300), persistent: false)
-site.allowedHosts = ["zhiqu.test", "localhost"]
+site.allowedHosts = ["zhiqu.test", "localhost", "127.0.0.1"]
 site.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true   // 只在检查程序里：不点也能 window.open，验 target=_blank 的那条路
 let siteInbox = Inbox()
 site.configuration.userContentController.add(siteInbox, name: "t")
@@ -341,7 +345,7 @@ step("site.links", {
     siteOpened.removeAll()
     siteJs("location.href = 'http://zhiqu.test/plain'")
 }, until: { siteOpened.contains("http://zhiqu.test/plain") })
-step("site.loopback", { siteJs("location.href = 'http://127.0.0.1:47615/x'") }, until: { siteOpened.contains("http://127.0.0.1:47615/x") })
+step("site.loopback", { siteJs("location.href = 'http://127.0.0.1:47616/x'") }, until: { siteOpened.contains("http://127.0.0.1:47616/x") })
 step("site.file", {
     siteJs("location.href = 'file://example.com/Applications/Calculator.app'")
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { siteJs("location.href = 'https://example.com/after-file'") }
@@ -354,7 +358,7 @@ step("site.links.report", { out("site.opened", siteOpened.joined(separator: ",")
 step("site.listener", {}, until: { listener.port != nil })
 step("site.ok", {
     siteLoads.removeAll(); siteOpened.removeAll()
-    siteJs("location.href = 'http://localhost:\(listener.port!.rawValue)/ok'")
+    siteJs("location.href = 'http://127.0.0.1:\(listener.port!.rawValue)/ok'")
 }, until: { !siteLoads.isEmpty })
 step("site.ok.report", {
     out("site.ok", siteLoads.joined(separator: ","))
@@ -363,8 +367,8 @@ step("site.ok.report", {
 }, until: { true })
 step("site.slow", {
     siteLoads.removeAll()
-    siteJs("location.href = 'http://localhost:\(listener.port!.rawValue)/slow'")
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { siteJs("location.href = 'http://localhost:\(listener.port!.rawValue)/ok?again'") }
+    siteJs("location.href = 'http://127.0.0.1:\(listener.port!.rawValue)/slow'")
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { siteJs("location.href = 'http://127.0.0.1:\(listener.port!.rawValue)/ok?again'") }
 }, until: { siteLoads.contains("ok") })
 var slowFrom = Date()
 step("site.slow.settle", { slowFrom = Date() }, until: { Date().timeIntervalSince(slowFrom) > 1.6 })
@@ -375,7 +379,7 @@ step("site.foreign", {
     site.allowedHosts = ["zhiqu.test"]
     siteJs("window.webkit.messageHandlers.zqNotify.postMessage({action: 'notify', title: '名单外的主框架'})")
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-        site.allowedHosts = ["zhiqu.test", "localhost"]
+        site.allowedHosts = ["zhiqu.test", "localhost", "127.0.0.1"]
         siteJs("window.webkit.messageHandlers.zqNotify.postMessage({action: 'notify', title: '名单里的主框架'})")
     }
 }, until: { siteBridge.contains("名单里的主框架") })
@@ -388,7 +392,7 @@ step("site.file.frame", {
 }, until: { Date().timeIntervalSince(frameFileFrom) > 1.0 })
 step("site.file.download", {
     siteLoads.removeAll()
-    siteJs("location.href = 'http://localhost:\(listener.port!.rawValue)/file/知识库.zip'")
+    siteJs("location.href = 'http://127.0.0.1:\(listener.port!.rawValue)/file/知识库.zip'")
 }, until: { !siteSaves.isEmpty })
 var fileFrom = Date()
 step("site.file.settle", { fileFrom = Date() }, until: { Date().timeIntervalSince(fileFrom) > 0.5 })
@@ -398,13 +402,13 @@ step("site.file.report", {
     out("site.file.served", served.filter { $0.hasPrefix("/file/") }.count)
     out("site.file.failures", siteFailures.count)   // 在保存面板里取消（这里一律回 nil）不算失败   // 框里那一个也真的取了：不然「框里的不理」什么都没验
 }, until: { true })
-step("site.bad", { siteLoads.removeAll(); siteJs("location.href = 'http://localhost:\(listener.port!.rawValue)/bad'") }, until: { !siteLoads.isEmpty })
+step("site.bad", { siteLoads.removeAll(); siteJs("location.href = 'http://127.0.0.1:\(listener.port!.rawValue)/bad'") }, until: { !siteLoads.isEmpty })
 step("site.bad.report", { out("site.bad", siteLoads.joined(separator: ",")) }, until: { true })
 // 连不上：把小服务器关掉再去同一个端口（不用 1 这类端口 —— WebKit 自己拦着那些「受限端口」，根本不发请求）
 var closedPort: UInt16 = 0
 var closedAt = Date()
 step("site.close", { closedPort = listener.port!.rawValue; listener.cancel(); closedAt = Date() }, until: { Date().timeIntervalSince(closedAt) > 0.3 })
-step("site.down", { siteLoads.removeAll(); siteJs("location.href = 'http://localhost:\(closedPort)/down'") }, until: { !siteLoads.isEmpty })
+step("site.down", { siteLoads.removeAll(); siteJs("location.href = 'http://127.0.0.1:\(closedPort)/down'") }, until: { !siteLoads.isEmpty })
 step("site.down.report", { out("site.down", siteLoads.joined(separator: ",")) }, until: { true })
 
 // 14b. 断网时 Service Worker 拿缓存顶上（第一百二十六轮，用户在真窗口里停了验证站、按 ⌘R 照出来的）：
@@ -459,6 +463,7 @@ for g in [SwGroup("sw.kept", clear: false), SwGroup("sw.cleared", clear: true)] 
     step("\(g.name).listener", {}, until: { g.site.listener.port != nil })
     step("\(g.name).install", {
         g.port = g.site.listener.port!.rawValue
+        g.page!.expectedPortOverride = Int(g.port)
         g.page!.load(URLRequest(url: URL(string: "http://localhost:\(g.port)/page")!))
     }, until: { g.inbox.messages.contains("sw-ready") })
     // 再载入一次：这一次由装好的 Service Worker 经手（第一次载入时它还没接管）
@@ -474,6 +479,7 @@ for g in [SwGroup("sw.kept", clear: false), SwGroup("sw.cleared", clear: true)] 
     }, until: { cleared })
     step("\(g.name).reopen", {
         g.page = swPage(g.store, g.inbox) { g.loads.append($0) }
+        g.page!.expectedPortOverride = Int(g.port)
         g.loads.removeAll()
         g.page!.load(URLRequest(url: URL(string: "http://localhost:\(g.port)/page")!))
     }, until: { !g.loads.isEmpty })

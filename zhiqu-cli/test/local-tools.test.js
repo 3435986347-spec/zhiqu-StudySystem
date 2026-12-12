@@ -234,6 +234,20 @@ test('删除：目录、工作区外、软链、.git / .zhiqu 里的、密钥类
   }
 });
 
+test('删除：.zhiqu 是指向工作区外的软链时，回收站不可用，文件不删（第三百零一轮 F28）', () => {
+  const { root, t } = tools();
+  const outside = tmpdir();
+  write(root, 'notes.md', 'keep\n');
+  fs.symlinkSync(outside, path.join(root, '.zhiqu'));
+  t.readFile({ path: 'notes.md' });
+  const prep = t.prepareDelete({ path: 'notes.md' });
+  assert.ok(!prep.error, prep.error);
+  const r = t.commitDelete(prep);
+  assert.match(r.error || '', /回收站不可用/);
+  assert.equal(fs.existsSync(path.join(root, 'notes.md')), true, '文件被移走了');
+  assert.equal(fs.existsSync(path.join(outside, 'trash')), false, '文件被移到了工作区外');
+});
+
 test('run_command 跑 rm：照样拒绝，并指到 delete_file', () => {
   const { t } = tools();
   assert.match(t.prepareRun({ command: 'rm', args: ['check.js'] }).error, /delete_file/);
@@ -263,6 +277,35 @@ test('.zhiqu 的保护绕不过：目录软链（cfg -> .zhiqu）也拦住', () 
   assert.match(t.prepareWrite({ path: 'cfg/settings.json', content: '{}' }).error || '', /不能由你来改/);
   t.readFile({ path: 'cfg/settings.json' });
   assert.match(t.prepareDelete({ path: 'cfg/settings.json' }).error || '', /不能由你来删/);
+});
+
+test('写文件用随机临时名 + O_EXCL：旧的 <目标>.zhiqu-tmp-<pid> 软链不会被跟随（第三百零一轮 F22）', () => {
+  const { root, t } = tools();
+  const outside = path.join(tmpdir(), 'victim.txt');
+  fs.writeFileSync(outside, 'ORIGINAL');
+  write(root, 'notes.md', 'old\n');
+  t.readFile({ path: 'notes.md' });
+  fs.symlinkSync(outside, path.join(root, `notes.md.zhiqu-tmp-${process.pid}`));
+
+  const prep = t.prepareWrite({ path: 'notes.md', content: 'NEW\n' });
+  assert.ok(!prep.error, prep.error);
+  const r = t.commitWrite(prep);
+  assert.ok(!r.error, r.error);
+  assert.equal(fs.readFileSync(outside, 'utf8'), 'ORIGINAL', '跟随了旧的临时名软链，写到了工作区外');
+  assert.equal(fs.readFileSync(path.join(root, 'notes.md'), 'utf8'), 'NEW\n', '工作区里的目标没有写进去');
+});
+
+test('改一个可执行脚本：临时文件改名不丢权限位（第三百零一轮 F61）', (t) => {
+  if (process.platform === 'win32') return t.skip('Windows 没有 POSIX 权限位');
+  const { root, t: toolsInst } = tools();
+  const file = path.join(root, 'run.sh');
+  fs.writeFileSync(file, '#!/bin/sh\necho old\n', { mode: 0o755 });
+  fs.chmodSync(file, 0o755);
+  toolsInst.readFile({ path: 'run.sh' });
+  const prep = toolsInst.prepareEdit({ path: 'run.sh', old_string: 'old', new_string: 'new' });
+  assert.ok(!prep.error, prep.error);
+  toolsInst.commitWrite(prep);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o755, '可执行位被临时文件改名弄丢了');
 });
 
 // 第六十九轮：开头 / 结尾的空行在 read_file 的输出里看不出来（第一行空着和标题下面那一行一个样）——

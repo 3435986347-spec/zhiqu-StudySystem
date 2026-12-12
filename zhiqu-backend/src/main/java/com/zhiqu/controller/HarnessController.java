@@ -69,6 +69,10 @@ public class HarnessController {
     private final String cliMinimum;
     private final ThreadPoolExecutor streams;
     private final com.zhiqu.service.support.SseHeartbeats heartbeats;
+    /** 同一个账号最多同时占几路命令行模型流 —— 没有它，一个账号能把全局 64 路占满（第三百零一轮 G3）。 */
+    private static final int MAX_STREAMS_PER_USER = 4;
+    private final java.util.concurrent.ConcurrentHashMap<Long, AtomicInteger> streamsByUser =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     public HarnessController(HarnessModelGateway gateway, HarnessRemoteTools remoteTools, HarnessSessionService sessions,
                              DeviceLoginService deviceLogin, AiService aiService, SysUserMapper userMapper,
@@ -195,6 +199,14 @@ public class HarnessController {
         // 心跳：推理模型在第一个字之前可能要想一两分钟，这段时间连接上一个字节都没有 ——
         // 反向代理会当它死了掐掉，命令行的空闲计时也会误判。见 SseHeartbeats。
         com.zhiqu.service.support.SseHeartbeats.Beat beat = heartbeats.start(emitter);
+        java.util.concurrent.atomic.AtomicInteger mine = streamsByUser.computeIfAbsent(
+                userId, ignored -> new java.util.concurrent.atomic.AtomicInteger());
+        if (mine.incrementAndGet() > MAX_STREAMS_PER_USER) {
+            mine.decrementAndGet();
+            beat.close();
+            sendError(emitter, "同一个人同时进行的模型调用太多了，请等一个结束再试", true);
+            return emitter;
+        }
         try {
             streams.execute(() -> {
                 try {
@@ -220,13 +232,21 @@ public class HarnessController {
                     beat.close();
                     log.error("命令行模型调用异常终止 userId={}：{}", userId, e.getMessage(), e);
                     sendError(emitter, e.getMessage() == null ? "模型调用失败" : e.getMessage(), false);
+                } finally {
+                    releaseStream(userId);
                 }
             });
         } catch (java.util.concurrent.RejectedExecutionException e) {
+            releaseStream(userId);
             beat.close();
             sendError(emitter, "服务器上同时进行的模型调用太多了，请稍后再试", true);
         }
         return emitter;
+    }
+
+    /** 释放这个账号的一路流；计数归零就从表里删掉，不让 map 随用户数无限长。 */
+    private void releaseStream(Long userId) {
+        streamsByUser.computeIfPresent(userId, (ignored, count) -> count.decrementAndGet() <= 0 ? null : count);
     }
 
     static void sendError(SseEmitter emitter, String message, boolean retryable) {

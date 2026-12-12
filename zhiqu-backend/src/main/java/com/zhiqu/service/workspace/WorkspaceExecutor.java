@@ -14,6 +14,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -421,7 +422,7 @@ public class WorkspaceExecutor {
         // 而且 PATH 给的是固定值，不是父进程那份。
         Map<String, String> env = builder.environment();
         env.clear();
-        env.put("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+        env.put("PATH", childPath(line.get(0)));
         try {
             env.put("HOME", childHome().toString());
         } catch (IOException e) {
@@ -510,6 +511,34 @@ public class WorkspaceExecutor {
     public record Check(Refusal refusal, String arg) {
     }
 
+    private static final Set<String> CODE_URL_FLAGS = Set.of("--import", "--experimental-loader", "--loader");
+
+    /** node --import=data:… 这类：值是 URL（data:/http:/https:/file:），等于运行一段没写进文件的代码。 */
+    static String codeUrlFlag(String arg, String next) {
+        if (arg == null) return null;
+        int eq = arg.indexOf('=');
+        String flag = arg.startsWith("--") && eq > 0 ? arg.substring(0, eq) : arg;
+        if (!CODE_URL_FLAGS.contains(flag)) return null;
+        String value = eq > 0 ? arg.substring(eq + 1) : (next == null ? "" : next);
+        return value.matches("^[A-Za-z][A-Za-z0-9+.-]*:.*") ? value : null;
+    }
+
+    /** 短参数簇里有没有会执行行内代码的字母：-c、-pe、-Bc、-cprint(1) 都算。 */
+    static boolean shortFlagHasInlineCode(String arg, String letters) {
+        if (letters == null || letters.isEmpty() || arg == null || !arg.startsWith("-") || arg.startsWith("--")) {
+            return false;
+        }
+        int end = 1;
+        while (end < arg.length()) {
+            char c = arg.charAt(end);
+            if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))) break;
+            end++;
+        }
+        if (end == 1) return false;
+        String cluster = arg.substring(1, end);
+        return cluster.chars().anyMatch(ch -> letters.indexOf(ch) >= 0);
+    }
+
     /** 纯函数：命令名在不在清单里、参数合不合规矩。不碰磁盘、不起进程。 */
     public static Check check(List<String> allowedCommands, String command, List<String> args) {
         String name = command == null ? "" : command.trim();
@@ -524,7 +553,8 @@ public class WorkspaceExecutor {
             return new Check(Refusal.REMOTE_CODE, list.get(0));
         }
         String shortLetters = INLINE_SHORT_LETTERS.getOrDefault(name, "");
-        for (String arg : list) {
+        for (int i = 0; i < list.size(); i++) {
+            String arg = list.get(i);
             if (arg == null) {
                 return new Check(Refusal.NULL_ARG, null);
             }
@@ -535,12 +565,19 @@ public class WorkspaceExecutor {
             if (INLINE_CODE_FLAGS.contains(flag)) {
                 return new Check(Refusal.INLINE_CODE, arg);
             }
-            if (!shortLetters.isEmpty() && arg.matches("-[A-Za-z]+")
-                    && arg.substring(1).chars().anyMatch(ch -> shortLetters.indexOf(ch) >= 0)) {
+            // node --import=data:… / --experimental-loader=https:…：值本身是一段代码（第三百零一轮 F24 复核）。
+            if (codeUrlFlag(arg, i + 1 < list.size() ? list.get(i + 1) : null) != null) {
                 return new Check(Refusal.INLINE_CODE, arg);
             }
-            // 二、绝对路径：命令的作用范围要跟着工作区走
-            if (arg.startsWith("/") || arg.startsWith("~")) {
+            // 短参数可以合写、也可以把值贴在后面（python3 -cprint(1)、-Bcprint(1)）。
+            // 第三百零一轮 F24：原来只认纯字母的 -pe / -Bc，贴了值的写法整个被漏掉。
+            if (shortFlagHasInlineCode(arg, shortLetters)) {
+                return new Check(Refusal.INLINE_CODE, arg);
+            }
+            // 二、绝对路径：命令的作用范围要跟着工作区走。
+            // Windows 的盘符路径和 UNC 也要认（第三百零一轮 F31）：JS 那一层早有，Java 原来只认 / 和 ~。
+            if (arg.startsWith("/") || arg.startsWith("~")
+                    || arg.matches("^[A-Za-z]:[\\\\/].*") || arg.startsWith("\\\\")) {
                 return new Check(Refusal.ABSOLUTE_PATH, arg);
             }
             // 三、往上跳：同上，而且 .. 混在中间时一眼看不出来
@@ -612,22 +649,58 @@ public class WorkspaceExecutor {
      * 不等于把它<b>传下去</b> —— 传下去的是固定的那一份。
      */
     static Path resolveOnPath(String name) {
-        if (name.contains("/") || name.contains("\\")) {
+        return resolveOnPath(name, System.getenv("PATH"), java.io.File.pathSeparator, isWindows());
+    }
+
+    /**
+     * PATH 用本机的分隔符（Windows 是分号，而且盘符里本来就有冒号），Windows 上还要找
+     * npm.cmd / npm.bat / npm.exe —— 原来按冒号拆、只找无扩展名的文件，Windows 上命令全找不到（第三百零一轮 F27）。
+     */
+    static Path resolveOnPath(String name, String pathEnv, String separator, boolean windows) {
+        if (name == null || name.isBlank() || name.contains("/") || name.contains("\\")) {
             return null;        // 只接受命令名，不接受路径
         }
-        String path = System.getenv("PATH");
-        if (path == null || path.isBlank()) {
-            path = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin";
-        }
-        for (String dir : path.split(":")) {
+        String path = pathEnv == null || pathEnv.isBlank()
+                ? (windows ? defaultWindowsPath() : "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin")
+                : pathEnv;
+        List<String> candidates = windows
+                ? List.of(name, name + ".cmd", name + ".bat", name + ".exe")
+                : List.of(name);
+        for (String dir : path.split(java.util.regex.Pattern.quote(separator))) {
             if (dir.isBlank()) {
                 continue;
             }
-            Path candidate = Paths.get(dir, name);
-            if (Files.isRegularFile(candidate) && Files.isExecutable(candidate)) {
-                return candidate;
+            for (String candidateName : candidates) {
+                Path candidate = Paths.get(dir, candidateName);
+                if (Files.isRegularFile(candidate) && (windows || Files.isExecutable(candidate))) {
+                    return candidate;
+                }
             }
         }
         return null;
+    }
+
+    private static boolean isWindows() {
+        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+    }
+
+    private static String defaultWindowsPath() {
+        String root = System.getenv("SystemRoot");
+        String base = root == null || root.isBlank() ? "C:\\Windows" : root;
+        return base + "\\System32;" + base;
+    }
+
+    /** 子进程的固定 PATH：POSIX 那组；Windows 用 System32 + 命令自己所在的目录（npm 的子进程要找到 node.exe）。 */
+    private static String childPath(String binary) {
+        if (!isWindows()) {
+            return "/usr/bin:/bin:/usr/sbin:/sbin";
+        }
+        String base = defaultWindowsPath();
+        try {
+            Path parent = Paths.get(binary).getParent();
+            return parent == null ? base : parent + ";" + base;
+        } catch (RuntimeException e) {
+            return base;
+        }
     }
 }

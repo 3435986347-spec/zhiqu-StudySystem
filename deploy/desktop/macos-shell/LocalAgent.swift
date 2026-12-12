@@ -606,7 +606,7 @@ enum LocalDrafts {
         guard LocalFolders.isDirectory(base) else { return "这个项目文件夹不在了" }
         if files.isEmpty { return "没有要写入的文件" }
         if files.count > maxFiles { return "一次最多写 \(maxFiles) 个文件" }
-        struct Job { let dest: String; let data: Data }
+        struct Job { let dest: String; let data: Data; let backup: Data? }
         var jobs: [Job] = []
         var seen = Set<String>()
         var total = 0
@@ -627,18 +627,59 @@ enum LocalDrafts {
             let now = current.map { sha256($0) } ?? absent
             if now == sha256(data) { continue }
             if now != baseline { return rel + " 和你看到的不一样了，没有写入" }
-            jobs.append(Job(dest: dest, data: data))
+            jobs.append(Job(dest: dest, data: data, backup: current))
         }
+        // 先把每个文件都写成同目录的临时文件，全写成功后再逐个改名（第三百零一轮 F74）。
+        // 原来逐个直接写：写到第 N 个失败时，前面 N-1 个已经改了，却按整批失败返回。
+        var temps: [String] = []
         for job in jobs {
             let parent = (job.dest as NSString).deletingLastPathComponent
             if !FileManager.default.fileExists(atPath: parent) {
                 do { try FileManager.default.createDirectory(atPath: parent, withIntermediateDirectories: true) }
-                catch { return "建不了目录：" + parent }
+                catch {
+                    for t in temps { try? FileManager.default.removeItem(atPath: t) }
+                    return "建不了目录：" + parent
+                }
             }
             let parentReal = LocalFolders.real(parent)
-            if parentReal != base && !parentReal.hasPrefix(base + "/") { return "这个路径不能写" }
-            do { try job.data.write(to: URL(fileURLWithPath: job.dest), options: .atomic) }
-            catch { return "写不进去：" + job.dest }
+            if parentReal != base && !parentReal.hasPrefix(base + "/") {
+                for t in temps { try? FileManager.default.removeItem(atPath: t) }
+                return "这个路径不能写"
+            }
+            let tmp = job.dest + ".zhiqu-tmp-" + UUID().uuidString
+            do { try job.data.write(to: URL(fileURLWithPath: tmp), options: .atomic) }
+            catch {
+                for t in temps { try? FileManager.default.removeItem(atPath: t) }
+                try? FileManager.default.removeItem(atPath: tmp)
+                return "写不进去：" + job.dest
+            }
+            temps.append(tmp)
+        }
+        var renamed: [Job] = []
+        for (i, job) in jobs.enumerated() {
+            let tmp = temps[i]
+            do {
+                if FileManager.default.fileExists(atPath: job.dest) {
+                    _ = try FileManager.default.replaceItemAt(URL(fileURLWithPath: job.dest),
+                                                              withItemAt: URL(fileURLWithPath: tmp))
+                } else {
+                    try FileManager.default.moveItem(atPath: tmp, toPath: job.dest)
+                }
+                renamed.append(job)
+            } catch {
+                // 改名中途失败：把已经换掉的文件按备份写回去，整批算没成。
+                for done in renamed.reversed() {
+                    if let old = done.backup {
+                        try? old.write(to: URL(fileURLWithPath: done.dest), options: .atomic)
+                    } else {
+                        try? FileManager.default.removeItem(atPath: done.dest)
+                    }
+                }
+                for t in temps where FileManager.default.fileExists(atPath: t) {
+                    try? FileManager.default.removeItem(atPath: t)
+                }
+                return "写不进去：" + job.dest
+            }
         }
         return nil
     }

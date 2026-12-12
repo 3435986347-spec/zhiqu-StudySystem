@@ -1,8 +1,9 @@
 ﻿# 知趣象限 Windows 原生外壳：一个 exe，内嵌 WebView2 托管依赖、官方 Node 与 zhiqu-cli 源码。
-# 用法：.\package-windows-native.ps1 1.7.0
+# 用法：.\package-windows-native.ps1 1.7.2
 # 离线 Node：-NodeZip C:\path\node-v22.23.2-win-x64.zip（仍校验固定 SHA-256）
 param(
-    [string]$Version = "1.7.1",
+    # 默认值要是「最新已发布版本的下一个补丁」，原来停在 1.7.1（第三百零一轮 F70）
+    [string]$Version = "1.7.2",
     [string]$NodeVersion = "22.23.2",
     [string]$NodeSha256 = "1177b4137ba5adaa56354ae40f1080c7450e8ae09cecb47da459d1c52ac99f97",
     [string]$NodeZip = "",

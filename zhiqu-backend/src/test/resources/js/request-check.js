@@ -12,7 +12,8 @@ function slice(startMark, endMark) {
   if (b < 0) throw new Error('抠不到终点: ' + endMark);
   return src.slice(a, b);
 }
-let reqSrc = slice('var REQUEST_TIMEOUT_MS = ', '  var api = {');
+// 从 isAuthFailure 一起抠：登录失效的判定本身也要测（第三百零一轮 F41：业务失败里带「无权限」被误判）
+let reqSrc = slice('function isAuthFailure(json) {', '  var api = {');
 
 // 第三十七轮起 AI 助手的代码在 assets/pages/ai-assistant.js 里（顶格）：这一段从那里抠 —— 它要在同一个作用域里替换掉内部用到的东西，
 // import 进来的模块换不掉，所以照第三十六轮 wiki-tabs-check 的做法从源码里抠同一段
@@ -338,6 +339,24 @@ async function rejects(p) { try { await p; return null; } catch (e) { return e; 
     setTimeout(() => (listeners.online || []).slice().forEach((f) => f()), 40);
   }), new Promise((r) => setTimeout(r, 1000))]);
   judge('断线接回在网还断着的时候失败了：等网回来再试，直到接上（原来只试一次，网回来之后一直停在那）', calls2 === offlineUntil, 'calls=' + calls2);
+
+  // ──「无权限」不是登录失效（第三百零一轮 F41）──
+  redirected = 0;
+  script(res(200, JSON.stringify({ code: 500, message: 'Notebook 不存在或无权限访问' })));
+  const biz = await rejects(mod.request('/ai/context?notebookId=9'));
+  judge('业务失败带「无权限」：不清会话、不跳登录页', biz && biz.auth !== true && redirected === 0,
+    'auth=' + (biz && biz.auth) + ' redirected=' + redirected);
+  redirected = 0;
+  // 后端真实回包（SecurityUtils / KnowledgeImageService）：不是「请先登录」—— 那句话线上从来不出现（复核提出）。
+  script(res(200, JSON.stringify({ code: 500, message: '未登录或登录状态已过期' })));
+  const authErr = await rejects(mod.request('/ai/messages'));
+  judge('真正的登录失效照旧跳登录页', authErr && authErr.auth === true && redirected === 1,
+    'auth=' + (authErr && authErr.auth) + ' redirected=' + redirected);
+  redirected = 0;
+  script(res(200, JSON.stringify({ code: 403, message: '没有权限' })));
+  const forbidden = await rejects(mod.request('/ai/messages'));
+  judge('响应体 code 403 也跳登录页', forbidden && forbidden.auth === true && redirected === 1,
+    'auth=' + (forbidden && forbidden.auth) + ' redirected=' + redirected);
 
   if (fail) { console.log(fail + ' 条红'); process.exit(1); }
   console.log('ALL-GREEN');

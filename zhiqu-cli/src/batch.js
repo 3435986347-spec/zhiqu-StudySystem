@@ -11,7 +11,9 @@
 // 所以 worktree 放在 .zhiqu/batch/ 下面：主 agent 碰不到它，每个子 agent 的根就是它自己。
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { childEnv, resolveOnPath } from './tools/exec.js';
 import { LocalTools } from './tools/local.js';
 import { WorkspaceSnapshots } from './snapshots.js';
 
@@ -76,16 +78,39 @@ export async function planBatch(ctx, instruction) {
   return parseUnits(text);
 }
 
+/**
+ * /batch 的 git 子进程环境：和命令行跑普通命令一样用最小环境（不继承 ZHIQU_TOKEN 等），
+ * 再关掉系统/用户 git 配置，别让仓库里的配置叫起别的程序（第三百零一轮 F62）。
+ */
+export function gitEnv(binary, cwd) {
+  return {
+    ...childEnv(binary, cwd),
+    GIT_CONFIG_GLOBAL: os.devNull,
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_OPTIONAL_LOCKS: '0',
+  };
+}
+
+function gitBinary() {
+  const git = resolveOnPath('git');
+  if (!git) throw new Error('找不到 git');
+  return git;
+}
+
 /** 这是不是一个能建 worktree 的仓库。 */
 export function repoCheck(root) {
+  let git;
+  try { git = gitBinary(); } catch { return { ok: false, error: '找不到 git，或者这里不是 git 仓库：/batch 要给每一件建一个 worktree' }; }
   try {
-    const out = execFileSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    const out = execFileSync(git, ['rev-parse', '--is-inside-work-tree'],
+      { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: gitEnv(git, root) });
     if (String(out).trim() !== 'true') return { ok: false, error: '这里不是 git 仓库：/batch 要给每一件建一个 worktree' };
   } catch {
     return { ok: false, error: '找不到 git，或者这里不是 git 仓库：/batch 要给每一件建一个 worktree' };
   }
   try {
-    execFileSync('git', ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+    execFileSync(git, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'],
+      { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], env: gitEnv(git, root) });
   } catch {
     return { ok: false, error: '这个仓库还没有提交过：worktree 是从某个提交开出来的，先提交一次' };
   }
@@ -110,7 +135,9 @@ export function addWorktree(root, name, index) {
   const branch = `zhiqu/batch-${index + 1}-${slug}`;
   const dir = path.join(root, BATCH_DIR, `${index + 1}-${slug}`);
   fs.mkdirSync(path.dirname(dir), { recursive: true });
-  execFileSync('git', ['worktree', 'add', '-b', branch, dir, 'HEAD'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+  const git = gitBinary();
+  execFileSync(git, ['worktree', 'add', '-b', branch, dir, 'HEAD'],
+    { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], env: gitEnv(git, root) });
   return { branch, dir };
 }
 
@@ -119,7 +146,9 @@ export function removeWorktrees(root, dirs) {
   const removed = [];
   for (const dir of dirs || []) {
     try {
-      execFileSync('git', ['worktree', 'remove', '--force', dir], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+      const git = gitBinary();
+      execFileSync(git, ['worktree', 'remove', '--force', dir],
+        { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], env: gitEnv(git, root) });
       removed.push(dir);
     } catch { /* 收不掉就留着，用户自己 git worktree remove */ }
   }

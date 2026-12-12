@@ -184,7 +184,7 @@ public class ChatRunHub {
          *
          * <p>重放和挂载在同一把锁里：中间插进来的事件要么在重放里、要么走直播，不会两头都漏。
          */
-        public synchronized Attach attach(SseEmitter emitter, long after) {
+        public synchronized Attach attach(SseEmitter emitter, long after, Runnable onDetach) {
             if (finished) {
                 return replayThenClose(emitter, after);
             }
@@ -213,9 +213,15 @@ public class ChatRunHub {
                 }
             }
             attached = emitter;
-            emitter.onCompletion(() -> detach(emitter));
-            emitter.onTimeout(() -> detach(emitter));
-            emitter.onError(e -> detach(emitter));
+            // 这个回调会顶掉调用方（AiRunController）注册的心跳收尾；把 onDetach 一起带上，
+            // 否则重连之后那颗心跳永远停不下来（第三百零一轮 F14）。
+            Runnable done = () -> {
+                detach(emitter);
+                if (onDetach != null) onDetach.run();
+            };
+            emitter.onCompletion(done);
+            emitter.onTimeout(done);
+            emitter.onError(e -> done.run());
             return Attach.LIVE;
         }
 
@@ -340,6 +346,12 @@ public class ChatRunHub {
             old.abort();
         }
         evictIfCrowded();
+        if (runs.size() > MAX_RUNS) {
+            // 全是还在跑的，清不掉：硬上限，拒掉这一轮，别让内存无界增长（第三百零一轮 F17）。
+            runs.remove(runId, run);
+            run.finish();
+            throw new com.zhiqu.common.BusinessException("服务器上同时进行的回答太多了，请稍后再试");
+        }
         return run;
     }
 
@@ -362,11 +374,16 @@ public class ChatRunHub {
      * 调用方应当让页面回去读消息列表。
      */
     public Attach attach(Long runId, SseEmitter emitter, long after) {
+        return attach(runId, emitter, after, null);
+    }
+
+    /** onDetach：连接结束时的收尾（重连时的 SSE 心跳靠它停）。 */
+    public Attach attach(Long runId, SseEmitter emitter, long after, Runnable onDetach) {
         LiveRun run = find(runId);
         if (run == null) {
             return Attach.GONE;
         }
-        return run.attach(emitter, after);
+        return run.attach(emitter, after, onDetach);
     }
 
     /**

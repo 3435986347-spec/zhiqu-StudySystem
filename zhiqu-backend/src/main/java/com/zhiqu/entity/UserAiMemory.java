@@ -11,6 +11,8 @@ public class UserAiMemory {
     @TableId(type = IdType.AUTO)
     private Long id;
     private Long userId;
+    // 明文镜像列迁移/清理时要能写成 null；默认 NOT_NULL 会整列跳过（第三百零一轮 F3/F10）。
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String memoryText;
     private String encryptedMemoryText;
     private String encryptionVersion;

@@ -390,6 +390,60 @@ class WorkspaceServiceTest {
         assertEquals(body, Files.readString(root.resolve("New.java")));
     }
 
+    /**
+     * 确认写盘时不能跟随旧的固定临时名软链（第三百零一轮 F21）。
+     * 旧实现用 &lt;目标&gt;.zhiqu-tmp；工作区里预置同名软链，Files.writeString 会写穿到工作区外。
+     */
+    @Test
+    void 确认写盘不跟随旧的固定临时名软链(@TempDir Path root) throws IOException {
+        Path outside = Files.createTempFile("zhiqu-victim", ".txt");
+        outside.toFile().deleteOnExit();
+        Files.writeString(outside, "ORIGINAL");
+        try {
+            Files.createSymbolicLink(root.resolve("New.java.zhiqu-tmp"), outside);
+        } catch (UnsupportedOperationException | IOException e) {
+            org.junit.jupiter.api.Assumptions.assumeTrue(false, "这台机器不能建软链：" + e.getMessage());
+        }
+        WorkspaceService service = writableAt(root);
+
+        service.write("New.java", "NEW\n", WorkspaceService.ABSENT);
+
+        assertEquals("ORIGINAL", Files.readString(outside),
+                "临时名软链被跟随，写到了工作区外");
+        assertEquals("NEW\n", Files.readString(root.resolve("New.java")),
+                "工作区里的目标没有写进去");
+    }
+
+    /** Java 确认写盘也不能写进 .git / .zhiqu（第三百零一轮 F30）。 */
+    @Test
+    void 不能写进git和zhiqu(@TempDir Path root) throws IOException {
+        Files.createDirectories(root.resolve(".git"));
+        Files.createDirectories(root.resolve(".zhiqu"));
+        WorkspaceService service = writableAt(root);
+        assertThrows(BusinessException.class, () -> service.checkWritable(".git/Main.java"),
+                ".git 里的文件必须拒");
+        assertThrows(BusinessException.class, () -> service.checkWritable(".zhiqu/Main.java"),
+                ".zhiqu 里的文件必须拒");
+        service.checkWritable("src/Main.java");   // 对照：普通文件不受影响
+    }
+
+    /** 写盘保留权限位（第三百零一轮 F61）：可执行脚本 0755 不能变成 0644。 */
+    @Test
+    void 写盘保留可执行位(@TempDir Path root) throws IOException {
+        Path script = root.resolve("run.sh");
+        Files.writeString(script, "#!/bin/sh\necho old\n");
+        java.util.Set<java.nio.file.attribute.PosixFilePermission> mode =
+                java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x");
+        try {
+            Files.setPosixFilePermissions(script, mode);
+        } catch (UnsupportedOperationException e) {
+            org.junit.jupiter.api.Assumptions.assumeTrue(false, "非 POSIX 文件系统没有权限位");
+        }
+        WorkspaceService service = writableAt(root);
+        service.write("run.sh", "#!/bin/sh\necho new\n", service.baselineOf("run.sh"));
+        assertEquals(mode, Files.getPosixFilePermissions(script), "写盘把可执行位弄丢了");
+    }
+
     /** 「新建」和「覆盖」是两件事：草稿说要新建，而文件已经被别人建出来了，要拒。 */
     @Test
     void 说好新建却已经存在要拒(@TempDir Path root) throws IOException {

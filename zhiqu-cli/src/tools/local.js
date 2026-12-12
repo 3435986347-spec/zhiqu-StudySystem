@@ -46,6 +46,32 @@ const SEARCH_STREAM_MAX_BYTES = 512 * 1024 * 1024;
 const CHUNK_BYTES = 1 << 20;
 
 /**
+ * 写临时文件的兄弟路径：随机名 + fs 的 wx（O_EXCL）打开。
+ * 第三百零一轮 F22/F61：原来用 `<目标>.zhiqu-tmp-<pid>`，沙箱里的 shell 能拿到宿主 pid 先建同名软链，
+ * 宿主随后 fs.writeFileSync 会跟着软链写到工作区外。随机名不可预测，wx 见到已存在（包括软链）直接失败。
+ */
+function tempSibling(abs) {
+  return `${abs}.zhiqu-tmp-${crypto.randomBytes(8).toString('hex')}`;
+}
+function writeTemp(abs, text) {
+  const tmp = tempSibling(abs);
+  try {
+    fs.writeFileSync(tmp, text, { flag: 'wx' });
+  } catch (e) {
+    // 写失败（磁盘满、权限）时把半截临时文件收掉；EEXIST 是别人预置的同名文件，不能删。
+    if (e.code !== 'EEXIST') {
+      try { fs.rmSync(tmp, { force: true }); } catch { /* 收不掉也不能盖住原错误 */ }
+    }
+    throw e;
+  }
+  return tmp;
+}
+/** 改已有的文件时保住它的权限位（可执行脚本 0755 不能变成 0644）。 */
+function keepMode(abs, tmp) {
+  try { fs.chmodSync(tmp, fs.statSync(abs).mode); } catch { /* 新文件没有旧权限可保；stat 失败也不挡写入 */ }
+}
+
+/**
  * 一段字节是什么（第十六轮）：
  *   binary —— 有 NUL，或一成以上是控制字符（图片改了个 .txt 的名字、数据库转储：原来读进来就是几千个乱码塞进模型的上下文）；
  *   utf8；
@@ -1207,9 +1233,9 @@ export class LocalTools {
       return { error: `${prep.rel} 在确认期间被改过了，没有写入。请重新读一遍再改。` };
     }
     fs.mkdirSync(path.dirname(prep.abs), { recursive: true });
-    const tmp = `${prep.abs}.zhiqu-tmp-${process.pid}`;
+    const tmp = writeTemp(prep.abs, prep.newText);
     try {
-      fs.writeFileSync(tmp, prep.newText);
+      keepMode(prep.abs, tmp);
       fs.renameSync(tmp, prep.abs);      // 临时文件 + 改名：中途失败不会留下半截源码
     } finally {
       try { fs.rmSync(tmp, { force: true }); } catch { /* 已经改名走了 */ }
@@ -1331,12 +1357,12 @@ export class LocalTools {
       for (const w of prep.writes) {
         const made = fs.mkdirSync(path.dirname(w.abs), { recursive: true });
         if (made) madeDirs.push(made);
-        const tmp = `${w.abs}.zhiqu-tmp-${process.pid}`;
+        const tmp = writeTemp(w.abs, w.newText);
         temps.push(tmp);
-        fs.writeFileSync(tmp, w.newText);
       }
       prep.writes.forEach((w, i) => {
         const backup = fs.existsSync(w.abs) ? fs.readFileSync(w.abs) : null;
+        keepMode(w.abs, temps[i]);
         fs.renameSync(temps[i], w.abs);
         renamed.push({ w, backup });
       });
@@ -1392,8 +1418,20 @@ export class LocalTools {
   commitDelete(prep) {
     const now = fs.existsSync(prep.abs) ? sha(fs.readFileSync(prep.abs)) : null;
     if (now !== prep.baseline) return { error: `${prep.rel} 在确认期间被改过了，没有删除。请重新读一遍再决定。` };
+    // 回收站必须在工作区里：.zhiqu 可能是软链（用户自己建的，或仓库里带的），
+    // 直接往 .zhiqu/trash 挪会把文件移出工作区（第三百零一轮 F28）。指向外面时宁可不删。
+    const zhiquDir = path.join(this.root, '.zhiqu');
+    let trashBase = zhiquDir;
+    try {
+      const rootReal = fs.realpathSync(this.root);
+      const zhiquReal = fs.realpathSync(zhiquDir);
+      const inside = zhiquReal === rootReal || zhiquReal.startsWith(rootReal.endsWith(path.sep) ? rootReal : rootReal + path.sep);
+      if (!inside) return { error: '.zhiqu 是指向工作区外的软链，回收站不可用；没有删除。' };
+      if (!fs.statSync(zhiquReal).isDirectory()) return { error: '.zhiqu 不是目录，回收站不可用；没有删除。' };
+      trashBase = zhiquReal;
+    } catch { /* .zhiqu 还不存在：下面 mkdir 会建一个真的 */ }
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const trashed = path.join(this.root, '.zhiqu', 'trash', stamp, ...prep.rel.split('/'));
+    const trashed = path.join(trashBase, 'trash', stamp, ...prep.rel.split('/'));
     fs.mkdirSync(path.dirname(trashed), { recursive: true });
     fs.renameSync(prep.abs, trashed);   // 同一个卷里改名：不是抹掉，挪回来就恢复
     this.known.delete(prep.rel);

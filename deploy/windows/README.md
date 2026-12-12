@@ -482,7 +482,7 @@ Test-NetConnection 服务器IP -Port 443
 
 ```powershell
 cd C:\zhiqu
-java -jar .\zhiqu-backend-0.0.1-SNAPSHOT.jar --spring.config.location=file:./application-prod.yml
+java -jar .\zhiqu-backend-0.0.1-SNAPSHOT.jar --spring.config.location=file:./application-prod.yml --spring.profiles.active=prod
 ```
 
 看到：

@@ -138,10 +138,26 @@ final class Updater: NSObject {
                   let release = UpdateCheck.release(from: data, server: self.server),
                   UpdateCheck.isNewer(release.version, than: self.current) else { return }
             DispatchQueue.main.async {
-                // 正在下载 / 等重启时不要被下一次轮询盖回去
-                if case .idle = self.phase { self.phase = .available(release) }
+                // 正在下载 / 等重启时不要被下一次轮询盖回去；但 idle / 已有一个可更新 / 上次失败
+                // 都要能换成新的清单 —— 原来只认 idle，用户跳过或下载失败后状态卡在那里，
+                // 新版本永远不会再提示（第三百零一轮 F64）。
+                switch self.phase {
+                case .idle, .available, .failed:
+                    self.phase = .available(release)
+                default:
+                    break
+                }
             }
         }.resume()
+    }
+
+    /// 用户点了「× 这个版本不再提示」：把状态收回 idle，下一次轮询才能拿到新版本（第三百零一轮 F64）。
+    func dismiss() {
+        if case .downloading = phase { return }
+        if case .installing = phase { return }
+        pending = nil
+        dmg = nil
+        phase = .idle
     }
 
     /// 用户点了那颗胶囊：开始下载
@@ -278,7 +294,8 @@ extension Updater: URLSessionDownloadDelegate {
             let sum = (try? UpdateCheck.sha256(of: kept)) ?? ""
             DispatchQueue.main.async {
                 guard let release = self.pending else { return }
-                if !release.sha256.isEmpty && sum != release.sha256 {
+                // 空 sha 不能当成「不用校验」：服务器漏了字段时也要拒绝（第三百零一轮 F73，Windows 已经这么做）。
+                if release.sha256.isEmpty || sum != release.sha256 {
                     try? FileManager.default.removeItem(at: kept)
                     self.phase = .failed("下载的包和服务器上的对不上（sha256），没有安装。")
                     return

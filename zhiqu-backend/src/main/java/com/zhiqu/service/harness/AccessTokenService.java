@@ -163,6 +163,18 @@ public class AccessTokenService {
         return rows;
     }
 
+    /**
+     * 吊销这个人的全部个人访问令牌（改密码 / 管理员重置密码 / 禁用账号时，第三百零一轮 F2）。
+     * 会话 JWT 走 token_epoch，zqp_ 不看 epoch，只能在这里一起撤。
+     */
+    public void revokeAll(Long userId) {
+        mapper.update(null, new LambdaUpdateWrapper<UserAccessToken>()
+                .eq(UserAccessToken::getUserId, userId)
+                .isNull(UserAccessToken::getRevokedAt)
+                .set(UserAccessToken::getRevokedAt, LocalDateTime.now()));
+        lastTouched.clear();
+    }
+
     /** 撤销。按「id + 本人」更新 —— 别人的令牌 id 撤不动，也不告诉你它存不存在。 */
     public void revoke(Long userId, Long id) {
         int n = mapper.update(null, new LambdaUpdateWrapper<UserAccessToken>()

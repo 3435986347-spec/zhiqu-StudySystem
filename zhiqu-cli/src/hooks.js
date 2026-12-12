@@ -2,7 +2,7 @@
 // 用户级写在 ~/.zhiqu/config.json，这个项目的写在 .zhiqu/settings.json —— 项目这份要先 zhiqu trust 才跑。
 // 脚本从 stdin 读一行 JSON（tool_name、tool_input、tool_output），不继承令牌。
 // 退出码 2，或者 stdout 的 JSON 里 permissionDecision 是 deny：这一次工具不执行。
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -78,9 +78,16 @@ function runCommand(command, payload, { root, platform = process.platform, env =
     let child;
     let out = '';
     let err = '';
+    let settled = false;
     const take = (buf, chunk) => {
       const next = buf + chunk.toString();
       return next.length > 8000 ? next.slice(next.length - 8000) : next;
+    };
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
     };
     try {
       child = spawn(shell, args, {
@@ -88,16 +95,28 @@ function runCommand(command, payload, { root, platform = process.platform, env =
         env: hookEnv(env),
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
+        detached: platform !== 'win32',   // POSIX：自成进程组，超时可以连孙子一起杀
       });
     } catch (e) {
       resolve({ code: -1, out: '', err: e.message });
       return;
     }
-    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* 已经退出 */ } }, HOOK_MS);
+    const timer = setTimeout(() => {
+      // 只 kill 直接子进程时，hook 里起的后台进程还攥着 stdout/stderr，close 永远不来，
+      // 整个 CLI 挂死（第三百零一轮 G2）。POSIX 杀进程组，Windows 用 taskkill /T。
+      try {
+        if (platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+        else process.kill(-child.pid, 'SIGKILL');
+      } catch {
+        try { child.kill('SIGKILL'); } catch { /* 已经退出 */ }
+      }
+      // close 可能还是不来（孙进程已被别人接管/句柄没关）：给一次兜底，不让调用方永远等。
+      setTimeout(() => finish({ code: -1, out, err: `${err}\n（hook 超过 ${HOOK_MS}ms，已结束）` }), 1000);
+    }, HOOK_MS);
     child.stdout.on('data', (d) => { out = take(out, d); });
     child.stderr.on('data', (d) => { err = take(err, d); });
-    child.on('error', (e) => { clearTimeout(timer); resolve({ code: -1, out, err: err + e.message }); });
-    child.on('close', (code) => { clearTimeout(timer); resolve({ code: code == null ? -1 : code, out, err }); });
+    child.on('error', (e) => finish({ code: -1, out, err: err + e.message }));
+    child.on('close', (code) => finish({ code: code == null ? -1 : code, out, err }));
     try { child.stdin.end(JSON.stringify(payload)); } catch { /* 管道已经关了 */ }
   });
 }

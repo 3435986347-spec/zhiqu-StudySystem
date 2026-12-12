@@ -383,12 +383,22 @@ export async function serveDir(root, { probe = false } = {}) {
     if (!inside(realRoot, target)) { res.writeHead(403); res.end(); return; }
     fs.stat(target, (err, st) => {
       const file = !err && st.isDirectory() ? path.join(target, 'index.html') : target;
-      fs.readFile(file, (e, buf) => {
-        if (e) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('找不到这个文件'); return; }
-        const isHtml = /\.html?$/i.test(file);
-        const out = probe && isHtml ? Buffer.from(injectProbe(buf.toString('utf8')), 'utf8') : buf;
-        res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' });
-        res.end(req.method === 'HEAD' ? undefined : out);
+      // 词法前缀不够：工作区里可以有软链（恶意仓库提交，或模型用 shell 建的）。
+      // 真正读之前把最终路径 realpath 一遍，再判一次在工作区里（第三百零一轮 F57）。
+      fs.realpath(file, (re, real) => {
+        if (re || !inside(realRoot, real)) {
+          const code = re ? 404 : 403;
+          res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end(re ? '找不到这个文件' : '只能读工作区里的文件');
+          return;
+        }
+        fs.readFile(real, (e, buf) => {
+          if (e) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('找不到这个文件'); return; }
+          const isHtml = /\.html?$/i.test(file);
+          const out = probe && isHtml ? Buffer.from(injectProbe(buf.toString('utf8')), 'utf8') : buf;
+          res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+          res.end(req.method === 'HEAD' ? undefined : out);
+        });
       });
     });
   });
