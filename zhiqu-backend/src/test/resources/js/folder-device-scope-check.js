@@ -38,10 +38,12 @@ function fixture({ desktop = true, folders = ['/proj/mine'], notebooks = [], sto
   // 外壳授权过（能跑命令）的文件夹；侧栏 folders 还会多出只能读历史记录的那些
   const runnable = (authorized || folders).slice();
   const input = genericNode();
+  // 模型下拉：paintModelButton 读它的 options（第二百九十四轮起就有）
+  const modelSel = Object.assign(genericNode(), { options: [], selectedIndex: 0 });
   const ctx = vm.createContext({
     console, Date, Promise, JSON, Math, Number, String, Array, Object, RegExp,
     setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
-    document: { createElement: () => genericNode(), addEventListener() {}, querySelector: () => null, activeElement: null },
+    document: { createElement: () => genericNode(), addEventListener() {}, querySelector: () => null, getElementById: () => null, activeElement: null },
     window: desktop ? {
       webkit: {
         messageHandlers: {
@@ -82,7 +84,7 @@ function fixture({ desktop = true, folders = ['/proj/mine'], notebooks = [], sto
   vm.runInContext(src, ctx);
   ctx.bind({
     state,
-    $: (q) => q === '#zq-local-chats' ? {} : q === '#zq-draft' ? input : genericNode(),
+    $: (q) => q === '#zq-local-chats' ? {} : q === '#zq-draft' ? input : q === '#zq-model' ? modelSel : genericNode(),
     $all: () => [], esc: (v) => String(v), icon: () => '', nowMs: () => 0,
     safe: async (_name, fn) => fn(), toast: (message) => calls.toast = message, drafts: { clearIf() {} },
     api: {
