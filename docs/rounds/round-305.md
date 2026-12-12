@@ -27,6 +27,7 @@
 
 - `origin/master` = `a7676fb5`；后端/网页已部署（2026-12-12 22:19 左右重启）；`/api/harness/meta` 的 `cliLatest` 仍是 1.4.6；`/api/desktop/downloads` 的 macOS 是 **2.0.7**、sha256 `14adadbb…0cd2`，包里是带 plan 档 no-shell 的 CLI 1.4.6。
 - 线上已核对：`dashboard.html` / `service-worker.js` 是 `20261212-r305`；`planWait` / `applyPlanTier` / 「计划等待批准」/ 右栏 `overflow-y:auto` / 正文 `overflow-y:auto` 都在新资源里。
+- **服务端补一刀（`04098c05`，23:15 左右再次部署）**：在服务器的 `zhiqu_db` 里找到「计划窗口测试」对话（notebook 50 / conversation 103），runs 55–59 的日志都是 `BusinessException: 问题编号不连续`。原因是 `DecisionPort` 只认 `ask_user` 的 `q1/o1`，而 `exit_plan_mode` 交上来的计划问题是 `plan / auto / ask / revise`，后端把计划问题拒了，宿主收不到答案就结束。现在 `DecisionPort` 单独识别 `plan` 问题：正文最长 200000 字、选项固定 auto/ask/revise（旧宿主少自动档时补上）；新增 `DecisionPortTest` 计划问题用例，`JsCodeAgentTest` / `DecisionTest` 全绿，已部署到线上后端。
 
 ## 还没做的
 
