@@ -41,7 +41,11 @@
 - 命令行 `node --test test/cli-surface.test.js test/claude-parity.test.js` 83/83 绿；`test/selfupdate.test.js` 15/15 绿（版本号从 `package.json` 读，不写死）。全量 `npm test` 后台还在跑，这一轮没等到结果。
 - 预览里拍过空态和有字态两张图给用户看；空态没有发送键，有字才露箭头，项目条不在。
 
-## 没做的 / 下一轮
+## 收口
 
-- 没有提交、没有部署、没有发 npm、没有重打桌面应用。网页改动部署后生效；桌面外壳没改，不用重打包。
-- 命令行全量 `npm test` 还在后台跑，结果出来再补。
+- 提交 `fc87bf1f`（第三百零一轮）已推 `origin/master`；npm 1.4.5 由用户发布。
+- macOS 桌面 2.0.4 已打包（`.app` 110M / `.dmg` 41M，ad-hoc 签名），上传到服务器 `data/downloads`；`/api/desktop/downloads` 返回 version 2.0.4、size 42732800、sha256 `3b6ef2d1…f12e2553`，与本地一致。`DesktopPackageSkillsTest` 1/1。
+- 后端已部署（`deploy-from-dev.sh`）：服务 `active`，`/api/harness/meta` 的 `cliLatest` 1.4.5，服务端 `deploy/zhiqu-cli/package.json` 1.4.5，线上 `service-worker.js` 令牌 `20261212-r301`，`assets/pages/ai-assistant.js` 里有 `chatFolderOfCurrent`。
+- 判据：网页相关 62 项、CLI 定向 83 + `selfupdate` 15、桌面包 1/1 绿。全量 `npm test` 和另一个全量同时跑时卡住（40 分钟没进展），手动停掉；没有拿到全量结果。评测工具组 2 条**既存**红（ruler 题数 15 → 实际 18；repository-worker 的 fixture 用例），与这一轮改动无关，没有修。
+- 后端全量没跑（Docker 没开）；这一轮只改静态资源和测试，没有 Java 主代码。
+- Windows 安装包没打（要在 Windows 机器上跑 `package-windows-native.ps1`）；Windows 应用打开的是线上网页，网页改动已生效，但包里自带的本机 CLI 要重打才更新。
