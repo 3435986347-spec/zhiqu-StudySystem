@@ -17,7 +17,7 @@ OUT="$ROOT/build/desktop-native"
 NAME="知趣象限"
 # 默认值要是「最新已发布版本的下一个补丁」：原来停在 1.7.0，不带参数打出来的包
 # 会被线上当成更旧的版本，谁都不会收到更新（第三百零一轮 F70）。发布时仍建议显式传版本。
-VERSION="${1:-2.0.6}"
+VERSION="${1:-2.0.7}"
 BUNDLE_ID="com.zhiqu.quadrant"
 
 # 不直接搬 PATH 上的 Homebrew node：它可能依赖 libnode / OpenSSL / ICU，离开本机就缺库。

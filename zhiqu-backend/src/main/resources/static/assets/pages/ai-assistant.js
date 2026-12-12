@@ -3591,19 +3591,22 @@ function restoreLiveTurn() {
   if (live && live.sameNb && live.sameNb()) state.messages = mergeRunningMessages(state.messages);
   else if (!live) pumpSendQueue();
 }
-function syncTurnUi() {
+function syncTurnUi(viewOverride) {
   var st = currentTurn();
+  var view = viewOverride || currentDecision();
+  var planWait = isPlanDecision(view);
   state.aiSending = !!st;
   state.streamAbort = st && st.abort || null;
   var button = $('#zq-send');
   if (button) {
-    button.classList.toggle('is-busy', !!st);
-    button.setAttribute('aria-label', st ? '生成中（发送 = 补充给这一轮）' : '发送（回车）');
+    // 计划在等用户批准时模型没有在生成：不要再转圈，也不要把发送说成「生成中」。
+    button.classList.toggle('is-busy', !!st && !planWait);
+    button.setAttribute('aria-label', !st ? '发送（回车）' : planWait ? '计划等待批准' : '生成中（发送 = 补充给这一轮）');
   }
   // 本机代码模式原来没有停止入口：唯一的 stop 调用是「0 = 不限」时永远不触发的旧定时器（第三百零一轮 F72）。
   var stop = $('#zq-stop');
   if (stop) stop.hidden = !(st && st.desktopInfo);
-  renderDecision();
+  renderDecision(viewOverride);
 }
 function stopDesktopTurn() {
   var st = currentTurn();
@@ -3714,18 +3717,18 @@ function currentDecision() {
 function receiveDecision(st, data) {
   var view = createDecisionView(st.runId, st.nb, data, st.localChat);
   decisionRuns[String(st.runId)] = view;
-  if (st.sameNb()) renderDecision();
+  if (st.sameNb()) syncTurnUi(view);
 }
 
 function resolveDecision(st, data) {
   var key = String(st.runId), view = decisionRuns[key];
   if (view && String(data.decisionId || '') === view.decisionId) delete decisionRuns[key];
-  if (st.sameNb()) renderDecision();
+  if (st.sameNb()) syncTurnUi();
 }
 
 function clearDecision(st) {
   delete decisionRuns[String(st.runId)];
-  if (st.sameNb()) renderDecision();
+  if (st.sameNb()) syncTurnUi();
 }
 
 function isPlanDecision(view) {
@@ -3761,12 +3764,12 @@ function planCardActions(view) {
   // 旧宿主只有两项时也给出这一套：编号就是宿主认识的 auto / ask / revise。
   return reject + revise + ask + auto;
 }
-function renderDecision() {
+function renderDecision(viewOverride) {
   var panel = $('#zq-decision');
   var planHost = $('#zq-plan-panel');
   var planCard = $('#zq-plan-card');
   if (!panel) return;
-  var view = currentDecision();
+  var view = viewOverride || currentDecision();
   var plan = isPlanDecision(view);
   if (planHost) {
     planHost.hidden = !plan;
@@ -3889,14 +3892,14 @@ function bindOneDecisionPanel(panel) {
         side.classList.remove('zq-collapsed');
         if (side.scrollIntoView) side.scrollIntoView({ block: 'nearest' });
       }
-      renderDecision();
+      syncTurnUi(view);
       return;
     }
     if (event.target.closest('[data-plan-collapse]')) {
       view.planPaneOpened = false;
       var pane = document.querySelector('[data-zq-collapse="right"]');
       if (pane) pane.classList.add('zq-collapsed');
-      renderDecision();
+      syncTurnUi(view);
       return;
     }
     var cancel = event.target.closest('[data-decision-cancel]');
@@ -3911,7 +3914,7 @@ function bindOneDecisionPanel(panel) {
         } catch (e) { /* 外壳不在 */ }
       }
       delete decisionRuns[String(view.runId)];
-      renderDecision();
+      syncTurnUi();
       toast('已停止这一轮');
       return;
     }
@@ -3965,6 +3968,19 @@ function bindOneDecisionPanel(panel) {
   });
 }
 
+/** 计划被接受后把页面左下角的档位一起换掉：auto → EXEC，ask → WRITE；下一轮 level 也跟着走。 */
+function applyPlanTier(answer) {
+  var id = answer && answer.optionId;
+  if (id !== 'auto' && id !== 'ask') return;
+  if (!wsStatus) return;
+  var mode = id === 'auto' ? 'EXEC' : 'WRITE';
+  if ((wsStatus.selectedMode || 'OFF') === mode) return;
+  var root = wsStatus.selectedRoot || '';
+  wsStatus = Object.assign({}, wsStatus, { selectedMode: mode });
+  paintWorkspaceChoice();
+  switchWorkspace(mode, root, true);
+}
+
 async function submitDecision(view) {
   if (!decisionComplete(view) || view.submitting) return;
   view.submitting = true;
@@ -3978,7 +3994,7 @@ async function submitDecision(view) {
     view.submitSeq += 1;
     view.submitting = false;
     view.error = '本机代码助手没有回应，计划还在这里；可以再点一次，或点「停止这一轮」';
-    renderDecision();
+    renderDecision(view);
   }, DECISION_SUBMIT_TIMEOUT_MS);
   try {
     var payload = decisionPayload(view);
@@ -3989,16 +4005,17 @@ async function submitDecision(view) {
     if (!result || result.accepted !== true) {
       view.submitting = false;
       view.error = result && result.error || '这批问题已经失效，请等当前回答结束';
-      renderDecision();
+      renderDecision(view);
       return;
     }
+    if (isPlanDecision(view)) applyPlanTier(view.answers[view.questions[0].id]);
     delete decisionRuns[String(view.runId)];
-    renderDecision();
+    syncTurnUi();
   } catch (e) {
     if (view.submitSeq !== seq) return;
     view.submitting = false;
     view.error = '答案没有确认提交，请检查网络后重试';
-    renderDecision();
+    renderDecision(view);
   } finally {
     clearTimeout(timer);
   }

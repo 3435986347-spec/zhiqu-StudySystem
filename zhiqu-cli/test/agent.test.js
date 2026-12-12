@@ -38,6 +38,18 @@ test('plan 档只下发读 / 搜 / 查（含远程只读）和 exit_plan_mode；
   }
 });
 
+test('plan 档即使有沙箱也不给 shell：计划只读、搜、查，不许用命令写计划文件（第三百零五轮）', () => {
+  const ctx = makeCtx({ mode: 'plan' });
+  ctx.local = { sandbox: { kind: 'seatbelt' }, allowedTools: null };
+  const plan = names(ctx);
+  assert.ok(!plan.includes('shell') && !plan.includes('run_command'), plan.join(','));
+  assert.ok(plan.includes('exit_plan_mode'), plan.join(','));
+  assert.match(MODE_NOW_TEXT(), /不要为了写计划去跑 shell/);
+});
+function MODE_NOW_TEXT() {
+  return fs.readFileSync(new URL('../src/agent.js', import.meta.url), 'utf8');
+}
+
 test('auto：写文件不问，写完再汇报', async () => {
   const ctx = makeCtx({ replies: [{ calls: [{ name: 'write_file', args: { path: 'a.js', content: 'x\n' } }] }, { text: '写好了 a.js' }] });
   const r = await runTurn(ctx, '写个 a.js');

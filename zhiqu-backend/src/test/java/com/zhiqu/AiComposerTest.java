@@ -168,9 +168,10 @@ class AiComposerTest {
                 "发送时没有换成「生成中」的样子");
         assertFalse(send.contains("sendButton.disabled = true"), "生成中把发送键禁掉了 —— 那样就没法排队发下一条");
         assertTrue(send.contains("endTurn(st)"), "收尾没有解除这一轮的生成状态");
-        String sync = SourceText.functionBody(js, "function syncTurnUi()");
-        assertTrue(sync.contains("button.classList.toggle('is-busy', !!st)") && sync.contains("生成中（发送 = 补充给这一轮）")
-                && sync.contains("发送（回车）"), "发送键没有根据当前会话而不是后台旧会话同步状态");
+        String sync = SourceText.functionBody(js, "function syncTurnUi(viewOverride)");
+        assertTrue(sync.contains("var planWait = isPlanDecision(view)") && sync.contains("button.classList.toggle('is-busy', !!st && !planWait)")
+                && sync.contains("计划等待批准") && sync.contains("生成中（发送 = 补充给这一轮）") && sync.contains("发送（回车）"),
+                "计划等待时还在转圈，或者发送键没有根据当前会话同步状态");
         assertFalse(send.contains("sendButton.textContent"), "又往发送键里写字了 —— 会把箭头图标冲掉");
         String css = css();
         assertEquals("display:none;", rule(css, ".zq-send.is-busy .zq-icon"), "发送中箭头没有藏起来");
@@ -387,13 +388,17 @@ class AiComposerTest {
         assertTrue(html.contains("id=\"zq-plan-card\"") && html.contains("id=\"zq-plan-panel\""), "计划卡片或右侧计划栏不在页面上");
         assertTrue(css.contains(".zq-plan-proposal{") && css.contains(".zq-plan-card-body{") && css.contains(".zq-plan-proposal.is-pane-open .zq-plan-card-body{display:none;}") && css.contains(".zq-plan-action{") && css.contains(".zq-plan-split{") && css.contains(".zq-plan-mode-menu{") && css.contains(".zq-plan-action.is-primary{"),
                 "计划提案卡 / 可滚动正文 / 展开收起 / 全宽按钮 / 接受按钮的渐变没有样式");
-        assertTrue(css.contains(".zq-plan-prose .zq-md h1{font-size:var(--zq-fs-prose-h2)") && css.contains(".zq-plan-body{flex:1;min-height:0;overflow:auto;"),
+        assertTrue(css.contains(".zq-plan-prose .zq-md h1{font-size:var(--zq-fs-prose-h2)") && css.contains(".zq-plan-body{flex:1;min-height:0;overflow-y:auto;"),
                 "右侧计划正文还是小字、死高度（没有照 Claude 的 Plan 窗格）");
         assertTrue(js.contains("AI 提出了一个计划") && js.contains("继续改计划") && js.contains("接受并使用自动模式")
                         && js.contains("data-plan-open") && js.contains("data-plan-collapse") && js.contains("data-plan-more") && js.contains("zq-plan-mode-menu") && js.contains("is-primary"),
                 "计划提案卡不是 Claude 的四个动作 / 打开计划");
         assertTrue(js.contains("DECISION_SUBMIT_TIMEOUT_MS") && js.contains("data-decision-cancel") && js.contains("panel.dataset.decisionRun"),
                 "计划答案没有回音时没有超时 / 拒绝出口，或者面板没有按 run 找回视图（按钮点不了）");
+        assertTrue(js.contains("applyPlanTier") && js.contains("id === 'auto' ? 'EXEC' : 'WRITE'"),
+                "接受计划后没有把左下角档位改成 auto / manual");
+        assertTrue(css.contains(".zq-ai-side[data-zq-collapse=\"right\"]{flex:0 0 clamp(360px,34vw,620px);min-height:0;") && css.contains(".zq-plan-body{flex:1;min-height:0;overflow-y:auto;"),
+                "右侧计划窗格没有明确的可滚动高度");
         assertTrue(html.contains("<span data-zq-icon=\"stop\"></span>"), "停止键不是 Claude 的实心方块");
     }
 }

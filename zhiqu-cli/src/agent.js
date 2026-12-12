@@ -212,7 +212,8 @@ export function toolset(ctx) {
   // 子 agent 也给（第一百二十六轮，用户定的：子 agent 能跑命令；但它停下之前，它自己起的后台命令要先停下 —— 见 subagents.js 的 settle）
   // 撤回草稿（第一百五十六轮）：只有草稿模式有草稿，按 allowedTools 认 —— 下发的和能执行的同一份清单
   if (allowed && allowed.has('discard_draft') && !plan) for (const t of draftSchemas()) out.push({ schema: t, kind: 'local' });
-  if (sandboxed) for (const t of shellSchemas({ background: offeredBackground(ctx), preview: !plan && ctx.local && !ctx.local.hosted && ctx.local.chrome, direct: ctx.local.sandbox.kind === 'direct-windows' })) out.push({ schema: t, kind: 'local' });
+  // plan 档连只读 shell 也不给：计划只要读 / 搜 / 查，模型不该为了写计划去跑命令或重定向写文件（第三百零五轮）。
+  if (sandboxed && !plan) for (const t of shellSchemas({ background: offeredBackground(ctx), preview: ctx.local && !ctx.local.hosted && ctx.local.chrome, direct: ctx.local.sandbox.kind === 'direct-windows' })) out.push({ schema: t, kind: 'local' });
   // 预览截图（第一百三十四轮）：只在宿主机这一份给 —— 服务器 / 桌面后端那份（hosted）跑不了浏览器。
   // plan 档不给：它要起浏览器，是「动手」不是「想一想」。
   if (!plan && ctx.local && !ctx.local.hosted && ctx.local.chrome) {
@@ -292,7 +293,7 @@ export function announceEnvChange(ctx) {
   return lines.length > 0;
 }
 const MODE_NOW = {
-  plan: 'plan（只读）：只能读、搜、查，不能写文件；想清楚之后用 exit_plan_mode 提交计划',
+  plan: 'plan（只读）：只能读、搜、查，不能写文件，也不要为了写计划去跑 shell；用户要计划时先把完整计划放进 exit_plan_mode 的 plan 参数，不要创建 .md 计划文件',
   ask: 'ask（逐个确认）：写文件、跑命令会先问用户',
   auto: 'auto（全自动）：写文件、跑命令不再逐个问',
   'exec-read': 'exec（只读，没有人在看）：改不了文件',
