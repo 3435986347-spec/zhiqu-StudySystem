@@ -6,11 +6,11 @@
   <title>AI 助手 - 知趣·象限 AI 办公助手</title>
   <script>(function(){try{var h=document.documentElement,t=localStorage.getItem('zq.theme'),d=t==='dark'||(t!=='light'&&!!window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);h.setAttribute('data-zq-mode',d?'dark':'light');h.setAttribute('data-zq-accent',localStorage.getItem('zq.accent')==='gold'?'gold':'mono');}catch(e){}})();</script>
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="icon" type="image/png" href="assets/icons/icon-192.png?v=20261211-r306" sizes="192x192">
-  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=20261211-r306">
-  <link rel="manifest" href="manifest.json?v=20261211-r306">
+  <link rel="icon" type="image/png" href="assets/icons/icon-192.png?v=20261212-r301" sizes="192x192">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=20261212-r301">
+  <link rel="manifest" href="manifest.json?v=20261212-r301">
   <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0B0B0C" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="assets/zhiqu-ui.css?v=20261211-r306">
+  <link rel="stylesheet" href="assets/zhiqu-ui.css?v=20261212-r301">
 </head>
 <body>
   <div class="zq-app">
@@ -83,15 +83,20 @@
                   <div id="zq-attachments" class="zq-ai-attachments" hidden></div>
                   <!-- 上下文占用（第二百六十五轮）：点输入框下面那个按钮向上拉起；一条按类别分色的长条 + 每类的 token 数和占比 -->
                   <div id="zq-ctx-panel" class="zq-ctx-panel" role="dialog" aria-label="上下文占用" hidden></div>
-                  <!-- textarea 而不是 input：单独回车要能换行，而 input 装不下换行符。两行起，输入变长由 JS 自适应到 200px 封顶。 -->
-                  <div class="zq-draft-wrap">
-                    <!-- 命令面板只在桌面应用里打开（第一百三十一轮）。网页上打 / 就是一句话。上色靠后面这层。 -->
-                    <div id="zq-slash-menu" class="zq-slash-menu" role="listbox" aria-label="命令" hidden></div>
-                    <div id="zq-draft-mirror" class="zq-draft-mirror" aria-hidden="true"></div>
-                    <textarea id="zq-draft" rows="2" aria-label="给 AI 发消息" placeholder="今天想先处理什么？"></textarea>
+                  <!-- 输入行（第三百零一轮，照 Claude）：左边一个圆形「+」（上传），中间是输入，右边是发送箭头；
+                       模型 / 档位 / 上下文收在框下面那一条状态行里，框里不再排一排按钮。 -->
+                  <div class="zq-composer-box">
+                    <button id="zq-chat-upload" type="button" class="zq-composer-plus" title="上传文件（也可以拖进来、直接粘贴）" aria-label="上传文件"><span data-zq-icon="plus"></span></button>
+                    <!-- textarea 而不是 input：单独回车要能换行，而 input 装不下换行符。两行起，输入变长由 JS 自适应到 200px 封顶。 -->
+                    <div class="zq-draft-wrap">
+                      <!-- 命令面板只在桌面应用里打开（第一百三十一轮）。网页上打 / 就是一句话。上色靠后面这层。 -->
+                      <div id="zq-slash-menu" class="zq-slash-menu" role="listbox" aria-label="命令" hidden></div>
+                      <div id="zq-draft-mirror" class="zq-draft-mirror" aria-hidden="true"></div>
+                      <textarea id="zq-draft" rows="2" aria-label="给 AI 发消息" placeholder="今天想先处理什么？"></textarea>
+                    </div>
+                    <button id="zq-send" type="button" class="zq-send" aria-label="发送（回车）" title="发送（回车）"><span data-zq-icon="arrow-up"></span></button>
                   </div>
                   <div class="zq-composer-bar">
-                    <button id="zq-chat-upload" type="button" class="zq-composer-icon" title="上传文件（也可以拖进来、直接粘贴）" aria-label="上传文件"><span data-zq-icon="paperclip"></span></button>
                     <!-- 档位：按钮显示当前这一档，点开向上拉起面板（第一百零五轮；面板贴着自己的按钮，第一百零八轮） -->
                     <div id="zq-tier-pick" class="zq-tier-pick" hidden>
                       <button id="zq-tier" type="button" class="zq-chip zq-tier" aria-haspopup="menu" aria-expanded="false" aria-label="代码工作区的档位"><span id="zq-tier-name">未开启</span><span data-zq-icon="chevron-down"></span></button>
@@ -111,7 +116,6 @@
                       <div id="zq-model-menu" class="zq-tier-menu" role="menu" aria-label="模型" hidden></div>
                       <select id="zq-model" class="zq-select zq-composer-model" aria-label="模型" tabindex="-1"><option value="">默认模型</option></select>
                     </div>
-                    <button id="zq-send" type="button" class="zq-send" aria-label="发送（⌘/Ctrl + 回车）" title="发送（⌘/Ctrl + 回车）"><span data-zq-icon="arrow-up"></span></button>
                   </div>
                 </div>
               </div>
@@ -137,7 +141,7 @@
     </main>
   </div>
 
-  <script src="assets/zhiqu-ui.js?v=20261211-r306"></script>
-  <script src="assets/zhiqu-api.js?v=20261211-r306"></script>
+  <script src="assets/zhiqu-ui.js?v=20261212-r301"></script>
+  <script src="assets/zhiqu-api.js?v=20261212-r301"></script>
 </body>
 </html>

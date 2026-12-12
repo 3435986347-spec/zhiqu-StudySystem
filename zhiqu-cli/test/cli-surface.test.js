@@ -133,6 +133,17 @@ test('底部状态行：一直贴在输入框下面（档位、模型、上下�
   ui.close();
 });
 
+test('输入框空着时显示灰色占位「输入 / 查看命令」，打字后消失（第三百零一轮，照 Claude）', async () => {
+  const { ui, vt, input } = tty(80, { composer: true });
+  ui.askComposer();
+  await tick();
+  assert.ok(vt.lines().join('\n').includes('输入 / 查看命令'), vt.lines().join('\n'));
+  input.write('n');
+  await tick(); await tick(); await tick();
+  assert.ok(!vt.lines().join('\n').includes('输入 / 查看命令'), '打字后占位文字还在');
+  ui.close();
+});
+
 test('用户回答里带控制字符：写回屏幕的那一行也要转义（粘贴的内容能带 ESC）', async () => {
   const { ui, vt, input, chunks } = tty(60, { color: false });
   ui.beginLive();

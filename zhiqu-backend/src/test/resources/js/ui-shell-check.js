@@ -219,7 +219,7 @@ clipped.scrollWidth = 400; clipped.clientWidth = 120;
 fire('pointerover', { pointerType: 'mouse', target: clipped }); runTimers();
 judge('提示：字被截断（省略号）时照出', tipOn());
 fire('pointerout', { target: clipped, relatedTarget: null });
-const named = hoverable({ title: '发送（⌘/Ctrl + 回车）', 'aria-label': '发送' });
+const named = hoverable({ title: '发送（回车）', 'aria-label': '发送' });
 fire('pointerover', { pointerType: 'mouse', target: named });
 judge('提示：已经有 aria-label 的不改', named.getAttribute('aria-label') === '发送');
 fire('pointerout', { target: named, relatedTarget: null });

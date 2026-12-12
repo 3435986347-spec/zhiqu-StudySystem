@@ -213,7 +213,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     assert.equal($('#zq-slash-menu').hidden, true, '说明是随便写的，没有可选的');
   });
 
-  await check('选拼音的回车不算；Shift + 回车是换行；普通的话回车换行（不抢）', () => {
+  await check('选拼音的回车不算；Shift + 回车是换行；普通的话回车就发（照 Claude，用户 2026-12-12）', async () => {
     fresh();
     type('/mo');
     assert.equal(key('Enter', { isComposing: true }), false);
@@ -221,10 +221,12 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     assert.equal(draft().value, '/mo');
     assert.equal(key('Enter', { shiftKey: true }), false);
     type('/usr/bin 有问题');
-    assert.equal(key('Enter'), false, '不是命令：回车还是换行');
+    assert.equal(key('Enter'), true, '普通的话回车要发出去');
+    await tick();
+    assert.ok(sent.length >= 1, '普通的话回车没发出去');
     type('普通的话');
-    assert.equal(key('Enter'), false);
-    assert.equal(puts.length + sent.length, 0);
+    assert.equal(key('Enter'), true);
+    await tick();
   });
 
   await check('/mode：回车就切（只发一个请求）；不带参数拉出档位面板；参数不对说清楚、字留着、不发请求', async () => {
@@ -361,7 +363,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     assert.equal(localCalls.find((b) => b.action === 'run').command, 'init');
     fresh({ selectedMode: 'READ' });
     type('/review 第一行\n第二行');
-    assert.equal(key('Enter'), false, '两行以上回车还是换行');
+    assert.equal(key('Enter', { shiftKey: true }), false, 'Shift+回车还是换行');
     assert.equal(localCalls.filter((b) => b.action === 'run').length, 0);
     await mod.sendAiMessage();
     await tick();
@@ -530,9 +532,11 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     assert.equal($('#zq-slash-menu').hidden, true);
     assert.deepEqual(names(), []);
     type('/mode plan');
-    assert.equal(key('Enter'), false, '网页上回车不该把 /mode 当成命令');
+    assert.equal(key('Enter'), true, '网页上回车把 /mode plan 当普通一句话发出去');
     assert.equal(puts.length, 0);
     assert.equal(localCalls.length, 0);
+    await tick();
+    assert.ok(sent.length > 0, '网页上 /mode plan 没当一句话发');
     mod.paintWorkspaceBar({ selectedMode: 'READ', selectedRoot: '/w/a', enabled: true });
     assert.equal($('#zq-ws-project').hidden, true, '网页上还露着选择文件夹');
     armDesktop(true);

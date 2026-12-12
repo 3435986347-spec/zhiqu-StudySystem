@@ -1,7 +1,7 @@
 // 铺满终端的输入框：上边框、提示符那一行、下边框，还有长输入的横向滚动。
 // 框占几行是擦除几何的一部分，所以这件事只有一个出处（composerRows）。
-import { COMPOSER_MARK, composerFrame, composerWindow } from '../render/composer.js';
-import { dumbTerminal, rowsIn } from '../render/term.js';
+import { COMPOSER_HINT, COMPOSER_MARK, composerFrame, composerWindow } from '../render/composer.js';
+import { displayWidth, dumbTerminal, fitText, rowsIn } from '../render/term.js';
 
 export function usesComposer() {
   // 面板（选择器 / 决策）开着的时候**输入框照样在**（Claude Code 就是这么画的：面板在输入框上面）。
@@ -24,6 +24,13 @@ export function modalPrompt() {
 export function composerLabel() {
   if (this.search) return '反向搜索 ›';
   return modalPrompt.call(this) || COMPOSER_MARK;
+}
+
+/** 空着、没有面板时输入框里那行灰色的占位文字；打字后 refreshComposer 重画时自然消失。 */
+export function composerHint() {
+  if (!this.rl || this.rl.line) return '';
+  if (this.search || this.pickerPrompt || this.decisionPrompt) return '';
+  return COMPOSER_HINT;
 }
 
 /**
@@ -67,7 +74,13 @@ export function paintComposerTail() {
   const footRows = footer.reduce((n, line) => n + this.rowsOf(line), 0);
   const below = tasks.length ? `\n${tasks.join('\n')}` : '';
   const foot = footer.length ? `\n${footer.join('\n')}` : '';
-  this.output.write(`${' '.repeat(view.gap)}${this.paint.dim('│')}\n${this.paint.dim(frame.bottom)}${below}${foot}\u001b[${1 + taskRows + footRows}A\u001b[${view.cursorCol}G`);
+  const hint = composerHint.call(this);
+  const hintRoom = view.gap - 1;
+  const hintText = hint && hintRoom > 0 ? fitText(hint, hintRoom) : '';
+  const fill = hintText
+    ? `${this.paint.dim(hintText)}${' '.repeat(Math.max(0, view.gap - displayWidth(hintText)))}`
+    : ' '.repeat(view.gap);
+  this.output.write(`${fill}${this.paint.dim('│')}\n${this.paint.dim(frame.bottom)}${below}${foot}\u001b[${1 + taskRows + footRows}A\u001b[${view.cursorCol}G`);
   if (this.color && !this.cursorHidden) {
     this.cursorHidden = true;
     this.output.write('\u001b[?25l');

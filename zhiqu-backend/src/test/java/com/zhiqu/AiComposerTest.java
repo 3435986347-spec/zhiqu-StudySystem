@@ -41,7 +41,7 @@ class AiComposerTest {
     }
 
     @Test
-    @DisplayName("输入区是一个框：附件在上、输入框单独一行、工具一条在下（附件、档位、两个开关、模型、发送都在框里）；拖拽框不在框里")
+    @DisplayName("输入区是一个框：附件在上、输入框单独一行（+ / 输入 / 发送在框里）、状态行在框下（档位、两个开关、模型在状态行里）；拖拽框不在框里")
     void 输入区的结构() throws IOException {
         String html = html();
         int at = html.indexOf("<div id=\"zq-composer\" class=\"zq-composer\">");
@@ -50,17 +50,22 @@ class AiComposerTest {
         int attach = box.indexOf("id=\"zq-attachments\"");
         int draft = box.indexOf("<textarea id=\"zq-draft\"");
         int bar = box.indexOf("<div class=\"zq-composer-bar\">");
-        assertTrue(attach > 0 && draft > attach && bar > draft, "输入区里的顺序应该是 附件 → 输入框 → 工具条");
+        assertTrue(attach > 0 && draft > attach && bar > draft, "输入区里的顺序应该是 附件 → 输入框 → 状态行");
         String textarea = box.substring(draft, box.indexOf('>', draft));
         assertFalse(textarea.contains("style="), "输入框又写了内联样式（原来 min-width:200px，和按钮挤在一排）：" + textarea);
         String tools = PageHeadTest.elementAt(box, bar, "div");
-        for (String id : List.of("zq-chat-upload", "zq-tier", "zq-effort", "zq-model", "zq-send")) {
+        for (String id : List.of("zq-tier", "zq-effort", "zq-model")) {
             assertEquals(1, html.split("id=\"" + id + "\"", -1).length - 1, "#" + id + " 在页面上应该恰好一个");
-            assertTrue(tools.contains("id=\"" + id + "\""), "#" + id + " 不在输入框底下那条工具里");
+            assertTrue(tools.contains("id=\"" + id + "\""), "#" + id + " 不在输入框下面那条状态行里");
+        }
+        String inputLine = PageHeadTest.elementAt(box, box.indexOf("<div class=\"zq-composer-box\">"), "div");
+        for (String id : List.of("zq-chat-upload", "zq-send")) {
+            assertEquals(1, html.split("id=\"" + id + "\"", -1).length - 1, "#" + id + " 在页面上应该恰好一个");
+            assertTrue(inputLine.contains("id=\"" + id + "\""), "#" + id + " 不在输入框里（第三百零一轮照 Claude：+ / 输入 / 发送同一行）");
         }
         assertFalse(html.contains("id=\"zq-web\"") || html.contains(">联网<"), "联网按钮还在页面上");
         assertFalse(box.contains("id=\"zq-drop-zone\""), "拖拽框又进了输入框");
-        Matcher send = Pattern.compile("<button id=\"zq-send\"[^>]*>(.*?)</button>").matcher(tools);
+        Matcher send = Pattern.compile("<button id=\"zq-send\"[^>]*>(.*?)</button>").matcher(inputLine);
         assertTrue(send.find() && send.group().contains("class=\"zq-send\"") && send.group().contains("aria-label=\""), "发送键要是 .zq-send、有 aria-label");
         assertEquals("", send.group(1).replaceAll("<[^>]*>", "").trim(), "发送键只有一个箭头图标");
     }
@@ -165,7 +170,7 @@ class AiComposerTest {
         assertTrue(send.contains("endTurn(st)"), "收尾没有解除这一轮的生成状态");
         String sync = SourceText.functionBody(js, "function syncTurnUi()");
         assertTrue(sync.contains("button.classList.toggle('is-busy', !!st)") && sync.contains("生成中（发送 = 补充给这一轮）")
-                && sync.contains("发送（⌘/Ctrl + 回车）"), "发送键没有根据当前会话而不是后台旧会话同步状态");
+                && sync.contains("发送（回车）"), "发送键没有根据当前会话而不是后台旧会话同步状态");
         assertFalse(send.contains("sendButton.textContent"), "又往发送键里写字了 —— 会把箭头图标冲掉");
         String css = css();
         assertEquals("display:none;", rule(css, ".zq-send.is-busy .zq-icon"), "发送中箭头没有藏起来");
@@ -216,7 +221,7 @@ class AiComposerTest {
         assertTrue(menu.contains("width:min(280px,calc(100vw - 32px))"), "面板要放得下名字和一行说明：" + menu);
         assertFalse(css.contains("zq-tier-item-desc") || css.contains("zq-tier-item-name") || js.contains("zq-tier-item-desc"), "档位下面的小字还在（用户：「去掉档位下面的小字」）");
         assertEquals("box-shadow:none;", rule(css, ".zq-composer textarea:focus"), "输入框聚焦时里面又画了一圈（全站的 textarea:focus 光圈，用户截图里的「矩形框」）");
-        assertTrue(rule(css, ".zq-composer").contains("border:1px solid var(--zq-border)") && rule(css, ".zq-composer:focus-within").contains("border-color:"),
+        assertTrue(rule(css, ".zq-composer-box").contains("border:1px solid var(--zq-border)") && rule(css, ".zq-composer:focus-within .zq-composer-box").contains("border-color:"),
                 "外框聚焦时不变色了 —— 去掉里面那一圈以后，聚焦就没有样子了");
         assertTrue(NodeRunner.run(Path.of("src/test/resources/js/ws-bar-check.js"), STATIC.resolve("assets/pages/ai-assistant.js")),
                 "ws-bar-check.js 没有全绿");
@@ -247,6 +252,40 @@ class AiComposerTest {
         assertEquals("var(--zq-text)", declared(on, "caret-color"), "字透明了光标也跟着没了");
         assertEquals("none", declared(on, "scrollbar-width"), "有滚动条的机器上折行宽度会和后面那层不一样");
         assertEquals("var(--zq-cmd)", declared(rule(css, ".zq-draft-cmd"), "color"));
+    }
+
+    @Test
+    @DisplayName("第三百零一轮：输入框照 Claude 收一版 —— 框里只有 +、输入、发送；模型 / 档位 / 上下文在框下面一条状态行；文件夹里的对话不再显示项目")
+    void 输入框照Claude收一版() throws Exception {
+        String html = html();
+        int composer = html.indexOf("<div id=\"zq-composer\" class=\"zq-composer\">");
+        assertTrue(composer > 0, "找不到输入区 #zq-composer");
+        String box = PageHeadTest.elementAt(html, composer, "div");
+        int line = box.indexOf("<div class=\"zq-composer-box\">");
+        assertTrue(line > 0, "没有 .zq-composer-box（输入框那一圈）");
+        String inputLine = PageHeadTest.elementAt(box, line, "div");
+        assertTrue(inputLine.contains("id=\"zq-chat-upload\""), "上传（+）不在输入框里");
+        assertTrue(inputLine.contains("<textarea id=\"zq-draft\""), "输入框不在 .zq-composer-box 里");
+        assertTrue(inputLine.contains("id=\"zq-send\""), "发送不在输入框里");
+        int bar = box.indexOf("<div class=\"zq-composer-bar\">");
+        assertTrue(bar > line + inputLine.length(), "状态行不在输入框下面");
+        String status = PageHeadTest.elementAt(box, bar, "div");
+        assertFalse(status.contains("id=\"zq-chat-upload\"") || status.contains("id=\"zq-send\""), "上传 / 发送还留在状态行里");
+        for (String id : List.of("zq-tier", "zq-effort", "zq-ctx", "zq-model")) {
+            assertTrue(status.contains("id=\"" + id + "\""), "#" + id + " 不在状态行里");
+        }
+        String css = css();
+        assertFalse(rule(css, ".zq-composer").contains("border:"), "外框还在 .zq-composer 上（应该只有 .zq-composer-box 有边框）");
+        assertTrue(rule(css, ".zq-composer-box").contains("border:1px solid var(--zq-border)"), ".zq-composer-box 没有边框");
+        assertTrue(rule(css, ".zq-composer:focus-within .zq-composer-box").contains("border-color:"), "聚焦时输入框不变色");
+        assertTrue(rule(css, ".zq-send").contains("background:transparent"), "发送键又铺了底色（照 Claude 应该只有一个箭头）");
+        assertTrue(css.contains(".zq-composer:has(#zq-draft:placeholder-shown) .zq-send:not(.is-busy){opacity:0;pointer-events:none;}"),
+                "空着时发送键还露着");
+        assertTrue(css.contains("#zq-ws-bar[data-folder-hidden=\"true\"]{display:none;}"),
+                "文件夹里的对话没有隐藏项目那条规则");
+        String js = SourceText.stripComments(SourceText.pageModule("ai-assistant.js"));
+        assertTrue(js.contains("function chatFolderOfCurrent()"), "没有 chatFolderOfCurrent");
+        assertTrue(js.contains("bar.setAttribute('data-folder-hidden'"), "paintChatOnly 没有写 data-folder-hidden");
     }
 
     private static String declared(String rule, String prop) {

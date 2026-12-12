@@ -3,6 +3,9 @@ import { displayWidth } from './term.js';
 
 export const COMPOSER_MARK = '›';
 
+/** 空输入时输入框里那行灰色的占位文字（第三百零一轮，照 Claude）。 */
+export const COMPOSER_HINT = '输入 / 查看命令';
+
 /** 框的内宽固定为终端宽度减去左右两边。 */
 export function composerFrame(_line, cols) {
   const width = Math.max(10, cols || 80);

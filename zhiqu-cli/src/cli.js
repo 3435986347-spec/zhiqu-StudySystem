@@ -538,8 +538,11 @@ let footerCache = { at: 0, text: '' };
 function footerText(ctx) {
   const now = Date.now();
   if (now - footerCache.at < 1000) return footerCache.text;
-  const bits = [`档位 ${ctx.mode}`];
+  // 照 Claude 的状态行排：模型 · 思考档位 · 档位，最后才是上下文占用（第三百零一轮）
+  const bits = [];
   if (ctx.model && ctx.model.label) bits.push(`模型 ${ctx.model.label}`);
+  if (ctx.effort) bits.push(ctx.effort);
+  bits.push(`档位 ${ctx.mode}`);
   try {
     const usage = contextUsageOf(ctx);
     bits.push(`上下文 ${fmtPercent(usage.used, usage.window)}`);

@@ -31,7 +31,7 @@ async function bootAiAssistant() {
   bindDecisionPanel();
   bindFilesToggle();
   if (draft) {
-    if (inDesktop()) draft.placeholder = '给 AI 发消息（⌘/Ctrl + 回车发送，回车换行，/ 看命令）';
+    if (inDesktop()) draft.placeholder = '输入 / 查看命令';
     state.chatDraft = keepDraft(draft, chatDraftKey, growDraft);
     bindSlash(draft);
   }
@@ -3579,7 +3579,7 @@ function syncTurnUi() {
   var button = $('#zq-send');
   if (button) {
     button.classList.toggle('is-busy', !!st);
-    button.setAttribute('aria-label', st ? '生成中（发送 = 补充给这一轮）' : '发送（⌘/Ctrl + 回车）');
+    button.setAttribute('aria-label', st ? '生成中（发送 = 补充给这一轮）' : '发送（回车）');
   }
   renderDecision();
 }
@@ -4155,6 +4155,7 @@ async function sendAiMessage(queuedText) {
         if (!state.folderOpen) state.folderOpen = {};
         state.folderOpen[bindFolder] = true;
         await loadLocalChats();
+        paintChatOnly();
       } catch (e) { /* 文件夹没写上：这句话仍发出去，刷新后还在只聊天 */ }
     }
   }
@@ -4656,12 +4657,9 @@ function bindSlash(draft) {
   });
 }
 function slashKeydown(event) {
-  // ⌘/Ctrl + 回车发送，单独回车换行 —— 与多数聊天工具一致。
-  // 旧行为是「回车发送、Shift+回车换行」，而那时 #zq-draft 还是 <input>：
-  // Shift+回车那一半从来就没生效过，input 根本装不下换行符。
-  // 换成 textarea 之后「换行」才第一次真的可用，所以发送键位一并让出去。
-  // 只有一处按键处理：面板开着时这个回车是选命令的，两处各管各就会发两次
-  if (event.isComposing || event.keyCode === 229) return;   // 正在选拼音：这个回车是选字的
+  // 回车发送、Shift + 回车换行（第三百零一轮照 Claude；用户 2026-12-12 说「继续改」）。
+  // 正在选拼音时这个回车是选字的，不算；面板开着时这个回车是选命令的，两处各管各就会发两次。
+  if (event.isComposing || event.keyCode === 229) return;
   var enter = event.key === 'Enter' && !event.shiftKey;
   if (slashOpen()) {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); moveSlash(event.key === 'ArrowDown' ? 1 : -1); return; }
@@ -4670,12 +4668,7 @@ function slashKeydown(event) {
     if (enter) { event.preventDefault(); acceptSlash(slashItems[slashActive]); return; }
     return;
   }
-  // 面板收着（打了参数）：一行的命令回车就执行。两行以上是在写长说明，回车还是换行，⌘/Ctrl + 回车才发
-  var command = inDesktop() && event.target.value.trim().indexOf('\n') < 0 && parseSlash(event.target.value);
-  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey || (enter && command))) {
-    event.preventDefault();
-    sendAiMessage();
-  }
+  if (enter) { event.preventDefault(); sendAiMessage(); }
 }
 // 切换只发这一个请求，回来的就是新状态，直接画（第一百零五轮：原来再读一遍设置、再读一遍文件树，库在远程时每个都要多走一趟）。
 // 一次只发一个。在途时又选了：记下最后选的，这一个回来再发它（最后选的生效）。失败了照后端重画（名字是选的时候先改的，要退回去）
@@ -4938,12 +4931,23 @@ function setChatOnly(on) {
   paintChatOnly();
   if (typeof refreshContextUsage === 'function') refreshContextUsage();
 }
+/** 当前这段对话属于哪个文件夹；新对话 / 只聊天 / 没绑文件夹就是空。 */
+function chatFolderOfCurrent() {
+  if (state.transcriptOnly && state.localChatFolder) return state.localChatFolder;
+  if (state.localChatId && state.localChatFolder) return state.localChatFolder;
+  var nb = (state.notebooks || []).find(function (x) { return Number(x.id) === Number(state.notebookId); });
+  return nb && nb.folderPath ? nb.folderPath : '';
+}
 function paintChatOnly() {
   var hide = !!state.chatOnly && inDesktop();
   ['#zq-ws-bar', '#zq-tier-pick'].forEach(function (sel) {
     var el = $(sel);
     if (el) el.setAttribute('data-chat-only', hide ? 'true' : 'false');
   });
+  // 第三百零一轮：已经在某个文件夹里的对话，输入框上方不再挂项目（用户：「在具体的文件夹里的对话……不显示文件夹」）。
+  // 只聊天连档位一起收（第二百三十九轮）；文件夹里的对话档位还要用，只收项目那一条。
+  var bar = $('#zq-ws-bar');
+  if (bar) bar.setAttribute('data-folder-hidden', (!state.chatOnly && chatFolderOfCurrent()) ? 'true' : 'false');
   if (hide) closeWorkspaceMenu();
 }
 function selectFolder(path, allowDuringSend) {
@@ -4963,7 +4967,7 @@ function selectFolder(path, allowDuringSend) {
 }
 function draftPlaceholder() {
   return inDesktop()
-    ? '给 AI 发消息（⌘/Ctrl + 回车发送，回车换行，/ 看命令）'
+    ? '输入 / 查看命令'
     : '今天想先处理什么？';
 }
 var folderChatFlight = null;
@@ -5080,7 +5084,7 @@ function openBlankChat() {
   var draft = $('#zq-draft');
   if (draft) {
     draft.placeholder = inDesktop()
-      ? '给 AI 发消息（⌘/Ctrl + 回车发送，回车换行，/ 看命令）'
+      ? '输入 / 查看命令'
       : '今天想先处理什么？';
     draft.focus();
   }
@@ -5290,7 +5294,7 @@ function openChatNotebook(id) {
   var draft = $('#zq-draft');
   if (draft && !draft.value) {
     draft.placeholder = inDesktop()
-      ? '给 AI 发消息（⌘/Ctrl + 回车发送，回车换行，/ 看命令）'
+      ? '输入 / 查看命令'
       : '今天想先处理什么？';
   }
 }
@@ -5604,6 +5608,7 @@ function openLocalChat(id, folderHint) {
   state.localChatTitle = row ? sessionLabel(row) : '';
   state.localChatFolder = row && row.folder || '';
   if (state.localChatFolder) selectFolder(state.localChatFolder);
+  paintChatOnly();
   var app = /^app-(\d+)$/.exec(id || '');
   var owned = app && row && sessionNotebook(row);
   if (owned) {

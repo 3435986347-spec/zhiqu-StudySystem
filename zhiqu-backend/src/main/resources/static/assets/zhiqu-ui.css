@@ -820,14 +820,19 @@ textarea#zq-ask-input{min-height:100px;}   /* 单行的输入框也是这个 id�
 .zq-decision-error{color:var(--zq-bad);font-size:var(--zq-fs-sm);}
 .zq-decision-progress{color:var(--zq-text3);font-size:var(--zq-fs-xs);}
 .zq-decision-foot button:disabled{cursor:not-allowed;opacity:.45;}
-.zq-composer{display:flex;flex-direction:column;gap:6px;padding:12px 10px 8px 14px;border:1px solid var(--zq-border);border-radius:var(--zq-rl);background:var(--zq-card);box-shadow:var(--zq-sh1);transition:border-color .2s cubic-bezier(.19,1,.22,1),box-shadow .2s cubic-bezier(.19,1,.22,1);}
-.zq-composer:focus-within{border-color:var(--zq-text3);box-shadow:0 0 0 4px color-mix(in srgb, var(--zq-text) 7%, transparent);}
+.zq-composer{display:flex;flex-direction:column;gap:8px;padding:0;}
+.zq-composer-box{display:flex;align-items:flex-start;gap:8px;padding:10px 10px 10px 12px;border:1px solid var(--zq-border);border-radius:var(--zq-rl);background:var(--zq-card);box-shadow:var(--zq-sh1);transition:border-color .2s cubic-bezier(.19,1,.22,1),box-shadow .2s cubic-bezier(.19,1,.22,1);}
+.zq-composer:focus-within .zq-composer-box{border-color:var(--zq-text3);box-shadow:0 0 0 4px color-mix(in srgb, var(--zq-text) 7%, transparent);}
+/* 左边那个圆形的 +（第三百零一轮，照 Claude）：上传文件；输入框和发送都在同一行 */
+.zq-composer-plus{width:28px;height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0;margin-top:1px;border:1px solid var(--zq-border);border-radius:50%;background:transparent;color:var(--zq-text2);cursor:pointer;transition:background .16s ease,color .16s ease,border-color .16s ease;}
+.zq-composer-plus:hover{background:var(--zq-sb-active-bg);color:var(--zq-text);border-color:var(--zq-text3);}
+.zq-composer-plus .zq-icon{width:16px;height:16px;stroke-width:2;}
 .zq-composer textarea{display:block;width:100%;height:44px;max-height:200px;padding:0 4px 0 0;border:none;outline:none;background:transparent;color:var(--zq-text);font:var(--zq-fw-regular) var(--zq-fs-md)/22px var(--zq-fontBody);resize:none;overflow-y:auto;}
 .zq-composer textarea::placeholder{color:var(--zq-text3);}
 /* 聚焦时里面不再画一圈（第一百零三轮，用户截图里的「矩形框」）：外框 .zq-composer:focus-within 变色就是聚焦的样子；全站的 textarea:focus 光圈在这里不要 */
 .zq-composer textarea:focus{box-shadow:none;}
 /* 打 / 拉出的命令面板、命令那一段的颜色（第一百一十八轮）。颜色靠后面垫一层一模一样排版的文字：只在有命令时启用，平时输入框还是原来的样子 */
-.zq-draft-wrap{position:relative;min-width:0;}
+.zq-draft-wrap{position:relative;min-width:0;flex:1 1 auto;}
 .zq-draft-mirror{position:absolute;inset:0;display:none;padding:0 4px 0 0;overflow:hidden;pointer-events:none;color:var(--zq-text);font:var(--zq-fw-regular) var(--zq-fs-md)/22px var(--zq-fontBody);white-space:pre-wrap;overflow-wrap:break-word;}
 .zq-draft-cmd{color:var(--zq-cmd);}
 .zq-composer.has-command .zq-draft-mirror{display:block;}
@@ -842,7 +847,11 @@ textarea#zq-ask-input{min-height:100px;}   /* 单行的输入框也是这个 id�
 .zq-slash-args{flex:none;color:var(--zq-text3);font-size:var(--zq-fs-2xs);}
 .zq-slash-desc{flex:1 1 auto;min-width:0;}
 @media (prefers-reduced-motion:reduce){.zq-slash-menu{animation:none;}}
-.zq-composer-bar{display:flex;align-items:center;gap:4px;min-width:0;margin-left:-6px;}
+.zq-composer-bar{display:flex;align-items:center;gap:4px;min-width:0;padding:0 2px;}
+/* 框下面那一条状态行（第三百零一轮，照 Claude）：档位 / 上下文 / 模型不铺底、不描边，像一行状态字 */
+.zq-composer-bar .zq-chip{height:24px;padding:0 4px;border-radius:var(--zq-rs);color:var(--zq-text2);font-size:var(--zq-fs-xs);}
+.zq-composer-bar .zq-chip:hover{background:transparent;color:var(--zq-text);}
+.zq-composer-bar .zq-tier[aria-expanded="true"]{background:transparent;color:var(--zq-text);}
 .zq-composer-icon{width:30px;height:30px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0;border:none;border-radius:var(--zq-rs);background:transparent;color:var(--zq-text2);cursor:pointer;}
 .zq-composer-icon:hover{background:var(--zq-sb-active-bg);color:var(--zq-text);}
 /* 联网 / 深度思考 / 代码：按下的样子只按 aria-pressed 画（JS 只管 aria-pressed） */
@@ -853,27 +862,22 @@ textarea#zq-ask-input{min-height:100px;}   /* 单行的输入框也是这个 id�
 .zq-composer-model{margin-left:auto;flex:0 1 auto;width:auto;min-width:0;max-width:170px;height:28px;padding:0 8px;border-color:transparent;background-color:transparent;color:var(--zq-text2);font-size:var(--zq-fs-xs);cursor:pointer;}
 .zq-composer-model:hover{background-color:var(--zq-sb-active-bg);}
 .zq-composer-model:focus{border-color:var(--zq-border);}
-/* 发送键形状照 Claude（28px、圆角 8px）。颜色走这套黑白灰里对比最高的一对：浅色近黑底白箭头，深色近白底近黑箭头。不跟金色强调色。 */
-.zq-send{width:28px;height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0;border:none;border-radius:8px;background:#18181B;color:#fff;cursor:pointer;transition:background .16s ease,color .16s ease;}
+/* 发送键照 Claude（第三百零一轮）：一个不铺底的箭头，有字才露出来；悬停才铺一层浅底。 */
+.zq-send{width:28px;height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0;margin-top:1px;border:none;border-radius:var(--zq-rs);background:transparent;color:var(--zq-text2);cursor:pointer;transition:background .16s ease,color .16s ease,opacity .12s ease;}
 .zq-send .zq-icon{width:16px;height:16px;stroke-width:2;}
-.zq-send:hover{background:#3F3F46;}
+.zq-send:hover{background:var(--zq-sb-active-bg);color:var(--zq-text);}
 .zq-send:active:not(.is-busy){transform:none;}
-html[data-zq-mode="dark"] .zq-send{background:#F4F4F5;color:#18181B;}
-html[data-zq-mode="dark"] .zq-send:hover{background:#fff;}
 @media (prefers-reduced-motion:reduce){
   .zq-btn:active,.zq-task-status:active,.zq-send:active{transform:none;}
   .zq-nav a,.zq-btn,.zq-btn-ghost,.zq-chip,.zq-send,.zq-day,.zq-agenda-row,.zq-task-line,.zq-icon-btn,.zq-composer,.zq-task-status,.zq-seg>button,.zq-chat-row,.zq-chat-row-name,.zq-chat-row-more,.zq-local-folder-add{transition:none;}
 }
-/* 输入框空着时落到灰阶上，箭头仍看得清（点了也不会发 —— sendAiMessage 先看有没有字） */
-.zq-composer:has(#zq-draft:placeholder-shown) .zq-send:not(.is-busy){background:#E4E4E7;color:#52525B;}
-.zq-composer:has(#zq-draft:placeholder-shown) .zq-send:not(.is-busy):hover{background:#D4D4D8;color:#18181B;}
-html[data-zq-mode="dark"] .zq-composer:has(#zq-draft:placeholder-shown) .zq-send:not(.is-busy){background:#2A2A2E;color:#B4B4BC;}
-html[data-zq-mode="dark"] .zq-composer:has(#zq-draft:placeholder-shown) .zq-send:not(.is-busy):hover{background:#3F3F46;color:#F4F4F5;}
+/* 空着的时候不画发送键（照 Claude）：有字才露出来 */
+.zq-composer:has(#zq-draft:placeholder-shown) .zq-send:not(.is-busy){opacity:0;pointer-events:none;}
 .zq-send.is-busy{cursor:default;}
 .zq-send.is-busy .zq-icon{display:none;}
 .zq-send.is-busy::after{content:"";width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:zqSpin .8s linear infinite;}
 @keyframes zqSpin{to{transform:rotate(360deg);}}
-.zq-composer-icon:focus-visible,.zq-chip:focus-visible,.zq-send:focus-visible,.zq-composer-model:focus-visible{outline:none;box-shadow:var(--zq-focus);}
+.zq-composer-icon:focus-visible,.zq-composer-plus:focus-visible,.zq-chip:focus-visible,.zq-send:focus-visible,.zq-composer-model:focus-visible{outline:none;box-shadow:var(--zq-focus);}
 /* 输入框上方的项目和档位（第一百零三轮）：项目按钮在左、档位一排在右；按下的档位看 aria-pressed、当前项目看 aria-current、菜单开着看 aria-expanded */
 .zq-ws-bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;min-width:0;}
 .zq-ws-pick{position:relative;min-width:0;flex:0 1 auto;}
@@ -1233,6 +1237,8 @@ html[data-zq-mode="dark"] .zq-file-card:hover{background:#3A3A3C;}
 .zq-side-head .zq-local-folder-add{width:22px;height:22px;margin:6px 4px 0 0;}
 .zq-side-head:hover .zq-local-folder-add,.zq-side-head:focus-within .zq-local-folder-add{opacity:1;}
 #zq-ws-bar[data-chat-only="true"],#zq-tier-pick[data-chat-only="true"]{display:none;}
+/* 已经在某个文件夹里的对话不再挂项目（第三百零一轮，用户：「在具体的文件夹里的对话……不显示文件夹」）；档位留着 */
+#zq-ws-bar[data-folder-hidden="true"]{display:none;}
 .zq-ai-src-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:10px 12px;}
 .zq-ai-src-actions .zq-btn-ghost{height:28px;border-style:dashed;font-size:var(--zq-fs-xs);}
 .zq-ai-sources{padding:2px 12px 14px;display:flex;flex-direction:column;gap:6px;}

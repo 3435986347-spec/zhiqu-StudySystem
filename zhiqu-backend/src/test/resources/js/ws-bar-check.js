@@ -84,10 +84,11 @@ function setup({ status, storage, desktop, folders, picked } = {}) {
     loadWorkspace: async () => { loads.push(puts.length); },
     openWorkspaceFolderPicker: (start, onPick) => pagePicker.push({ start, onPick }),
     // 只聊天（第二百三十九轮）在这一段外面定义；这里只看文件夹和档位，所以一直不是只聊天
-    state: { chatOnly: false }, paintChatOnly: () => {}, startChatOnly: () => {},
+    state: { chatOnly: false, notebooks: [], notebookId: null, localChatId: '', localChatFolder: '', transcriptOnly: false },
+    startChatOnly: () => {},
   };
   const names = Object.keys(fakes);
-  const api = new Function(...names, body + '\nreturn { paintWorkspaceBar, codeModeOn, recentProjects, rememberProject, projectName, WS_MODE_NAME, WS_MODE_DESC, WS_MODE_HINT, WS_PICK_TIMEOUT_MS, switchWorkspace, wsStatus: () => wsStatus };')(...names.map((n) => fakes[n]));
+  const api = new Function(...names, body + '\nreturn { paintWorkspaceBar, paintChatOnly, chatFolderOfCurrent, state, codeModeOn, recentProjects, rememberProject, projectName, WS_MODE_NAME, WS_MODE_DESC, WS_MODE_HINT, WS_PICK_TIMEOUT_MS, switchWorkspace, wsStatus: () => wsStatus };')(...names.map((n) => fakes[n]));
   const settle = async () => { for (let i = 0; i < 20; i++) { while (pending.length) pending.shift()(); await new Promise((r) => setImmediate(r)); } };
   const openTier = () => { tier.onclick(); return tierItems; };
   const choose = (m) => { if (tierMenu.hidden) tier.onclick(); tierItems.find((x) => x.getAttribute('data-ws-mode') === m).onclick(); };
@@ -432,6 +433,27 @@ check('存不了最近的项目也不炸', () => {
   const broken = setup({ storage: { getItem() { throw new Error('禁用了'); }, setItem() { throw new Error('禁用了'); } } });
   assert.deepEqual(broken.api.recentProjects(), []);
   broken.api.rememberProject('/w/x');
+});
+
+check('第三百零一轮：文件夹里的对话不再显示项目（用户：「在具体的文件夹里的对话……不显示文件夹」）；档位还要用，只收项目那一条', () => {
+  const t = setup({ status: on, desktop: true });
+  t.api.state.notebooks = [{ id: 7, folderPath: '/w/a' }];
+  t.api.state.notebookId = 7;
+  t.api.paintChatOnly();
+  assert.equal(t.bar.getAttribute('data-folder-hidden'), 'true', '文件夹里的对话还挂着项目');
+  assert.equal(t.tierPick.getAttribute('data-chat-only'), 'false', '文件夹里的对话档位不该收起来');
+  // 本机文件夹里的对话（左侧文件夹下的记录）
+  t.api.state.notebooks = [];
+  t.api.state.notebookId = null;
+  t.api.state.localChatId = 'app-1';
+  t.api.state.localChatFolder = '/w/b';
+  t.api.paintChatOnly();
+  assert.equal(t.bar.getAttribute('data-folder-hidden'), 'true', '本机文件夹里的对话还挂着项目');
+  // 只聊天：项目和档位都收（第二百三十九轮的行为不变）
+  t.api.state.chatOnly = true;
+  t.api.paintChatOnly();
+  assert.equal(t.bar.getAttribute('data-chat-only'), 'true', '只聊天没有收起项目');
+  assert.equal(t.tierPick.getAttribute('data-chat-only'), 'true', '只聊天没有收起档位');
 });
 
 (async () => {
