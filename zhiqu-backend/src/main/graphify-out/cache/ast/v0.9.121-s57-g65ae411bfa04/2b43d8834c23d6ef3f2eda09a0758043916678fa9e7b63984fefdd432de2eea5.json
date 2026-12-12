@@ -1,0 +1,1 @@
+{"nodes": [{"id": "$graphify-root$_resources_db_migration_v23_knowledge_history_repair_sql", "label": "V23__knowledge_history_repair.sql", "file_type": "code", "source_file": "resources/db/migration/V23__knowledge_history_repair.sql", "source_location": null}], "edges": []}

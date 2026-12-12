@@ -1,0 +1,683 @@
+{
+  "nodes": [
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_screenshot",
+      "label": "AI Assistant Dark Screenshot",
+      "file_type": "image",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Dark-mode product screen of 知趣·象限 AI 助手: global sidebar on the left, a chat transcript and structured decision card in the center, and a composer with mode controls at the bottom."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_dark_chrome",
+      "label": "Dark Chrome",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Panels are near-black with light gray text and thin dividers. The selected sidebar item is a lighter gray pill. The decision card is a raised dark gray panel over the chat area."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_sidebar_chat_layout",
+      "label": "Sidebar Plus Chat Workspace",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "App navigation stays visible while the AI conversation, run steps, and an in-flight user decision occupy the main pane, so context switching does not hide global navigation."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_app_sidebar",
+      "label": "知趣·象限 Sidebar",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Top brand is a 知 mark beside 知趣·象限. Navigation items, top to bottom: AI 助手, 看板, 任务, 例行计划, 参考计划, 知识 Wiki. The signed-in person sits at the bottom."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_nav_ai_assistant",
+      "label": "AI 助手 Nav Item",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "AI 助手 is the selected sidebar item, drawn as a gray pill, matching the main pane title."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_user_linzhou",
+      "label": "林舟",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Sidebar avatar shows 林, the name 林舟, and the role 普通用户."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_page_header",
+      "label": "AI 助手 Header",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Main pane title is AI 助手 with a subtitle line and a 开始做 action on the right."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_chat_mode_general",
+      "label": "普通聊天 (未选择 Notebook)",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Subtitle under the page title states general chat with no Notebook project selected."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_btn_start_doing",
+      "label": "开始做",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Ghost button at the top right of the chat header, separate from the composer send control."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_step_search_materials",
+      "label": "检索资料",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "First visible run step with a book icon, labeled 检索资料."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_search_no_hits",
+      "label": "没找到相关的资料",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Outcome text on the same row as 检索资料, reporting no relevant materials."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_step_ack_ok",
+      "label": "好",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Compact acknowledgment row with a checkmark icon between retrieval and the pending decision."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_step_waiting_decision",
+      "label": "等待你决定 2 个问题",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Run step with a cycle icon stating the agent is blocked on two user decisions."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_status_generating",
+      "label": "正在生成...",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Inline progress text above the decision card while generation continues."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_decision_card",
+      "label": "需要你决定 Panel",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Prominent card titled 需要你决定 · 实现 第 1/2 题, collecting structured answers before the run can continue."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_question_which_implementation",
+      "label": "采用哪种实现？",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Primary question text inside the decision card for question 1 of 2."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_option_plan_a_recommended",
+      "label": "方案甲 (推荐)",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "First selectable row marked 推荐 with helper text 推荐方案."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_option_plan_b",
+      "label": "方案乙",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Second selectable row with helper text 非推荐方案."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_option_other_input",
+      "label": "其他输入...",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Third row for free-form input when preset options do not fit; helper says to write your own approach."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_decision_answered_progress",
+      "label": "已答 0 / 2 题",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Footer counter on the decision card showing no answers submitted yet out of two questions."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_btn_submit_answers",
+      "label": "提交答案",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Primary button at the bottom right of the decision card to commit selected answers."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_message_composer",
+      "label": "Message Composer",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Bottom input area with placeholder 给 AI 发消息 (⌘/Ctrl + 回车发送, 回车换行) and a toolbar of mode chips beneath."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_workspace_mode_auto",
+      "label": "auto Workspace Mode",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Dropdown chip labeled auto in the composer toolbar, indicating code workspace execution tier."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_web_search_toggle",
+      "label": "联网",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Globe chip labeled 联网 beside the workspace mode control."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_thinking_effort_instant",
+      "label": "instant Thinking Effort",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Lightbulb chip labeled instant, the lowest thinking-effort preset in the composer."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_default_model_dropdown",
+      "label": "默认模型",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Model selector on the right side of the composer toolbar showing 默认模型."
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_composer_attach",
+      "label": "Composer Attachment",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Paperclip control at the left of the composer toolbar for attaching files."
+    }
+  ],
+  "edges": [
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_screenshot",
+      "target": "resources_static_assets_shots_ai_assistant_dark_app_sidebar",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_screenshot",
+      "target": "resources_static_assets_shots_ai_assistant_dark_page_header",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_screenshot",
+      "target": "resources_static_assets_shots_ai_assistant_dark_decision_card",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_screenshot",
+      "target": "resources_static_assets_shots_ai_assistant_dark_message_composer",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_dark_chrome",
+      "target": "resources_static_assets_shots_ai_assistant_dark_screenshot",
+      "relation": "rationale_for",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_sidebar_chat_layout",
+      "target": "resources_static_assets_shots_ai_assistant_dark_screenshot",
+      "relation": "rationale_for",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_app_sidebar",
+      "target": "resources_static_assets_shots_ai_assistant_dark_nav_ai_assistant",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_app_sidebar",
+      "target": "resources_static_assets_shots_ai_assistant_dark_user_linzhou",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_nav_ai_assistant",
+      "target": "resources_static_assets_shots_ai_assistant_dark_page_header",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_page_header",
+      "target": "resources_static_assets_shots_ai_assistant_dark_chat_mode_general",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_page_header",
+      "target": "resources_static_assets_shots_ai_assistant_dark_btn_start_doing",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_step_search_materials",
+      "target": "resources_static_assets_shots_ai_assistant_dark_search_no_hits",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_step_search_materials",
+      "target": "resources_static_assets_shots_ai_assistant_dark_step_ack_ok",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_step_ack_ok",
+      "target": "resources_static_assets_shots_ai_assistant_dark_step_waiting_decision",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_step_waiting_decision",
+      "target": "resources_static_assets_shots_ai_assistant_dark_decision_card",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_status_generating",
+      "target": "resources_static_assets_shots_ai_assistant_dark_decision_card",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_decision_card",
+      "target": "resources_static_assets_shots_ai_assistant_dark_question_which_implementation",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_decision_card",
+      "target": "resources_static_assets_shots_ai_assistant_dark_option_plan_a_recommended",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_decision_card",
+      "target": "resources_static_assets_shots_ai_assistant_dark_option_plan_b",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_decision_card",
+      "target": "resources_static_assets_shots_ai_assistant_dark_option_other_input",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_decision_card",
+      "target": "resources_static_assets_shots_ai_assistant_dark_decision_answered_progress",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_decision_card",
+      "target": "resources_static_assets_shots_ai_assistant_dark_btn_submit_answers",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_option_plan_a_recommended",
+      "target": "resources_static_assets_shots_ai_assistant_dark_option_plan_b",
+      "relation": "semantically_similar_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_message_composer",
+      "target": "resources_static_assets_shots_ai_assistant_dark_workspace_mode_auto",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_message_composer",
+      "target": "resources_static_assets_shots_ai_assistant_dark_web_search_toggle",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_message_composer",
+      "target": "resources_static_assets_shots_ai_assistant_dark_thinking_effort_instant",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_message_composer",
+      "target": "resources_static_assets_shots_ai_assistant_dark_default_model_dropdown",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_message_composer",
+      "target": "resources_static_assets_shots_ai_assistant_dark_composer_attach",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_decision_answered_progress",
+      "target": "resources_static_assets_shots_ai_assistant_dark_btn_submit_answers",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_ai_assistant_dark_screenshot",
+      "target": "resources_static_assets_shots_ai_assistant_dark_step_waiting_decision",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    }
+  ],
+  "hyperedges": [
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_structured_decision_flow",
+      "label": "Structured User Decision",
+      "nodes": [
+        "resources_static_assets_shots_ai_assistant_dark_decision_card",
+        "resources_static_assets_shots_ai_assistant_dark_question_which_implementation",
+        "resources_static_assets_shots_ai_assistant_dark_option_plan_a_recommended",
+        "resources_static_assets_shots_ai_assistant_dark_option_plan_b",
+        "resources_static_assets_shots_ai_assistant_dark_option_other_input",
+        "resources_static_assets_shots_ai_assistant_dark_decision_answered_progress",
+        "resources_static_assets_shots_ai_assistant_dark_btn_submit_answers"
+      ],
+      "relation": "form",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp"
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_agent_run_steps",
+      "label": "Agent Run Step Sequence",
+      "nodes": [
+        "resources_static_assets_shots_ai_assistant_dark_step_search_materials",
+        "resources_static_assets_shots_ai_assistant_dark_step_ack_ok",
+        "resources_static_assets_shots_ai_assistant_dark_step_waiting_decision",
+        "resources_static_assets_shots_ai_assistant_dark_status_generating"
+      ],
+      "relation": "participate_in",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp"
+    },
+    {
+      "id": "resources_static_assets_shots_ai_assistant_dark_composer_toolbar",
+      "label": "Composer Mode Toolbar",
+      "nodes": [
+        "resources_static_assets_shots_ai_assistant_dark_composer_attach",
+        "resources_static_assets_shots_ai_assistant_dark_workspace_mode_auto",
+        "resources_static_assets_shots_ai_assistant_dark_web_search_toggle",
+        "resources_static_assets_shots_ai_assistant_dark_thinking_effort_instant",
+        "resources_static_assets_shots_ai_assistant_dark_default_model_dropdown"
+      ],
+      "relation": "participate_in",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp"
+    }
+  ],
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "coverage": {
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/ai-assistant-dark.webp": 1
+  }
+}

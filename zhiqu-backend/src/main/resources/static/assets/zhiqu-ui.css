@@ -913,6 +913,8 @@ html[data-zq-mode="dark"] .zq-composer:has(#zq-draft:placeholder-shown) .zq-send
 .zq-model-pick .zq-tier-menu{left:auto;right:0;overflow:visible;max-height:none;width:min(320px,calc(100vw - 32px));border-radius:var(--zq-rm);}
 .zq-model-pick .zq-tier{max-width:100%;}
 #zq-model-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+/* 模型多的时候列表自己滚（面板本身不能裁 —— 思考档位那一块要从它左边浮出来） */
+.zq-model-list{max-height:min(360px,50vh);overflow:auto;}
 /* 面板顶部那行小标题 */
 .zq-menu-head{padding:6px 10px 7px;color:var(--zq-text3);font-size:var(--zq-fs-2xs);font-weight:var(--zq-fw-regular);}
 /* 模型行：名字 + 说明 | 右边那个对勾（Claude 的选中标记） */

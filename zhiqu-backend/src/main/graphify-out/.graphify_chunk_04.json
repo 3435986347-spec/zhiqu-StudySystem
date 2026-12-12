@@ -1,0 +1,213 @@
+{
+  "nodes": [
+    {
+      "id": "resources_static_assets_icons_icon_512_maskable_charcoal_square",
+      "label": "Charcoal Square with Centered Line Spiral",
+      "file_type": "image",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/icon-512-maskable.png",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "A single light glyph is centered on a uniform dark square and kept well inside the edges, so the drawing still reads if the square is cropped to a circle or squircle and if it is shown very small. There is no wordmark and no second color to compete with the spiral."
+    },
+    {
+      "id": "resources_static_assets_icons_icon_512_maskable_line_spiral",
+      "label": "White Line Spiral",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/icon-512-maskable.png",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "The only figure is an asymmetric spiral drawn entirely from thin light strokes: a tight curl near the middle, a dense overlapping mass on the left, and a fan of separated strokes opening toward the upper right."
+    },
+    {
+      "id": "resources_static_assets_icons_icon_512_maskable_inner_hook",
+      "label": "Inner Spiral Hook",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/icon-512-maskable.png",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": null
+    },
+    {
+      "id": "resources_static_assets_icons_icon_512_maskable_crosshatch_field",
+      "label": "Crosshatched Density Field",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/icon-512-maskable.png",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "On the left and lower side of the curl the same thin strokes cross at close spacing, so the region reads as a lattice and, where it is densest, as a stippled white mass rather than as separate rays."
+    },
+    {
+      "id": "resources_static_assets_icons_icon_512_maskable_ray_fan",
+      "label": "Upper-Right Ray Fan",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/icon-512-maskable.png",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "Past the outer turn the strokes separate into long, nearly straight rays. They lengthen toward the upper right, so the silhouette trails off in that direction instead of closing into a full disk."
+    },
+    {
+      "id": "resources_static_assets_icons_icon_512_maskable_charcoal_ground",
+      "label": "Opaque Charcoal Ground",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/icon-512-maskable.png",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "The field is a flat opaque charcoal, about RGB(24, 24, 27), including the corners and the eye of the spiral. The file has an alpha channel, but every pixel is fully opaque, so the dark ground is the background rather than a transparency hole."
+    },
+    {
+      "id": "resources_static_assets_icons_icon_512_maskable_inset_margin",
+      "label": "Centered Inset Margin",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/icon-512-maskable.png",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "On the 512 px square the light pixels sit in a centered band roughly 234 px wide and 164 px tall, with about 139 px of charcoal on the left and right and about 174 px above and below. That margin is the room an edge mask can remove without cutting the spiral."
+    },
+    {
+      "id": "resources_static_assets_icons_icon_512_maskable_monochrome_contrast",
+      "label": "Monochrome Light-on-Dark Contrast",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/icon-512-maskable.png",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "The drawing stays on one grayscale ramp: near-white strokes, a few mid-gray steps from antialiasing, and the charcoal field. No hue is used, so the spiral's density change carries the shape when the square is reduced to a small icon."
+    }
+  ],
+  "edges": [
+    {
+      "source": "resources_static_assets_icons_icon_512_maskable_charcoal_square",
+      "target": "resources_static_assets_icons_icon_512_maskable_line_spiral",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/icon-512-maskable.png",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_icons_icon_512_maskable_charcoal_square",
+      "target": "resources_static_assets_icons_icon_512_maskable_charcoal_ground",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/icon-512-maskable.png",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_icons_icon_512_maskable_line_spiral",
+      "target": "resources_static_assets_icons_icon_512_maskable_inner_hook",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/icon-512-maskable.png",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_icons_icon_512_maskable_line_spiral",
+      "target": "resources_static_assets_icons_icon_512_maskable_crosshatch_field",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/icon-512-maskable.png",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_icons_icon_512_maskable_line_spiral",
+      "target": "resources_static_assets_icons_icon_512_maskable_ray_fan",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/icon-512-maskable.png",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_icons_icon_512_maskable_crosshatch_field",
+      "target": "resources_static_assets_icons_icon_512_maskable_inner_hook",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/icon-512-maskable.png",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_icons_icon_512_maskable_ray_fan",
+      "target": "resources_static_assets_icons_icon_512_maskable_crosshatch_field",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/icon-512-maskable.png",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_icons_icon_512_maskable_inset_margin",
+      "target": "resources_static_assets_icons_icon_512_maskable_charcoal_square",
+      "relation": "rationale_for",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/icon-512-maskable.png",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_icons_icon_512_maskable_monochrome_contrast",
+      "target": "resources_static_assets_icons_icon_512_maskable_charcoal_square",
+      "relation": "rationale_for",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/icon-512-maskable.png",
+      "source_location": null,
+      "weight": 1.0
+    }
+  ],
+  "hyperedges": [
+    {
+      "id": "resources_static_assets_icons_icon_512_maskable_spiral_construction",
+      "label": "Line Spiral Construction",
+      "nodes": [
+        "resources_static_assets_icons_icon_512_maskable_line_spiral",
+        "resources_static_assets_icons_icon_512_maskable_inner_hook",
+        "resources_static_assets_icons_icon_512_maskable_crosshatch_field",
+        "resources_static_assets_icons_icon_512_maskable_ray_fan"
+      ],
+      "relation": "form",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/icon-512-maskable.png"
+    }
+  ],
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "coverage": {
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/icon-512-maskable.png": 1
+  }
+}

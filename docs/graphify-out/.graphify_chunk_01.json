@@ -1,0 +1,830 @@
+{
+  "nodes": [
+    {
+      "id": "agent_efficiency_plan",
+      "label": "coding agent 长活的省钱与不空转",
+      "file_type": "document",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/agent-efficiency-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "agent_efficiency_plan_clearstale",
+      "label": "clearStale 只清 tool 输出不清 tool_calls 参数",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/agent-efficiency-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "先清十六次无效的主因：大头在 shell/write_file 参数而非工具输出"
+    },
+    {
+      "id": "agent_efficiency_plan_verifygoal",
+      "label": "verifyGoal 核对员思考吃满导致空结论",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/agent-efficiency-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "agent_efficiency_plan_compact_snapshot",
+      "label": "compact 事件整份 messages 快照膨胀会话文件",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/agent-efficiency-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "mini_pomodoro_plan",
+      "label": "迷你番茄钟计划",
+      "file_type": "document",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/mini-pomodoro-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "mini_pomodoro_plan_localstorage",
+      "label": "番茄钟状态 localStorage 全站共用",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/mini-pomodoro-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "mini_pomodoro_plan_mini_html",
+      "label": "mini.html 桌面悬浮番茄钟页面",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/mini-pomodoro-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "desktop_remote_plan",
+      "label": "桌面版登录网站数据走服务器",
+      "file_type": "document",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/desktop-remote-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "desktop_remote_plan_scheme_a",
+      "label": "方案 A：WKWebView 打开 zhiqustudy.com + 本机 code-host",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/desktop-remote-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "主密钥不进安装包；与 npm zhiqu 同形"
+    },
+    {
+      "id": "desktop_remote_plan_local_agent",
+      "label": "本机代码助手 code-host.js",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/desktop-remote-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "codex_parity_plan",
+      "label": "命令行 agent Codex 同级计划",
+      "file_type": "document",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/codex-parity-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "codex_parity_plan_effort",
+      "label": "思考档位 instant/medium/high/extra/max",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/codex-parity-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "codex_parity_plan_shell_sandbox",
+      "label": "shell + Seatbelt/bubblewrap 系统沙箱",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/codex-parity-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "product_plan",
+      "label": "从学习系统到 AI 办公助手",
+      "file_type": "document",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/product-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "product_plan_ai_main_flow",
+      "label": "主流程：AI 助手配模型→资料→草稿确认",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/product-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "product_plan_es_modules",
+      "label": "前端按页 ES 模块无构建步骤",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/product-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "ui_plan",
+      "label": "界面打磨计划",
+      "file_type": "document",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/ui-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "ui_plan_design_tokens",
+      "label": "设计令牌 zhiqu-ui.css",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/ui-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "ui_plan_linear_icons",
+      "label": "Lucide 线性 SVG 图标内联 zhiqu-ui.js",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/ui-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "app_resume_plan",
+      "label": "应用会话命令行 /resume 续接",
+      "file_type": "document",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/app-resume-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "app_resume_plan_app_session_id",
+      "label": "会话 id app-<notebookId>",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/app-resume-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "app_resume_plan_session_store",
+      "label": "桌面 code-host SessionStore 写 .zhiqu/sessions",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/app-resume-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "app_resume_plan_turn_lock",
+      "label": "sessions/<id>.turn.lock 双边互斥",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/app-resume-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "zhiqu_harness_plan",
+      "label": "zhiqu harness P0–P7",
+      "file_type": "document",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/zhiqu-harness-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "zhiqu_harness_plan_client_loop",
+      "label": "循环与工具在客户端真 harness",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/zhiqu-harness-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "服务器只做登录网关存档远程工具"
+    },
+    {
+      "id": "zhiqu_harness_plan_three_modes",
+      "label": "plan / 逐个确认 / auto 三档权限",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/zhiqu-harness-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "steer_plan",
+      "label": "干活中途补充 steer 计划",
+      "file_type": "document",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/steer-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "steer_plan_inbox",
+      "label": "runTurn 收件箱 ctx.inbox",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/steer-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "steer_plan_say_protocol",
+      "label": "宿主 say / say_ack 协议",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/steer-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "harness_next_plan",
+      "label": "harness 下一阶段写代码证据与画面眼睛",
+      "file_type": "document",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/harness-next-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "harness_next_plan_evidence_principle",
+      "label": "证据由 harness 产生模型改不了口",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/harness-next-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "测试看退出码画面看亮度格帧差"
+    },
+    {
+      "id": "harness_next_plan_preview_cdp",
+      "label": "preview_page CDP 多帧像素差",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/harness-next-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "testagent_review_plan",
+      "label": "testagent vs 对照组 review",
+      "file_type": "document",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/testagent-review-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "testagent_review_plan_p0_cors",
+      "label": "CORS * 任意网页 run_shell",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/testagent-review-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "testagent_review_plan_sqlite_store",
+      "label": "node:sqlite 会话唯一事实来源",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/testagent-review-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "memory_plan",
+      "label": "记忆与缓存八步计划",
+      "file_type": "document",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/memory-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "memory_plan_image_token_miscount",
+      "label": "客户端图按 base64 字数估 token",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/memory-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "memory_plan_state_card",
+      "label": "工作状态卡 .state.json",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/memory-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "memory_plan_four_layers",
+      "label": "四层记忆加只追加前缀",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/memory-plan.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "rag_1b2_stage_e_handoff",
+      "label": "RAG 1B-2 Stage E 交接单",
+      "file_type": "document",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/rag-1b2-stage-e-handoff.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "rag_1b2_stage_e_handoff_mutation_token",
+      "label": "mutationToken 必须为 job.getId()",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/rag-1b2-stage-e-handoff.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "删除与索引共用单调序列乱序时删除获胜"
+    },
+    {
+      "id": "rag_1b2_stage_e_handoff_unit_dialect",
+      "label": "检索 payload namespaces + unitIds",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/rag-1b2-stage-e-handoff.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "rag_1b2_stage_e_handoff_e4",
+      "label": "E-4 app.rag.enabled 翻 true cutover",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/rag-1b2-stage-e-handoff.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "adr_0002_清空必须获胜_按_v27_字面实现",
+      "label": "ADR-0002 清空必须获胜字面实现",
+      "file_type": "document",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/adr/0002-清空必须获胜-按-v27-字面实现.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "adr_0002_清空必须获胜_按_v27_字面实现_memory_epoch",
+      "label": "memory_epoch 流式整轮作废",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/adr/0002-清空必须获胜-按-v27-字面实现.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "adr_0001_v27_清空必须获胜_不按字面实现",
+      "label": "ADR-0001 清空不按 V27 字面实现（已取代）",
+      "file_type": "document",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/adr/0001-v27-清空必须获胜-不按字面实现.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "adr_0001_v27_清空必须获胜_不按字面实现_confirm_artifact",
+      "label": "纪元守在 confirmArtifact 记忆草稿",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/adr/0001-v27-清空必须获胜-不按字面实现.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    }
+  ],
+  "edges": [
+    {
+      "source": "agent_efficiency_plan_clearstale",
+      "target": "memory_plan",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/agent-efficiency-plan.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "agent_efficiency_plan",
+      "target": "harness_next_plan",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/harness-next-plan.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "harness_next_plan",
+      "target": "agent_efficiency_plan",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/harness-next-plan.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "harness_next_plan",
+      "target": "memory_plan",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/harness-next-plan.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "harness_next_plan",
+      "target": "codex_parity_plan",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/harness-next-plan.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "app_resume_plan",
+      "target": "memory_plan",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/app-resume-plan.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "app_resume_plan_session_store",
+      "target": "memory_plan_four_layers",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/app-resume-plan.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "desktop_remote_plan_local_agent",
+      "target": "app_resume_plan_session_store",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/app-resume-plan.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "desktop_remote_plan",
+      "target": "zhiqu_harness_plan",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/desktop-remote-plan.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "codex_parity_plan",
+      "target": "zhiqu_harness_plan",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/codex-parity-plan.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "steer_plan_inbox",
+      "target": "zhiqu_harness_plan_client_loop",
+      "relation": "shares_data_with",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/steer-plan.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "steer_plan",
+      "target": "app_resume_plan",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/steer-plan.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "memory_plan_image_token_miscount",
+      "target": "agent_efficiency_plan_compact_snapshot",
+      "relation": "semantically_similar_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/memory-plan.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "agent_efficiency_plan_verifygoal",
+      "target": "harness_next_plan_evidence_principle",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/agent-efficiency-plan.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "testagent_review_plan",
+      "target": "harness_next_plan_evidence_principle",
+      "relation": "rationale_for",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/testagent-review-plan.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "adr_0002_清空必须获胜_按_v27_字面实现",
+      "target": "adr_0001_v27_清空必须获胜_不按字面实现",
+      "relation": "cites",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/adr/0002-清空必须获胜-按-v27-字面实现.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "adr_0001_v27_清空必须获胜_不按字面实现",
+      "target": "adr_0002_清空必须获胜_按_v27_字面实现",
+      "relation": "cites",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/adr/0001-v27-清空必须获胜-不按字面实现.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "adr_0002_清空必须获胜_按_v27_字面实现_memory_epoch",
+      "target": "adr_0001_v27_清空必须获胜_不按字面实现_confirm_artifact",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/adr/0002-清空必须获胜-按-v27-字面实现.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "product_plan",
+      "target": "ui_plan",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/product-plan.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "mini_pomodoro_plan_localstorage",
+      "target": "product_plan_ai_main_flow",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.65,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/mini-pomodoro-plan.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "steer_plan_say_protocol",
+      "target": "desktop_remote_plan_local_agent",
+      "relation": "implements",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/steer-plan.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "codex_parity_plan_shell_sandbox",
+      "target": "harness_next_plan",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/harness-next-plan.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "memory_plan_state_card",
+      "target": "steer_plan_inbox",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/steer-plan.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "rag_1b2_stage_e_handoff_unit_dialect",
+      "target": "rag_1b2_stage_e_handoff_mutation_token",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/rag-1b2-stage-e-handoff.md",
+      "source_location": null,
+      "weight": 1.0
+    }
+  ],
+  "hyperedges": [
+    {
+      "id": "zhiqu_agent_roadmap_plans",
+      "label": "知趣 agent 主线计划文档族",
+      "nodes": [
+        "zhiqu_harness_plan",
+        "codex_parity_plan",
+        "memory_plan",
+        "agent_efficiency_plan",
+        "harness_next_plan"
+      ],
+      "relation": "participate_in",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/harness-next-plan.md"
+    },
+    {
+      "id": "desktop_cli_session_continuity",
+      "label": "桌面与本机会话续接方案",
+      "nodes": [
+        "desktop_remote_plan",
+        "app_resume_plan",
+        "steer_plan"
+      ],
+      "relation": "form",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/app-resume-plan.md"
+    },
+    {
+      "id": "memory_epoch_adr_pair",
+      "label": "清空记忆纪元语义 ADR 对",
+      "nodes": [
+        "adr_0001_v27_清空必须获胜_不按字面实现",
+        "adr_0002_清空必须获胜_按_v27_字面实现",
+        "adr_0002_清空必须获胜_按_v27_字面实现_memory_epoch"
+      ],
+      "relation": "form",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/adr/0002-清空必须获胜-按-v27-字面实现.md"
+    }
+  ],
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "coverage": {
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/agent-efficiency-plan.md": 51,
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/mini-pomodoro-plan.md": 60,
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/desktop-remote-plan.md": 61,
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/codex-parity-plan.md": 64,
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/product-plan.md": 82,
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/ui-plan.md": 84,
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/app-resume-plan.md": 94,
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/zhiqu-harness-plan.md": 97,
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/steer-plan.md": 151,
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/harness-next-plan.md": 158,
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/testagent-review-plan.md": 258,
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/memory-plan.md": 296,
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/rag-1b2-stage-e-handoff.md": 1002,
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/adr/0002-清空必须获胜-按-v27-字面实现.md": 57,
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/adr/0001-v27-清空必须获胜-不按字面实现.md": 77
+  }
+}

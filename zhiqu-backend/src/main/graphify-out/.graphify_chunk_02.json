@@ -1,0 +1,66 @@
+{
+  "nodes": [
+    {
+      "id": "resources_static_assets_icons_apple_touch_icon_zhi_app_icon",
+      "label": "知 App Icon",
+      "file_type": "image",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/apple-touch-icon.png",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "resources_static_assets_icons_apple_touch_icon_zhi",
+      "label": "知",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/apple-touch-icon.png",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "resources_static_assets_icons_apple_touch_icon_near_black_field",
+      "label": "Near-Black Square Field",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/apple-touch-icon.png",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "180×180 fully opaque square filled with a flat near-black (RGB 24, 24, 27). A single white 知 glyph sits in the center with wide empty padding; there is no border, gradient, second mark, or transparent rounded mask, so the character is the only figure."
+    }
+  ],
+  "edges": [
+    {
+      "source": "resources_static_assets_icons_apple_touch_icon_zhi_app_icon",
+      "target": "resources_static_assets_icons_apple_touch_icon_zhi",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/apple-touch-icon.png",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_icons_apple_touch_icon_near_black_field",
+      "target": "resources_static_assets_icons_apple_touch_icon_zhi_app_icon",
+      "relation": "rationale_for",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/apple-touch-icon.png",
+      "source_location": null,
+      "weight": 1.0
+    }
+  ],
+  "hyperedges": [],
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "coverage": {
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/icons/apple-touch-icon.png": 46
+  }
+}

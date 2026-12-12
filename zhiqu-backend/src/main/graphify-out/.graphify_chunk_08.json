@@ -1,0 +1,640 @@
+{
+  "nodes": [
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_screenshot",
+      "label": "看板深色截图",
+      "file_type": "image",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "深色产品界面：炭黑底、白字、卡片带细灰边和圆角。结构与浅色看板相同——左侧导航，主栏先给今天摘要和日程、本周日期条，右侧番茄钟和临近截止，底部露出四象限入口。今天是 2026-11-17 周二；周二在本周条上用白圈高亮，与浅色版的黑底白字形成同一套深色令牌对比。"
+    },
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_brand",
+      "label": "知趣",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_sidebar",
+      "label": "左侧导航",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_ai_assistant",
+      "label": "AI 助手",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_kanban",
+      "label": "看板",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "侧栏当前项是看板，在深色底上用浅灰块标出；整张图就是这一页。"
+    },
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_tasks_page",
+      "label": "任务",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_routines",
+      "label": "例行计划",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_shared_plans",
+      "label": "参考计划",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_wiki",
+      "label": "知识 Wiki",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_linzhou",
+      "label": "林舟",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "侧栏底部的当前用户，头像是「林」，身份写着普通用户。"
+    },
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_today_first",
+      "label": "先看今天，再看本周",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "页头标题把阅读顺序说死：今天是主任务，本周只扫一眼。副标题是 2026-11-17 · 周二。所以摘要数字和今天日程占主栏大段，本周收成 11/16–11/22 的七格，当天周二 17 用白圈标出。"
+    },
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_stat_cards",
+      "label": "今日摘要四卡",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "横排四张深色卡片：今日待办 3、逾期未完 0、早间提醒 2、例行完成 0/2。最后一卡底下有一条空的进度条。数字用大号白字。"
+    },
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_week_strip",
+      "label": "本周日期条",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "标题 11/16–11/22，左右箭头，中间是「本周」。周一 16 到周日 22 各写事项数（2、5、4、3、2、3、2 项），下面一排橙蓝绿小色点。周二 17 是白圈高亮，和页头的今天是同一天。"
+    },
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_today_agenda",
+      "label": "今天日程",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "区块标题「今天」，五行都带时间和右侧「完成」：09:20 晨会前过一遍今日待办（例行）、09:30 回复星河客户的报价邮件（紧急不重要，截止 11:00）、10:00 准备季度汇报（重要且紧急）、15:00 和设计部对齐官网首页需求（重要不紧急）、17:30 下班前写工作日志（例行）。"
+    },
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_priority_marks",
+      "label": "优先级色点",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "日程行用色点配分类词：紧急不重要和重要且紧急都是红点，重要不紧急是蓝点，两行例行不打这种点。深色底上橙蓝绿点仍用于周条，日程红点对比度足够。"
+    },
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_pomodoro",
+      "label": "番茄钟",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "右栏第一张卡。圆环中央 25:00，状态「待开始」，角上写今天第 3 轮。专注时长是 25 分钟，关联任务显示不指定。浅色描边「开始」旁边是「重置」。底部写今日 2 个、50 分钟。"
+    },
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_deadlines",
+      "label": "临近截止",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "右栏第二张卡，四条：回复星河客户的报价邮件（今天 11:00）、和设计部对齐官网首页需求（今天 16:00）、约新同事做一次 1:1（2 天后 11-19 17:00）、准备季度汇报（2 天后 11-19 18:00）。前三条标题和今天日程重复。"
+    },
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_four_quadrants",
+      "label": "四象限",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "主栏最底下只露出标题「四象限」和按钮「进入任务页」。四格矩阵本身被这张图裁掉，没有画出来。"
+    },
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_ai_schedule",
+      "label": "让 AI 排一下今天",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "页头右侧的描边次按钮，带一枚星标。深色下描边按钮仍可读。它对着「今天」，不是对着整周。"
+    },
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_add_task",
+      "label": "新增任务",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "页头主按钮在深色主题下仍是高对比填充（浅底深字或反色主按钮），放在「让 AI 排一下今天」右边。亲手新增比让 AI 排程更重。"
+    }
+  ],
+  "edges": [
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_screenshot",
+      "target": "resources_static_assets_shots_dashboard_dark_brand",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_screenshot",
+      "target": "resources_static_assets_shots_dashboard_dark_sidebar",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_screenshot",
+      "target": "resources_static_assets_shots_dashboard_dark_kanban",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_screenshot",
+      "target": "resources_static_assets_shots_dashboard_dark_today_first",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_screenshot",
+      "target": "resources_static_assets_shots_dashboard_dark_stat_cards",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_screenshot",
+      "target": "resources_static_assets_shots_dashboard_dark_week_strip",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_screenshot",
+      "target": "resources_static_assets_shots_dashboard_dark_today_agenda",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_screenshot",
+      "target": "resources_static_assets_shots_dashboard_dark_pomodoro",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_screenshot",
+      "target": "resources_static_assets_shots_dashboard_dark_deadlines",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_screenshot",
+      "target": "resources_static_assets_shots_dashboard_dark_four_quadrants",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_sidebar",
+      "target": "resources_static_assets_shots_dashboard_dark_brand",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_sidebar",
+      "target": "resources_static_assets_shots_dashboard_dark_ai_assistant",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_sidebar",
+      "target": "resources_static_assets_shots_dashboard_dark_kanban",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_sidebar",
+      "target": "resources_static_assets_shots_dashboard_dark_tasks_page",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_sidebar",
+      "target": "resources_static_assets_shots_dashboard_dark_routines",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_sidebar",
+      "target": "resources_static_assets_shots_dashboard_dark_shared_plans",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_sidebar",
+      "target": "resources_static_assets_shots_dashboard_dark_wiki",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_sidebar",
+      "target": "resources_static_assets_shots_dashboard_dark_linzhou",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_today_first",
+      "target": "resources_static_assets_shots_dashboard_dark_stat_cards",
+      "relation": "rationale_for",
+      "confidence": "INFERRED",
+      "confidence_score": 0.95,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_today_first",
+      "target": "resources_static_assets_shots_dashboard_dark_week_strip",
+      "relation": "rationale_for",
+      "confidence": "INFERRED",
+      "confidence_score": 0.95,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_today_first",
+      "target": "resources_static_assets_shots_dashboard_dark_today_agenda",
+      "relation": "rationale_for",
+      "confidence": "INFERRED",
+      "confidence_score": 0.95,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_today_first",
+      "target": "resources_static_assets_shots_dashboard_dark_week_strip",
+      "relation": "shares_data_with",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_week_strip",
+      "target": "resources_static_assets_shots_dashboard_dark_today_agenda",
+      "relation": "shares_data_with",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_stat_cards",
+      "target": "resources_static_assets_shots_dashboard_dark_today_agenda",
+      "relation": "shares_data_with",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_deadlines",
+      "target": "resources_static_assets_shots_dashboard_dark_today_agenda",
+      "relation": "shares_data_with",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_priority_marks",
+      "target": "resources_static_assets_shots_dashboard_dark_today_agenda",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_priority_marks",
+      "target": "resources_static_assets_shots_dashboard_dark_four_quadrants",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_four_quadrants",
+      "target": "resources_static_assets_shots_dashboard_dark_tasks_page",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_ai_schedule",
+      "target": "resources_static_assets_shots_dashboard_dark_today_first",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_add_task",
+      "target": "resources_static_assets_shots_dashboard_dark_today_first",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_add_task",
+      "target": "resources_static_assets_shots_dashboard_dark_ai_schedule",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_ai_schedule",
+      "target": "resources_static_assets_shots_dashboard_dark_today_agenda",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_pomodoro",
+      "target": "resources_static_assets_shots_dashboard_dark_today_agenda",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_pomodoro",
+      "target": "resources_static_assets_shots_dashboard_dark_deadlines",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_dashboard_dark_today_agenda",
+      "target": "resources_static_assets_shots_dashboard_dark_routines",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp",
+      "source_location": null,
+      "weight": 1.0
+    }
+  ],
+  "hyperedges": [
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_app_nav",
+      "label": "应用主导航",
+      "nodes": [
+        "resources_static_assets_shots_dashboard_dark_ai_assistant",
+        "resources_static_assets_shots_dashboard_dark_kanban",
+        "resources_static_assets_shots_dashboard_dark_tasks_page",
+        "resources_static_assets_shots_dashboard_dark_routines",
+        "resources_static_assets_shots_dashboard_dark_shared_plans",
+        "resources_static_assets_shots_dashboard_dark_wiki"
+      ],
+      "relation": "participate_in",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp"
+    },
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_today_first_column",
+      "label": "先看今天再看本周的主栏",
+      "nodes": [
+        "resources_static_assets_shots_dashboard_dark_today_first",
+        "resources_static_assets_shots_dashboard_dark_stat_cards",
+        "resources_static_assets_shots_dashboard_dark_week_strip",
+        "resources_static_assets_shots_dashboard_dark_today_agenda",
+        "resources_static_assets_shots_dashboard_dark_four_quadrants"
+      ],
+      "relation": "form",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp"
+    },
+    {
+      "id": "resources_static_assets_shots_dashboard_dark_eisenhower_priority",
+      "label": "四象限优先级",
+      "nodes": [
+        "resources_static_assets_shots_dashboard_dark_priority_marks",
+        "resources_static_assets_shots_dashboard_dark_today_agenda",
+        "resources_static_assets_shots_dashboard_dark_four_quadrants"
+      ],
+      "relation": "form",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp"
+    }
+  ],
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "coverage": {
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/dashboard-dark.webp": 1
+  }
+}

@@ -1,0 +1,960 @@
+{
+  "nodes": [
+    {
+      "id": "resources_static_assets_shots_tasks_light_截图",
+      "label": "任务页浅色截图",
+      "file_type": "image",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "这是知趣·象限任务页的浅色界面截图。左侧是品牌与导航，右侧是任务列表：可搜索标题和说明，可按状态筛选，表中同时给出象限、优先级、状态和截止时间，右上角可新建任务。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_侧栏",
+      "label": "左侧导航栏",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "浅灰竖栏。上方是品牌，中部是六个带图标的入口，当前项「任务」有浅灰底；底部是用户姓名和角色。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_知趣_象限",
+      "label": "知趣·象限",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "左上角深色圆角方块内是白色「知」，旁边写着「知趣·象限」。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_ai_助手",
+      "label": "AI 助手",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_看板",
+      "label": "看板",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_任务导航",
+      "label": "任务",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "侧栏里「任务」是当前项，浅灰圆角底，与右侧页面标题相同。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_例行计划",
+      "label": "例行计划",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_参考计划",
+      "label": "参考计划",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_知识_wiki",
+      "label": "知识 Wiki",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_林舟",
+      "label": "林舟",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "侧栏底部显示的用户名，名字下方是角色「普通用户」。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_普通用户",
+      "label": "普通用户",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_任务列表页",
+      "label": "任务列表页",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "主区域标题是「任务」。用来查看个人任务：搜索标题和说明，按全部、待办、进行中、已完成筛选，并在表里看象限、优先级、状态和截止时间。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_页面头部",
+      "label": "页面头部",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "标题「任务」和副标题「共 9 条」在左，黑色胶囊主按钮「新建任务」在右。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_共_9_条",
+      "label": "共 9 条",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_新建任务",
+      "label": "新建任务",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "右上角黑色胶囊按钮，带加号，文案是「新建任务」。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_搜索标题和说明",
+      "label": "搜索标题和说明",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "工具条左侧的搜索框，占位文案是「搜索标题和说明」。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_状态筛选",
+      "label": "状态筛选",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "四个并排按钮：全部、待办、进行中、已完成。「全部」是浅灰填底的当前项，其余是白底。表内仍同时出现待办、进行中和已完成。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_全部",
+      "label": "全部",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_待办",
+      "label": "待办",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_进行中",
+      "label": "进行中",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "状态下「进行中」是白底深色描边的胶囊；待办和已完成是浅灰底胶囊。画面里只有「回复星河客户的报价邮件」处于进行中。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_已完成",
+      "label": "已完成",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_筛选",
+      "label": "筛选",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "状态按钮右侧另有一个「筛选」按钮，带漏斗图标；这一屏没有展开筛选面板。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_任务表",
+      "label": "任务表",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "圆角描边卡片里的表，可见九行：整理旧项目文档、约新同事做一次 1:1、提交 9 月报销单、梳理下季度 OKR 草案、回复星河客户的报价邮件、和设计部对齐官网首页需求、准备季度汇报、更新竞品对比表、发出周会纪要。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_标题",
+      "label": "标题",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_象限",
+      "label": "象限",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "列名是「象限」。单元格是色点加四种文字：不重要不紧急、重要不紧急、紧急不重要、重要且紧急。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_优先级",
+      "label": "优先级",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_状态",
+      "label": "状态",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "状态列用胶囊显示待办、进行中或已完成，用词与上方筛选按钮相同。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_截止_提醒",
+      "label": "截止 / 提醒",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "最右列，格式是月-日和时刻，例如 11-21 18:00。多数为灰色，「11-17 11:00」为红色。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_不重要不紧急",
+      "label": "不重要不紧急",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "绿色圆点。出现在「整理旧项目文档」，优先级为低，状态为待办。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_重要不紧急",
+      "label": "重要不紧急",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "蓝色圆点。这一屏里出现次数最多，含约 1:1、OKR 草案、官网需求、竞品对比表和周会纪要。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_紧急不重要",
+      "label": "紧急不重要",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "橙色圆点。出现在「提交 9 月报销单」（待办、低）和「回复星河客户的报价邮件」（进行中、中）。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_重要且紧急",
+      "label": "重要且紧急",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "红色圆点。只出现在「准备季度汇报」，优先级为高，状态为待办，说明行写着数据截至 9 月 30 日。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_象限色点",
+      "label": "象限色点",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "四种组合各用一个色点，方便扫读：不重要不紧急为绿，重要不紧急为蓝，紧急不重要为橙，重要且紧急为红。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_优先级档位",
+      "label": "低、中、高",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "优先级列只出现低、中、高三档。这一屏里高只出现一次，低出现两次，其余为中。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_浅色主题",
+      "label": "浅色主题",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "主区域白底，侧栏浅灰，主按钮黑色，次级文字灰色，表头和分割线是淡灰。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_红色截止时间",
+      "label": "红色截止时间",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "「回复星河客户的报价邮件」的「11-17 11:00」是表中唯一红色时间，该行状态为进行中。更早但已完成的 11-16 12:00 和 11-16 16:00 仍是灰色，所以红色不是所有过去日期的统一样式。"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_标题附说明",
+      "label": "标题附说明",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "有的标题下另有一行较小的灰色说明：「和设计部对齐官网首页需求」下是「带上上周的用户访谈结论」；「准备季度汇报」下是「数据截至 9 月 30 日，先出大纲再补图表」。"
+    }
+  ],
+  "edges": [
+    {
+      "source": "resources_static_assets_shots_tasks_light_截图",
+      "target": "resources_static_assets_shots_tasks_light_侧栏",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_截图",
+      "target": "resources_static_assets_shots_tasks_light_任务列表页",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_截图",
+      "target": "resources_static_assets_shots_tasks_light_浅色主题",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_浅色主题",
+      "target": "resources_static_assets_shots_tasks_light_截图",
+      "relation": "rationale_for",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_侧栏",
+      "target": "resources_static_assets_shots_tasks_light_知趣_象限",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_侧栏",
+      "target": "resources_static_assets_shots_tasks_light_ai_助手",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_侧栏",
+      "target": "resources_static_assets_shots_tasks_light_看板",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_侧栏",
+      "target": "resources_static_assets_shots_tasks_light_任务导航",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_侧栏",
+      "target": "resources_static_assets_shots_tasks_light_例行计划",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_侧栏",
+      "target": "resources_static_assets_shots_tasks_light_参考计划",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_侧栏",
+      "target": "resources_static_assets_shots_tasks_light_知识_wiki",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_侧栏",
+      "target": "resources_static_assets_shots_tasks_light_林舟",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_林舟",
+      "target": "resources_static_assets_shots_tasks_light_普通用户",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_任务导航",
+      "target": "resources_static_assets_shots_tasks_light_任务列表页",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_任务列表页",
+      "target": "resources_static_assets_shots_tasks_light_页面头部",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_页面头部",
+      "target": "resources_static_assets_shots_tasks_light_任务列表页",
+      "relation": "rationale_for",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_页面头部",
+      "target": "resources_static_assets_shots_tasks_light_共_9_条",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_页面头部",
+      "target": "resources_static_assets_shots_tasks_light_新建任务",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_共_9_条",
+      "target": "resources_static_assets_shots_tasks_light_任务表",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.95,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_任务列表页",
+      "target": "resources_static_assets_shots_tasks_light_搜索标题和说明",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_任务列表页",
+      "target": "resources_static_assets_shots_tasks_light_状态筛选",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_任务列表页",
+      "target": "resources_static_assets_shots_tasks_light_筛选",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_任务列表页",
+      "target": "resources_static_assets_shots_tasks_light_任务表",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_状态筛选",
+      "target": "resources_static_assets_shots_tasks_light_全部",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_状态筛选",
+      "target": "resources_static_assets_shots_tasks_light_待办",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_状态筛选",
+      "target": "resources_static_assets_shots_tasks_light_进行中",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_状态筛选",
+      "target": "resources_static_assets_shots_tasks_light_已完成",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_状态筛选",
+      "target": "resources_static_assets_shots_tasks_light_状态",
+      "relation": "shares_data_with",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_任务表",
+      "target": "resources_static_assets_shots_tasks_light_标题",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_任务表",
+      "target": "resources_static_assets_shots_tasks_light_象限",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_任务表",
+      "target": "resources_static_assets_shots_tasks_light_优先级",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_任务表",
+      "target": "resources_static_assets_shots_tasks_light_状态",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_任务表",
+      "target": "resources_static_assets_shots_tasks_light_截止_提醒",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_标题",
+      "target": "resources_static_assets_shots_tasks_light_标题附说明",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_象限",
+      "target": "resources_static_assets_shots_tasks_light_不重要不紧急",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_象限",
+      "target": "resources_static_assets_shots_tasks_light_重要不紧急",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_象限",
+      "target": "resources_static_assets_shots_tasks_light_紧急不重要",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_象限",
+      "target": "resources_static_assets_shots_tasks_light_重要且紧急",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_象限",
+      "target": "resources_static_assets_shots_tasks_light_象限色点",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_象限色点",
+      "target": "resources_static_assets_shots_tasks_light_象限",
+      "relation": "rationale_for",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_优先级",
+      "target": "resources_static_assets_shots_tasks_light_优先级档位",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_状态",
+      "target": "resources_static_assets_shots_tasks_light_待办",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_状态",
+      "target": "resources_static_assets_shots_tasks_light_进行中",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_状态",
+      "target": "resources_static_assets_shots_tasks_light_已完成",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_截止_提醒",
+      "target": "resources_static_assets_shots_tasks_light_红色截止时间",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_红色截止时间",
+      "target": "resources_static_assets_shots_tasks_light_截止_提醒",
+      "relation": "rationale_for",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "resources_static_assets_shots_tasks_light_进行中",
+      "target": "resources_static_assets_shots_tasks_light_红色截止时间",
+      "relation": "conceptually_related_to",
+      "confidence": "AMBIGUOUS",
+      "confidence_score": 0.3,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp",
+      "source_location": null,
+      "weight": 1.0
+    }
+  ],
+  "hyperedges": [
+    {
+      "id": "resources_static_assets_shots_tasks_light_quadrant_set",
+      "label": "四种象限组合",
+      "nodes": [
+        "resources_static_assets_shots_tasks_light_不重要不紧急",
+        "resources_static_assets_shots_tasks_light_重要不紧急",
+        "resources_static_assets_shots_tasks_light_紧急不重要",
+        "resources_static_assets_shots_tasks_light_重要且紧急"
+      ],
+      "relation": "form",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_main_nav",
+      "label": "主导航",
+      "nodes": [
+        "resources_static_assets_shots_tasks_light_ai_助手",
+        "resources_static_assets_shots_tasks_light_看板",
+        "resources_static_assets_shots_tasks_light_任务导航",
+        "resources_static_assets_shots_tasks_light_例行计划",
+        "resources_static_assets_shots_tasks_light_参考计划",
+        "resources_static_assets_shots_tasks_light_知识_wiki"
+      ],
+      "relation": "form",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp"
+    },
+    {
+      "id": "resources_static_assets_shots_tasks_light_task_columns",
+      "label": "任务行字段",
+      "nodes": [
+        "resources_static_assets_shots_tasks_light_标题",
+        "resources_static_assets_shots_tasks_light_象限",
+        "resources_static_assets_shots_tasks_light_优先级",
+        "resources_static_assets_shots_tasks_light_状态",
+        "resources_static_assets_shots_tasks_light_截止_提醒"
+      ],
+      "relation": "form",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp"
+    }
+  ],
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "coverage": {
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-backend/src/main/resources/static/assets/shots/tasks-light.webp": 1
+  }
+}

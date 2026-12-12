@@ -1,0 +1,1058 @@
+{
+  "nodes": [
+    {
+      "id": "benchmarks_humaneval_20261013_manifest",
+      "label": "manifest.json",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L1",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_version",
+      "label": "version",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L2",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_benchmark",
+      "label": "benchmark",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L3",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_official_tasks",
+      "label": "official_tasks",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L4",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_tasks",
+      "label": "tasks",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L5",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_subset",
+      "label": "subset",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L6",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_dataset_sha256",
+      "label": "dataset_sha256",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L7",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_dataset_uncompressed_sha256",
+      "label": "dataset_uncompressed_sha256",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L8",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_source",
+      "label": "source",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L9",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_source_commit",
+      "label": "commit",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L10",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_source_dirty",
+      "label": "dirty",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L11",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_source_source_sha256",
+      "label": "source_sha256",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L12",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_source_adapter_sha256",
+      "label": "adapter_sha256",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L13",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_source_system_prompt_sha256",
+      "label": "system_prompt_sha256",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L14",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_source_source_files",
+      "label": "source_files",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L15",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_source_node",
+      "label": "node",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L16",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_source_platform",
+      "label": "platform",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L17",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_source_arch",
+      "label": "arch",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L18",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_model",
+      "label": "model",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L20",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_model_id",
+      "label": "id",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L21",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_model_label",
+      "label": "label",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L22",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_model_modelname",
+      "label": "modelName",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L23",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_model_providertype",
+      "label": "providerType",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L24",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_model_toolcalling",
+      "label": "toolCalling",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L25",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_model_contextwindowtokens",
+      "label": "contextWindowTokens",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L26",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_model_effectivecontextwindow",
+      "label": "effectiveContextWindow",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L27",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_server",
+      "label": "server",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L29",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_concurrency",
+      "label": "concurrency",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L30",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_max_rounds",
+      "label": "max_rounds",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L31",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_timeout_seconds",
+      "label": "timeout_seconds",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L32",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_requests_per_minute",
+      "label": "requests_per_minute",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L33",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_min_request_interval_ms",
+      "label": "min_request_interval_ms",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L34",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_sandbox_profile_sha256",
+      "label": "sandbox_profile_sha256",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L35",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_runtime_root",
+      "label": "runtime_root",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L36",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_permissions",
+      "label": "permissions",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L37",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_prompt_protocol",
+      "label": "prompt_protocol",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L38",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_office_tools",
+      "label": "office_tools",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L39",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_mcp",
+      "label": "mcp",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L40",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_personal_instructions",
+      "label": "personal_instructions",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L41",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_personal_skills",
+      "label": "personal_skills",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L42",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_remote_archive",
+      "label": "remote_archive",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L43",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_thinking",
+      "label": "thinking",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L44",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_temperature",
+      "label": "temperature",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L45",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_samples_per_task",
+      "label": "samples_per_task",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L46",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_fingerprint",
+      "label": "fingerprint",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L47",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_started_at",
+      "label": "started_at",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L48",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_output",
+      "label": "output",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L49",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_finished_at",
+      "label": "finished_at",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L50",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_generation_counts",
+      "label": "generation_counts",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L51",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_generation_counts_completed",
+      "label": "completed",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L52",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_generation_counts_protocol_error",
+      "label": "protocol_error",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L53",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_generation_counts_round_limit",
+      "label": "round_limit",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L54",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_model_requests",
+      "label": "model_requests",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L56",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_usage",
+      "label": "usage",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L57",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_usage_prompt_tokens",
+      "label": "prompt_tokens",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L58",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_usage_completion_tokens",
+      "label": "completion_tokens",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L59",
+      "_origin": "ast"
+    },
+    {
+      "id": "benchmarks_humaneval_20261013_manifest_usage_estimated",
+      "label": "estimated",
+      "file_type": "code",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L60",
+      "_origin": "ast"
+    }
+  ],
+  "edges": [
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_version",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L2",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_benchmark",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L3",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_official_tasks",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L4",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_tasks",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L5",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_subset",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L6",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_dataset_sha256",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L7",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_dataset_uncompressed_sha256",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L8",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_source",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L9",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest_source",
+      "target": "benchmarks_humaneval_20261013_manifest_source_commit",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L10",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest_source",
+      "target": "benchmarks_humaneval_20261013_manifest_source_dirty",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L11",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest_source",
+      "target": "benchmarks_humaneval_20261013_manifest_source_source_sha256",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L12",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest_source",
+      "target": "benchmarks_humaneval_20261013_manifest_source_adapter_sha256",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L13",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest_source",
+      "target": "benchmarks_humaneval_20261013_manifest_source_system_prompt_sha256",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L14",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest_source",
+      "target": "benchmarks_humaneval_20261013_manifest_source_source_files",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L15",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest_source",
+      "target": "benchmarks_humaneval_20261013_manifest_source_node",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L16",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest_source",
+      "target": "benchmarks_humaneval_20261013_manifest_source_platform",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L17",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest_source",
+      "target": "benchmarks_humaneval_20261013_manifest_source_arch",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L18",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_model",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L20",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest_model",
+      "target": "benchmarks_humaneval_20261013_manifest_model_id",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L21",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest_model",
+      "target": "benchmarks_humaneval_20261013_manifest_model_label",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L22",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest_model",
+      "target": "benchmarks_humaneval_20261013_manifest_model_modelname",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L23",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest_model",
+      "target": "benchmarks_humaneval_20261013_manifest_model_providertype",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L24",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest_model",
+      "target": "benchmarks_humaneval_20261013_manifest_model_toolcalling",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L25",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest_model",
+      "target": "benchmarks_humaneval_20261013_manifest_model_contextwindowtokens",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L26",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest_model",
+      "target": "benchmarks_humaneval_20261013_manifest_model_effectivecontextwindow",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L27",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_server",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L29",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_concurrency",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L30",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_max_rounds",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L31",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_timeout_seconds",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L32",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_requests_per_minute",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L33",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_min_request_interval_ms",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L34",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_sandbox_profile_sha256",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L35",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_runtime_root",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L36",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_permissions",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L37",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_prompt_protocol",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L38",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_office_tools",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L39",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_mcp",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L40",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_personal_instructions",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L41",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_personal_skills",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L42",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_remote_archive",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L43",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_thinking",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L44",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_temperature",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L45",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_samples_per_task",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L46",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_fingerprint",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L47",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_started_at",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L48",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_output",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L49",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_finished_at",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L50",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_generation_counts",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L51",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest_generation_counts",
+      "target": "benchmarks_humaneval_20261013_manifest_generation_counts_completed",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L52",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest_generation_counts",
+      "target": "benchmarks_humaneval_20261013_manifest_generation_counts_protocol_error",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L53",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest_generation_counts",
+      "target": "benchmarks_humaneval_20261013_manifest_generation_counts_round_limit",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L54",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_model_requests",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L56",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest",
+      "target": "benchmarks_humaneval_20261013_manifest_usage",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L57",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest_usage",
+      "target": "benchmarks_humaneval_20261013_manifest_usage_prompt_tokens",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L58",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest_usage",
+      "target": "benchmarks_humaneval_20261013_manifest_usage_completion_tokens",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L59",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "benchmarks_humaneval_20261013_manifest_usage",
+      "target": "benchmarks_humaneval_20261013_manifest_usage_estimated",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "benchmarks/humaneval-20261013/manifest.json",
+      "source_location": "L60",
+      "weight": 1.0,
+      "_origin": "ast"
+    }
+  ],
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "failed_sources": [],
+  "skipped_sources": [
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/humaneval-20261013/browser-check.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/humaneval-20261013/local-archives.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/humaneval-20261013/metrics.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/humaneval-20261013/protocol-v2/snapshot.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/humaneval-20261013/score.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/humaneval-20261013/user-reported-cost.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/humaneval-20261013/verifier-self-test.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/repository-pilot-20261013/protocol.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/repository-pilot-20261013/selection.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/repository-pilot-20261014/preparation-status.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/repository-pilot-20261014/run-config.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/repository-rerun-20261031/run-config.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/repository-rerun88-20261031/run-config.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/repository-rerun98-20261102/run-config.json"
+  ],
+  "extracted_sources": [
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/humaneval-20261013/browser-check.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/humaneval-20261013/local-archives.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/humaneval-20261013/manifest.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/humaneval-20261013/metrics.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/humaneval-20261013/protocol-v2/snapshot.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/humaneval-20261013/score.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/humaneval-20261013/user-reported-cost.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/humaneval-20261013/verifier-self-test.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/repository-pilot-20261013/protocol.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/repository-pilot-20261013/selection.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/repository-pilot-20261014/preparation-status.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/repository-pilot-20261014/run-config.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/repository-rerun-20261031/run-config.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/repository-rerun88-20261031/run-config.json",
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/docs/benchmarks/repository-rerun98-20261102/run-config.json"
+  ]
+}
