@@ -29,7 +29,12 @@
 - `IconSetTest` / `DesignTokensTest` / `InlineStyleRatchetTest` / `StaticAssetCacheTokenTest` 全绿。
 - 真实浏览器预览逐帧看过：卡片 540、按钮紧凑、下拉打开时菜单在按钮上方、菜单文字垂直居中、右侧收起时卡片内容可滚。
 
+## 发布
+
+- `origin/master` = `3936cc99`；后端/网页已部署（2026-12-12 22:10 左右重启）；`/api/harness/meta` 的 `cliLatest` 仍是 1.4.6；`/api/desktop/downloads` 的 macOS 仍是 2.0.6。
+- 线上已核对：`dashboard.html` / `service-worker.js` 是 `20261212-r304`；`#zq-plan-card`、`data-plan-more`、`zq-plan-mode-menu`、`.zq-plan-proposal{...max-width:540px`、`.zq-plan-mode{...align-items:center` 都在新资源里。
+
 ## 还没做的
 
-- 这一轮只改网页静态层；桌面应用 2.0.6 里已有计划等待的停止信号，加载到新页面后就有这套 UI，不用再重打应用。
+- 这一轮只改网页静态层；桌面应用 2.0.6 里已有计划等待的停止信号，加载到新页面后就有这套 UI，不用再重打应用；打开卡死的旧窗口要先强制退出再重开。
 - Windows 仍是 1.7.1；它的页面同样会加载到新 UI，但本机代码助手的停止信号仍要等 Windows 包更新。
