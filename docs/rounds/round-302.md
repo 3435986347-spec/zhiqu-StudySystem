@@ -89,11 +89,12 @@ F20、F44、F45、F46、F47、F48、F54、F55、F56、F65、F71、F73、F75、F7
 - 后端全量（显式跳过 Docker 集成测试）：**1637 项，0 失败、0 错误、273 跳过（exit 0）**。首轮 1637 项里有 8 失败、15 错误、273 跳过：15 个错误全是 round 301 的 `JsCodeAgentTest` / `SteerTest` / `DecisionTest` 里 mock 的 `WorkspaceAccess.effectiveMode()` 返回 null（代码在 `run.put("level", …)` 取名字）；给三个测试桩补上 `WorkspaceMode.WRITE`。8 个失败分别是 `ClaudeMdTest` 令牌还写 r301、`DraftsTest` 的单独判据没有 `token()`、`PomodoroOutboxTest` 刚记的那条被打开页面的补记撞上、`PageNotifyAndSharedLoginTest` 的共享登录判据没有 `localStorage`、`WikiEditorSpikeTest` 两边没有竖线的表格分隔线只认 ≥2 个 `-`、`DesktopLocalAgentTest` 改端口后本机检查页没声明端口、`DesktopPackageSkillsTest` 包里的 CLI 是旧的（重打 2.0.5 后绿）。
 - CLI 全量：`node --test test/*.test.js` 1200 项，1177 通过、0 失败、23 跳过（exit 0）。首轮有 3 红，收口时修掉：artifact 测试自己没有接假后端（不是实现问题，改由复核的手工复现守）、沙箱正则把带引号的 root 拼进 sandbox 字符串（改成不拼 root 的路径段正则）、Windows 直连测试只认 IPv4（这台机器的 DNS 只回 AAAA，改成正反都认）。
 - 没有 Docker：RAG 的 F25/F29/G4 的 Testcontainers 用例没跑；只做了静态检查和单元测试。
+- 发布：`origin/master` = `aedec6b1`（7fbc4b08 + CLI 1.4.6）；npm `zhiqu@1.4.6` 已发布；后端在 2026-12-12 21:24 部署重启，`/api/harness/meta` 回 `cliLatest=1.4.6`；`/api/desktop/downloads` 的 macOS 是 2.0.5、sha256 `3de747fe…94ba6d`，与本地一致；首页 / `dashboard.html` 的 `?v=20261212-r301b` 和 `service-worker.js` 的 `ZHIQU_CACHE` 都在线上核对过。
 - 另一个侧会话的输入框改动（`zhiqu-ui.css` 去掉加号外圈、`ai-assistant.html` 的 `#zq-draft` rows 1、`ai-assistant.js` 的 `DRAFT_BASE_HEIGHT` 22）也在这一个工作树里，随本轮一起提交；我没有改这三处。
 
 ### 没做 / 要注意
 
-- 桌面外壳（Swift / C#）改了；macOS 已在本地重打成 **2.0.5**（`build/desktop-native/知趣象限.app`，没上传、没部署），Windows 的改动没有在真 Windows 上编译/跑；CLI **没有发 npm**；后端**没有部署**。这些要用户点头。
+- 桌面外壳（Swift / C#）改了；macOS 已重打成 **2.0.5**、已上传并与公网 sha256 对上；Windows 仍是 **1.7.1**，这次的 Windows 外壳改动已进源码，但要在 Windows 机器上跑 `deploy/desktop/package-windows-native.ps1 1.7.2` 才能出包。CLI 1.4.6 已发 npm；后端已部署。
 - G8 只把会话互斥做成 Redis + 进程内两层；`WikiToolAgent` 的草稿去重和 `HarnessRemoteTools` 的远程工具状态仍是进程内 Map，多后端共库时这两个点还会穿透。
 - F13 修的是 Gemini / OpenAI Responses / SenseNova 的**非流式文本**调用（标题、摘要、记忆、计划、文件分析）；看图（vision）仍只对 OpenAI / Anthropic 完整支持。
 - 静态资源缓存令牌已统一换成 `20261212-r301b`（15 个 HTML 的 `?v=` + `service-worker.js` 的 `ZHIQU_CACHE`）。
