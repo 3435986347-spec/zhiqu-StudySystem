@@ -28,7 +28,7 @@
 - `origin/master` = `a7676fb5`；后端/网页已部署（2026-12-12 22:19 左右重启）；`/api/harness/meta` 的 `cliLatest` 仍是 1.4.6；`/api/desktop/downloads` 的 macOS 是 **2.0.7**、sha256 `14adadbb…0cd2`，包里是带 plan 档 no-shell 的 CLI 1.4.6。
 - 线上已核对：`dashboard.html` / `service-worker.js` 是 `20261212-r305`；`planWait` / `applyPlanTier` / 「计划等待批准」/ 右栏 `overflow-y:auto` / 正文 `overflow-y:auto` 都在新资源里。
 - **服务端补一刀（`04098c05`，23:15 左右再次部署）**：在服务器的 `zhiqu_db` 里找到「计划窗口测试」对话（notebook 50 / conversation 103），runs 55–59 的日志都是 `BusinessException: 问题编号不连续`。原因是 `DecisionPort` 只认 `ask_user` 的 `q1/o1`，而 `exit_plan_mode` 交上来的计划问题是 `plan / auto / ask / revise`，后端把计划问题拒了，宿主收不到答案就结束。现在 `DecisionPort` 单独识别 `plan` 问题：正文最长 200000 字、选项固定 auto/ask/revise（旧宿主少自动档时补上）；新增 `DecisionPortTest` 计划问题用例，`JsCodeAgentTest` / `DecisionTest` 全绿，已部署到线上后端。
-- **网页档位没带到服务端（本轮再补，未部署）**：runs 60/61 的 `ai_agent_run.agent_mode` 仍是 AUTO，页面左下角却写着 plan；网页在服务器上改不了本机工作区设置，后端代码循环一直用工作区 effectiveMode。现在页面把 `contextOptions.codeLevel = 左下角档位` 一起发；`CodeWorkspaceAgent.requestedLevel()` 只取「工作区档位 / 页面档位」里较小的那个（页面只能收窄，不能提权），`JsCodeAgent` 用这个档位填宿主 `level`。这样网页切 plan，这一轮宿主就是 plan（exit_plan_mode、计划卡片），接受 auto 后页面档位和下一轮随请求的 `codeLevel` 一起变 EXEC。新增「页面档位只能收窄」判据；令牌 `20261212-r305` → `20261212-r306`。
+- **网页档位没带到服务端（本轮再补，已部署）**：runs 60/61 的 `ai_agent_run.agent_mode` 仍是 AUTO，页面左下角却写着 plan；网页在服务器上改不了本机工作区设置，后端代码循环一直用工作区 effectiveMode。现在页面把 `contextOptions.codeLevel = 左下角档位` 一起发；`CodeWorkspaceAgent.requestedLevel()` 只取「工作区档位 / 页面档位」里较小的那个（页面只能收窄，不能提权），`JsCodeAgent` 用这个档位填宿主 `level`。这样网页切 plan，这一轮宿主就是 plan（exit_plan_mode、计划卡片），接受 auto 后页面档位和下一轮随请求的 `codeLevel` 一起变 EXEC。新增「页面档位只能收窄」判据；令牌 `20261212-r305` → `20261212-r306`；`7d0864c2` 已部署，线上已核对 `codeLevel` 和 r306。
 
 ## 还没做的
 
