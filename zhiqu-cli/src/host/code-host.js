@@ -527,7 +527,13 @@ export function unfinishedReport({ local, steps, timedOut, stopped = false, erro
     lines.push('', shown ? `做过的 ${steps.length} 步见上面；最后一步是：\`${shown.replace(/`/g, "'")}\``
       : `做过的 ${steps.length} 步见上面。`);
   }
-  lines.push('', '说「继续」我接着做（会先看一眼已经写了的，不从头来）。');
+  if (stalled) {
+    // 因「连着发同一个调用」停下的：再说「继续」只会原样再跑一遍（结果每次一样）—— 第三百轮
+    lines.push('', '同一个调用连着发了几次，结果每次都一样 —— 再发一次也不会变。');
+    lines.push('要接着做：换一条命令或换个参数（它给的信息才会变），或者直接说卡在哪。');
+  } else {
+    lines.push('', '说「继续」我接着做（会先看一眼已经写了的，不从头来）。');
+  }
   return lines.join('\n');
 }
 

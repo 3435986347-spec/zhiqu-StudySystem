@@ -448,10 +448,16 @@ test('跑过命令的不按「说写了文件」推：auto 档的 shell 可能�
 
 test('交给后端当回答的结论：只认这一次新说的；出错、被打断、用完轮数时是一段照实说「做到哪了」的话（第一百二十八轮：原来交空的，后端另调模型照「这一轮没有改文件」编了一段），不拿历史那句、被推回去的那句顶上', async () => {
   const history = [{ role: 'user', content: '上一轮的问题' }, { role: 'assistant', content: '上一轮的回答' }];
-  const stopped = (r, why) => {
+  const stopped = (r, why, { stalled = false } = {}) => {
     assert.match(r.conclusion, why, r.conclusion);
     assert.ok(!r.conclusion.includes('上一轮的回答') && !r.conclusion.includes('好的，前面的对话我当参考') && !r.conclusion.includes('先说到这'), `拿了不该拿的那句当结论：${r.conclusion}`);
-    assert.match(r.conclusion, /说「继续」我接着做/);
+    if (stalled) {
+      // 因「连着发同一个调用」停下的：不再邀请一次「继续」—— 那只会原样再跑一遍（第三百轮）
+      assert.match(r.conclusion, /再发一次也不会变/, r.conclusion);
+      assert.doesNotMatch(r.conclusion, /说「继续」我接着做/, r.conclusion);
+    } else {
+      assert.match(r.conclusion, /说「继续」我接着做/);
+    }
   };
   const ok = fakeBackend({ replies: [{ text: '这一次的结论' }] });
   const r1 = await runHosted(ok.bridge, { type: 'run', root: tmpdir(), artifact: true, message: '看看', canWrite: true, maxRounds: 5, model: MODEL, history });
@@ -495,7 +501,31 @@ test('交给后端当回答的结论：只认这一次新说的；出错、被�
   // 连着重复同一个调用被停下：说清楚是怎么停的
   const loop = fakeBackend({ replies: [{ calls: [{ name: 'list_files', args: { path: '.' } }] }] });
   const r9 = await runHosted(loop.bridge, { type: 'run', root: tmpdir(), artifact: true, message: '看看', canWrite: true, maxRounds: 20, model: MODEL });
-  stopped(r9, /连着发同一个调用/);
+  stopped(r9, /连着发同一个调用/, { stalled: true });
+});
+
+test('第三百轮：上一轮被拒过的那条调用，说「继续」之后也不原样再跑一遍（结果每次一样），但这一轮不停 —— 换一条命令就能接着做；一直重发同一条也照旧停', async () => {
+  const root = tmpdir();
+  // 第一轮：模型连着发同一个调用 → 这一轮停下
+  const loop = fakeBackend({ replies: [{ calls: [{ name: 'list_files', args: { path: '.' } }] }] });
+  const r1 = await runHosted(loop.bridge, { type: 'run', root, artifact: true, message: '看看', canWrite: true, maxRounds: 20, model: MODEL });
+  assert.match(r1.conclusion, /连着发同一个调用/, r1.conclusion);
+  // 记住了这一条（跨回合：状态卡里留着）
+  const state = JSON.parse(fs.readFileSync(path.join(root, '.zhiqu', 'state.json'), 'utf8'));
+  assert.ok(state.repeat && String(state.repeat.key).includes('list_files'), '没记住被拒过的那条：' + JSON.stringify(state.repeat));
+  // 第二轮（用户说「继续」）：模型先发一模一样的那条 → 不执行；换一条命令 → 正常做下去
+  const again = fakeBackend({ replies: [
+    { calls: [{ name: 'list_files', args: { path: '.' } }] },
+    { calls: [{ name: 'list_files', args: { path: 'sub' } }] },
+    { text: '好了' },
+  ] });
+  const r2 = await runHosted(again.bridge, { type: 'run', root, artifact: true, message: '继续', canWrite: true, maxRounds: 20, model: MODEL });
+  assert.match(r2.context, /上一轮就拒过这条一模一样的调用/, '上一轮被拒过的那条没有被挡下来');
+  assert.equal(r2.conclusion, '好了', '这一轮不该因为那条被停下：' + r2.conclusion);
+  // 但它一直重发同一条：也得停 —— 不能没完没了地拒下去（轮数不限，桌面应用就是不限）
+  const insist = fakeBackend({ replies: [{ calls: [{ name: 'list_files', args: { path: '.' } }] }] });
+  const r3 = await runHosted(insist.bridge, { type: 'run', root, artifact: true, message: '继续', canWrite: true, maxRounds: 0, model: MODEL });
+  assert.match(r3.conclusion, /连着发同一个调用/, r3.conclusion);
 });
 
 test('没做完的报告：run 过的命令不拿来断言「没有改文件」；最后一步只取第一行，heredoc 不进 Markdown', () => {

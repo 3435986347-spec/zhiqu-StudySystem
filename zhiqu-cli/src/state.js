@@ -24,6 +24,8 @@ const MAX_DONE = 60;
 const MAX_STEPS = 15;
 const MAX_FOCUS = 5;
 const MAX_FILES = 60;
+/** 「上一轮被拒过的那条调用」记多久：半小时（第三百轮）。 */
+export const RECALL_MS = 30 * 60 * 1000;
 const MAX_CREATED = 80;
 /** 同一处改到这么多回各提醒一次，并且在下一次再改这一段之前要先写下根因。第 3 回就拦，不等到第 6 回。 */
 export const CHURN_WARN = [3, 6, 12, 24];
@@ -52,6 +54,8 @@ export function sameItem(a, b) {
 const empty = () => ({
   v: 1, said: [], todos: [], done: [], notes: { decision: [], dead_end: [], anchor: [], temp: [] },
   files: {}, created: [], churn: {}, hold: {}, steps: [], focus: [], turn: { status: 'idle', at: null }, answer: '',
+  // 上一轮被拒过的那条调用（工具名 + 参数）：下一轮它再发一次就不执行 —— 结果不会变（第三百轮）
+  repeat: null,
 });
 
 export function noteSchema() {
@@ -125,6 +129,35 @@ export class WorkState {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       writeFileAtomic(this.file, `${JSON.stringify(this.data)}\n`);
     } catch { /* 记不上不能把这一轮弄挂 */ }
+  }
+
+  /**
+   * 记住「被拒过的那条调用」（第三百轮）：说「继续」之后它再发一次同样的，也不执行 ——
+   * 结果每次一样，重跑没有意义。但**不停这一轮**：它换一条命令就能接着做。
+   */
+  rememberRepeat(key, count) {
+    this.data.repeat = { key: String(key), count: Number(count) || 1, at: this.stamp() };
+    this.save();
+  }
+
+  /**
+   * 上一轮被拒过的那条（没有就 null）。
+   * 只在半小时内算数：桌面应用的每一轮都是新进程，记忆落在**工作区**的 .zhiqu/state.json（不是按会话）——
+   * 同一个文件夹里别的对话不该被上一段会话连累太久。
+   */
+  recalledRepeat() {
+    const r = this.data.repeat;
+    if (!r || !r.key) return null;
+    const at = Date.parse(r.at);
+    if (Number.isFinite(at) && this.now().getTime() - at > RECALL_MS) return null;
+    return r;
+  }
+
+  /** 模型换了做法 → 那条记忆不再拦着。 */
+  forgetRepeat() {
+    if (!this.data.repeat) return;
+    this.data.repeat = null;
+    this.save();
   }
 
   stamp() { return this.now().toISOString(); }

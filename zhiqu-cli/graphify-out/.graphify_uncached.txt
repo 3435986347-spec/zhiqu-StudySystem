@@ -1,0 +1,9 @@
+/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md
+/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/code-audit/SKILL.md
+/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/codebase-tour/SKILL.md
+/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/commit/SKILL.md
+/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/debug/SKILL.md
+/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/perf/SKILL.md
+/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/refactor/SKILL.md
+/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/security-review/SKILL.md
+/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/test-first/SKILL.md

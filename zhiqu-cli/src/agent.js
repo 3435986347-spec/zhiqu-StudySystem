@@ -361,8 +361,11 @@ function callKey(call) {
 const comparableResult = (content) => String(content).split('\n\n【提醒】')[0].replace(/（\d+(\.\d+)?s）/g, '');
 const repeatReminder = (n) => `这个调用你已经连续发了 ${n} 次，参数和结果都一模一样 —— 中间什么都没变，再发一次结果也不会变。`
   + '想清楚你缺的是什么：要看别的信息就换命令或参数，该改代码就去改，做完了就收尾。';
-const repeatRefusal = (n) => `没有执行：这是连续第 ${n} 次发一模一样的调用，结果看前面那一次，它不会变。`
-  + '换个做法：改命令或参数让它给出你要的信息、去改代码，或者直接说明卡在哪。再这样这一轮会被停下。';
+const repeatRefusal = (n, crossTurn = false) => (crossTurn
+  ? `没有执行：上一轮就拒过这条一模一样的调用（累计第 ${n} 次），结果看前面那一次，它不会变。`
+  : `没有执行：这是连续第 ${n} 次发一模一样的调用，结果看前面那一次，它不会变。`)
+  + '换个做法：改命令或参数让它给出你要的信息、去改代码，或者直接说明卡在哪。'
+  + (crossTurn ? '（这一轮不停 —— 换一条命令就能接着做。）' : '再这样这一轮会被停下。');
 
 /**
  * 用户这次的原话 —— 只在对话里已经没有原文（被压缩成摘要了）时才放。摘要是转述，
@@ -1836,7 +1839,13 @@ export function workOf(ctx) {
   if (!ctx.work || ctx.workFile !== file) {
     let work = WorkState.open(file);
     // 没有会话记录的那一份（桌面 / 网页每一轮是新进程，同一个文件）：上一件事做完了、或者太旧了，就从头记
-    if (!ctx.store && !work.inherited) work = new WorkState(file);
+    // 第三百轮：但「上一轮被拒过的那条调用」要留着 —— 说「继续」之后它再发一次同样的话，
+    // 结果每次一样，不该让它原样再跑一遍。
+    const keepRepeat = work.recalledRepeat();
+    if (!ctx.store && !work.inherited) {
+      work = new WorkState(file);
+      if (keepRepeat) work.data.repeat = keepRepeat;
+    }
     ctx.work = work;
     ctx.workFile = file;
   }
@@ -2154,6 +2163,9 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
   if (!origin && !ctx.subagent) resetArchive(ctx);
   ctx.spin = new Map();
   ctx.repeat = null;
+  // 第三百轮：更早（上一轮）就拒过的那条调用，用户说「继续」也不让它原样再跑一遍 ——
+  // 结果每次一样，重跑没有意义。但**不停这一轮**：它换一条命令或换个参数就能接着做。
+  ctx.crossRepeat = workOf(ctx).recalledRepeat() || null;
   ctx.changedFiles = ctx.changedFiles || new Set();
   const turnWindow = ctx.model ? ctx.model.effectiveContextWindow || 64_000 : 64_000;
   // 很长的输入存成文件、让模型分段读（见 longinput.js）；只对用户自己说的话
@@ -2414,15 +2426,28 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
       const reminders = [];
       let content;
       if (made.refused) {
-        ctx.repeat.count += 1;
-        guard(ctx, 'repeat_refuse', { tool: call.function.name, count: ctx.repeat.count });
-        ctx.ui.note(`· ${call.function.name} 和前面一模一样，没有执行（连续第 ${ctx.repeat.count} 次）`);
-        content = repeatRefusal(ctx.repeat.count);
+        // 拒掉的那一次也算「连着发」：**这一轮**的次数照涨 —— 涨到 REPEAT_STOP 这一轮就停。
+        // 跨回合那次拒也不能没完没了地拒下去（第三百轮）：说「继续」之后模型一直重发同一条，那就照旧停。
+        // 累计次数（跨回合）只用来措辞，不进本轮的停止阈值 —— 否则说一次「继续」就又立刻停了。
+        const prev = ctx.repeat && ctx.repeat.key === key ? ctx.repeat : null;
+        const cross = !!(made.crossTurn || (prev && prev.crossTurn));
+        const inTurn = (prev ? prev.count : 0) + 1;
+        const total = cross ? ((ctx.crossRepeat && ctx.crossRepeat.count) || 0) + 1 : inTurn;
+        guard(ctx, 'repeat_refuse', { tool: call.function.name, count: total, crossTurn: cross });
+        ctx.ui.note(cross
+          ? `· ${call.function.name} 上一轮就被拒过，没有执行（累计第 ${total} 次）`
+          : `· ${call.function.name} 和前面一模一样，没有执行（连续第 ${total} 次）`);
+        content = repeatRefusal(total, cross);
+        ctx.repeat = { key, result: prev ? prev.result : '', count: inTurn, crossTurn: cross };
+        if (cross) ctx.crossRepeat = { key, count: total };
+        workOf(ctx).rememberRepeat(key, total);
       } else {
         content = made.content;
         const result = comparableResult(content);
         const count = again && ctx.repeat.result === result ? ctx.repeat.count + 1 : 1;
         ctx.repeat = { key, result, count };
+        // 模型换了做法 → 之前那条被拒的记忆不再拦着（第三百轮）
+        if (ctx.crossRepeat && ctx.crossRepeat.key !== key) { workOf(ctx).forgetRepeat(); ctx.crossRepeat = null; }
         if (count >= REPEAT_WARN) guard(ctx, 'repeat_warn', { tool: call.function && call.function.name, count });
         if (count >= REPEAT_WARN && !content.includes('\n\n【提醒】')) reminders.push(repeatReminder(count));
       }
@@ -2447,8 +2472,13 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
     const produce = async (call) => {
       if (signal && signal.aborted) return { content: '已中断', shot: null };
       const key = callKey(call);
-      const again = ctx.repeat && ctx.repeat.key === key && ctx.repeat.count >= REPEAT_REFUSE - 1;
-      if (again) return { content: null, refused: true, shot: null };
+      const rep = ctx.repeat;
+      const sameKey = !!(rep && rep.key === key);
+      // 本轮连着发到阈值 → 不执行；上一轮就拒过这条（跨回合，第三百轮）→ 也不执行：结果每次一样，重跑没有意义
+      const again = sameKey
+        ? (rep.count >= REPEAT_REFUSE - 1 || rep.crossTurn)
+        : !!(ctx.crossRepeat && ctx.crossRepeat.key === key);
+      if (again) return { content: null, refused: true, shot: null, crossTurn: sameKey ? !!rep.crossTurn : true };
       const itemId = ctx.emit ? ctx.nextItemId() : null;
       const item = ctx.emit ? { id: itemId, type: 'tool_call', name: call.function && call.function.name, arguments: call.function && call.function.arguments } : null;
       if (ctx.emit) ctx.emit('started', item);

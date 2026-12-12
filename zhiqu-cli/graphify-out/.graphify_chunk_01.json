@@ -1,0 +1,616 @@
+{
+  "nodes": [
+    {
+      "id": "readme_zhiqu_cli",
+      "label": "zhiqu 命令行 Coding Agent",
+      "file_type": "document",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L1-L5",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "循环与工具在本机工作区执行，模型、登录与任务/Wiki/记忆默认经服务器网关。"
+    },
+    {
+      "id": "readme_three_permission_modes",
+      "label": "三档权限 plan / ask / auto",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L46-L62",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "readme_system_sandbox",
+      "label": "系统沙箱 Seatbelt / bubblewrap",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L54-L60",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "auto 免的是确认而非规则；Windows 无沙箱时退回白名单命令。"
+    },
+    {
+      "id": "readme_ask_user",
+      "label": "ask_user 多问题决策面板",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L62",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "readme_direct_model",
+      "label": "直连模型模式 direct",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L165-L180",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "地址原样使用、仅用户级 config 可配，配了则无需登录且不连 zhiqustudy.com。"
+    },
+    {
+      "id": "readme_skills_progressive_disclosure",
+      "label": "Skills 渐进式披露",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L148-L150",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "readme_builtin_skills",
+      "label": "内置八个 Skills",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L152-L154",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "readme_review_command",
+      "label": "/review 与 zhiqu review",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L73-L74,L156",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null,
+      "rationale": "在单独上下文取 diff、按 P0–P3 审查一次改动；不是 skill。"
+    },
+    {
+      "id": "readme_sub_agents",
+      "label": "子 agent explorer / worker",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L93",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "readme_preview_page",
+      "label": "preview_page 页面预览截图",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L95-L110",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "readme_goal_mode",
+      "label": "goal 模式",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L120-L129",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "readme_zhiqu_mcp",
+      "label": "zhiqu mcp MCP 服务器",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L189-L221",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "readme_load_skill",
+      "label": "load_skill 工具",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L148-L149",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "skills_code_audit_skill_code_audit",
+      "label": "code-audit 模块体检 Skill",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/code-audit/SKILL.md",
+      "source_location": "L1-L4",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "skills_code_audit_skill_p_priorities",
+      "label": "P0–P3 问题优先级",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/code-audit/SKILL.md",
+      "source_location": "L40-L43",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "skills_codebase_tour_skill_codebase_tour",
+      "label": "codebase-tour 读陌生代码库 Skill",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/codebase-tour/SKILL.md",
+      "source_location": "L1-L8",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "skills_codebase_tour_skill_three_questions",
+      "label": "怎么跑、请求怎么走、改哪里",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/codebase-tour/SKILL.md",
+      "source_location": "L8",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "skills_codebase_tour_skill_spawn_agent",
+      "label": "spawn_agent 只读探索",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/codebase-tour/SKILL.md",
+      "source_location": "L42-L47",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "skills_commit_skill_commit",
+      "label": "commit 整理提交 Skill",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/commit/SKILL.md",
+      "source_location": "L1-L4",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "skills_commit_skill_sandbox_git_boundary",
+      "label": "沙箱禁止写 .git",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/commit/SKILL.md",
+      "source_location": "L8-L21",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "skills_debug_skill_debug",
+      "label": "debug 排查 Bug Skill",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/debug/SKILL.md",
+      "source_location": "L1-L8",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "skills_debug_skill_regression_test",
+      "label": "修 bug 后回归测试",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/debug/SKILL.md",
+      "source_location": "L41-L45",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "skills_perf_skill_perf",
+      "label": "perf 性能 Skill",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/perf/SKILL.md",
+      "source_location": "L1-L8",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "skills_perf_skill_measure_first",
+      "label": "测量 → 定位 → 改一处 → 再测",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/perf/SKILL.md",
+      "source_location": "L8",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "skills_refactor_skill_refactor",
+      "label": "refactor 安全重构 Skill",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/refactor/SKILL.md",
+      "source_location": "L1-L8",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "skills_refactor_skill_characterization_test",
+      "label": "特征测试 characterization test",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/refactor/SKILL.md",
+      "source_location": "L13",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "skills_security_review_skill_security_review",
+      "label": "security-review 安全审查 Skill",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/security-review/SKILL.md",
+      "source_location": "L1-L10",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "skills_security_review_skill_ssrf",
+      "label": "SSRF 内网地址拦截",
+      "file_type": "concept",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/security-review/SKILL.md",
+      "source_location": "L41-L44",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "skills_test_first_skill_test_first",
+      "label": "test-first 先写测试 Skill",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/test-first/SKILL.md",
+      "source_location": "L1-L8",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "skills_test_first_skill_red_green",
+      "label": "先红后绿 TDD",
+      "file_type": "rationale",
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/test-first/SKILL.md",
+      "source_location": "L20-L29",
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    }
+  ],
+  "edges": [
+    {
+      "source": "readme_skills_progressive_disclosure",
+      "target": "readme_load_skill",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L148-L149",
+      "weight": 1.0
+    },
+    {
+      "source": "readme_builtin_skills",
+      "target": "skills_debug_skill_debug",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L152-L154",
+      "weight": 1.0
+    },
+    {
+      "source": "readme_builtin_skills",
+      "target": "skills_test_first_skill_test_first",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L152-L154",
+      "weight": 1.0
+    },
+    {
+      "source": "readme_builtin_skills",
+      "target": "skills_refactor_skill_refactor",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L152-L154",
+      "weight": 1.0
+    },
+    {
+      "source": "readme_builtin_skills",
+      "target": "skills_commit_skill_commit",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L152-L154",
+      "weight": 1.0
+    },
+    {
+      "source": "readme_builtin_skills",
+      "target": "skills_code_audit_skill_code_audit",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L152-L154",
+      "weight": 1.0
+    },
+    {
+      "source": "readme_builtin_skills",
+      "target": "skills_security_review_skill_security_review",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L152-L154",
+      "weight": 1.0
+    },
+    {
+      "source": "readme_builtin_skills",
+      "target": "skills_perf_skill_perf",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L152-L154",
+      "weight": 1.0
+    },
+    {
+      "source": "readme_builtin_skills",
+      "target": "skills_codebase_tour_skill_codebase_tour",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L152-L154",
+      "weight": 1.0
+    },
+    {
+      "source": "readme_review_command",
+      "target": "skills_code_audit_skill_code_audit",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L156",
+      "weight": 1.0
+    },
+    {
+      "source": "skills_code_audit_skill_code_audit",
+      "target": "readme_review_command",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/code-audit/SKILL.md",
+      "source_location": "L8-L13",
+      "weight": 1.0
+    },
+    {
+      "source": "skills_code_audit_skill_code_audit",
+      "target": "skills_security_review_skill_security_review",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/code-audit/SKILL.md",
+      "source_location": "L30",
+      "weight": 1.0
+    },
+    {
+      "source": "skills_code_audit_skill_code_audit",
+      "target": "skills_perf_skill_perf",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/code-audit/SKILL.md",
+      "source_location": "L30",
+      "weight": 1.0
+    },
+    {
+      "source": "skills_code_audit_skill_p_priorities",
+      "target": "readme_review_command",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/code-audit/SKILL.md",
+      "source_location": "L40",
+      "weight": 1.0
+    },
+    {
+      "source": "skills_security_review_skill_security_review",
+      "target": "readme_review_command",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/security-review/SKILL.md",
+      "source_location": "L10",
+      "weight": 1.0
+    },
+    {
+      "source": "skills_test_first_skill_test_first",
+      "target": "skills_debug_skill_debug",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/test-first/SKILL.md",
+      "source_location": "L8",
+      "weight": 1.0
+    },
+    {
+      "source": "skills_debug_skill_regression_test",
+      "target": "skills_test_first_skill_red_green",
+      "relation": "semantically_similar_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/debug/SKILL.md",
+      "source_location": "L41-L45",
+      "weight": 1.0
+    },
+    {
+      "source": "skills_refactor_skill_characterization_test",
+      "target": "skills_test_first_skill_red_green",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/refactor/SKILL.md",
+      "source_location": "L13",
+      "weight": 1.0
+    },
+    {
+      "source": "skills_codebase_tour_skill_spawn_agent",
+      "target": "readme_sub_agents",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/codebase-tour/SKILL.md",
+      "source_location": "L42",
+      "weight": 1.0
+    },
+    {
+      "source": "skills_commit_skill_commit",
+      "target": "readme_system_sandbox",
+      "relation": "rationale_for",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/commit/SKILL.md",
+      "source_location": "L8-L17",
+      "weight": 1.0
+    },
+    {
+      "source": "readme_three_permission_modes",
+      "target": "readme_system_sandbox",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L54",
+      "weight": 1.0
+    },
+    {
+      "source": "readme_goal_mode",
+      "target": "readme_zhiqu_cli",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L120-L129",
+      "weight": 1.0
+    },
+    {
+      "source": "readme_direct_model",
+      "target": "readme_zhiqu_mcp",
+      "relation": "conceptually_related_to",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md",
+      "source_location": "L177,L187",
+      "weight": 1.0
+    }
+  ],
+  "hyperedges": [
+    {
+      "id": "readme_eight_builtin_skills",
+      "label": "README 列出的八个内置 Skill",
+      "nodes": [
+        "skills_debug_skill_debug",
+        "skills_test_first_skill_test_first",
+        "skills_refactor_skill_refactor",
+        "skills_commit_skill_commit",
+        "skills_code_audit_skill_code_audit",
+        "skills_security_review_skill_security_review",
+        "skills_perf_skill_perf",
+        "skills_codebase_tour_skill_codebase_tour"
+      ],
+      "relation": "participate_in",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md"
+    },
+    {
+      "id": "diff_review_vs_module_audit",
+      "label": "/review 与模块体检类 Skill 分工",
+      "nodes": [
+        "readme_review_command",
+        "skills_code_audit_skill_code_audit",
+        "skills_security_review_skill_security_review"
+      ],
+      "relation": "form",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md"
+    }
+  ],
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "coverage": {
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/README.md": 228,
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/code-audit/SKILL.md": 50,
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/codebase-tour/SKILL.md": 66,
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/commit/SKILL.md": 73,
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/debug/SKILL.md": 50,
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/perf/SKILL.md": 43,
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/refactor/SKILL.md": 41,
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/security-review/SKILL.md": 72,
+    "/Users/hmz/Developer/zhiqu-quadrant/zhiqu-StudySystem/zhiqu-cli/skills/test-first/SKILL.md": 51
+  }
+}
