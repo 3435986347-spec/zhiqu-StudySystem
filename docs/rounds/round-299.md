@@ -24,7 +24,7 @@
 
 ## 最后做的（照 Claude 的模型选择器）
 
-Claude 那个选择器（用户给的录屏，逐帧看过）是**一块面板**：
+Claude 那个选择器（用户给的录屏，逐帧看过；本机的 Claude.app 也打开看过）是**一块面板**：
 
 ```
 Model · this session
@@ -49,6 +49,7 @@ Effort                    Max  Ultracode ›
 - 原来那一小块「思考档位」在当前模型行右边的小格子**去掉了**（Claude 也没有），
   改成面板底部的一行 —— 也就是这一轮的用户要的那句「照着改」。
 - 面板的位置**全交给样式表**，脚本里一处内联样式都不写：`AiLookTest`、`InlineStyleRatchetTest` 回到绿。
+- 模型多的时候**模型列表自己滚**（面板本身不能裁 —— 思考档位那一块要从它左边浮出来）。
 
 ## 判据
 
@@ -68,12 +69,17 @@ Effort                    Max  Ultracode ›
 ## 全量 / 部署 / 线上实测
 
 - 相关判据 30 项全绿（`AiComposerTest`、`AiLookTest`、`InlineStyleRatchetTest`、`StaticAssetCacheTokenTest`、`ClaudeMdTest`）。
-- 缓存令牌 r302 → r303 → r304 → **r305**（样式表改了三轮，每次都换）。
-- 后端已部署（线上 `zhiqu-ui.css?v=20261211-r305` 已确认是新的一份）。
+- 缓存令牌 r302 → r303 → r304 → r305 → **r306**（样式表改了几轮，每次都换）。
+- 后端已部署（线上 `zhiqu-ui.css?v=20261211-r306`、`ai-assistant.js?v=20261211-r306` 已确认是新的一份）。
 - **线上实测**（「知趣象限」桌面应用，线上网站）：点模型名字 → 面板收起来、模型换掉 ✓；
   点「思考档位」那一行 → 档位面板在左边浮出、盖住模型菜单的边 ✓；
   当前那一行右边一个对勾 ✓；两块面板各有各的影、中间没有叠影 ✓。
 - 录屏：`build/model-panel-recording.mp4`（只录知趣象限那个窗口，`screencapture -v -l <窗口号>`）。
+
+## 顺手修好的两条红（本来就红着，前几轮留下的）
+
+`FolderDeviceScopeTest`、`TraceStepsRenderingTest` 的假 DOM 缺两样东西：
+模型下拉的 `options`（`paintModelButton` 读它）和 `document.getElementById`。补上后两条都绿。
 
 ## 没做的
 
