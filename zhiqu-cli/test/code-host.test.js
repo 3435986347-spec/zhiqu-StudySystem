@@ -60,7 +60,7 @@ test('草稿层：没给的工具不下发（没有写意图不给写、不能�
 });
 
 /** 假后端：按脚本回模型调用，记下收到的每一条 */
-function fakeBackend({ replies, exec = () => ({ exitCode: 0, output: 'ok', millis: 5 }) }) {
+function fakeBackend({ replies, holdQuestion = false, exec = () => ({ exitCode: 0, output: 'ok', millis: 5 }) }) {
   const toHost = new PassThrough();
   const fromHost = new PassThrough();
   const seen = [];
@@ -81,9 +81,9 @@ function fakeBackend({ replies, exec = () => ({ exitCode: 0, output: 'ok', milli
     }
     if (msg.type === 'exec') { const r = exec(msg); if (r) reply({ type: 'exec_result', id: msg.id, ...r }); }   // exec 回 null：命令卡住
     if (msg.type === 'tool') reply({ type: 'tool_result', id: msg.id, content: `后端执行了 ${msg.name}：${JSON.stringify(msg.arguments)}` });
-    if (msg.type === 'question') reply({ type: 'question_result', id: msg.id, cancelled: false, answers: [{ questionId: 'plan', optionId: 'ask' }] });
+    if (msg.type === 'question' && !holdQuestion) reply({ type: 'question_result', id: msg.id, cancelled: false, answers: [{ questionId: 'plan', optionId: 'ask' }] });
   });
-  return { bridge: createBridge({ input: toHost, output: fromHost }), seen };
+  return { bridge: createBridge({ input: toHost, output: fromHost }), seen, stop: () => toHost.write('{"type":"stop"}\n') };
 }
 
 const MODEL = { id: 6, label: '测试模型', modelName: 'fake', effectiveContextWindow: 1_000_000 };
@@ -576,6 +576,25 @@ test('应用 plan 档和命令行一样：只给只读工具和 exit_plan_mode�
   assert.ok(after.includes('write_file'), '批准成 ask 之后才给写文件');
   assert.equal(result.error, null);
   assert.match(result.text, /按计划改好了/);
+});
+
+test('计划等待批准时叫停：宿主收到 stop 就收尾，不等人回答', async () => {
+  const root = tmpdir();
+  write(root, 'a.js', 'x\n');
+  const { bridge, seen, stop } = fakeBackend({ holdQuestion: true, replies: [
+    { calls: [{ name: 'exit_plan_mode', args: { plan: '1. 把 a.js 改成 y\n' } }] },
+    { text: '按计划改好了' },
+  ] });
+  const running = runHosted(bridge, { type: 'run', root, message: '改一下 a.js', level: 'READ', canWrite: false, userDecision: true, model: MODEL, maxRounds: 4 });
+  for (let i = 0; i < 100 && !seen.some((m) => m.type === 'question'); i++) await new Promise((r) => setTimeout(r, 10));
+  assert.ok(seen.some((m) => m.type === 'question'), '计划没有问到页面上，这条判据什么都没验');
+  stop();
+  const result = await Promise.race([
+    running,
+    new Promise((_, reject) => setTimeout(() => reject(new Error('stop 之后 5 秒还没收尾')), 5000)),
+  ]);
+  const said = String(result.text || '') + String(result.conclusion || '');
+  assert.ok(result.aborted === true || /停|中止|停下/.test(said), `停止没有让宿主收尾：${JSON.stringify(result)}`);
 });
 
 test('/init：发给模型的是命令行那份提示，不是「/init」这四个字；已经有 ZHIQU.md 时说的是更新', async () => {

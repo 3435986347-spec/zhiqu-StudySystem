@@ -133,6 +133,17 @@ function stopPoll() {
   });
   assert.equal(plan.hidden, false, '计划没有弹出来');
   assert.match(plan.innerHTML, /别的会话的计划正文/);
+  assert.match(plan.innerHTML, /zq-plan-choice-key/, '计划选项没有序号');
+  // 旧版宿主 / 模型自己发的计划问题只有两项：计划面板要补上自动档，照 Claude 三项竖排
+  ctx.receiveDecision({ runId: 'run-2', nb: 42, sameNb: () => state.notebookId === 42 }, {
+    decisionId: 'd2',
+    questions: [{ id: 'plan', header: '计划', question: '只有两项的计划', options: [
+      { id: 'ask', label: '开始，每步确认（ask）' },
+      { id: 'revise', label: '先不，接着改计划' }
+    ] }]
+  });
+  assert.match(plan.innerHTML, /data-decision-option="auto"/, '旧宿主的计划没有补上自动档');
+  assert.equal((plan.innerHTML.match(/data-decision-option=/g) || []).length, 3, '计划面板不是三项');
   state.localSessions = [{ id: 'cli-1', folder: '/tmp/project', title: '别的记录' }];
   state.chatHasMore = true;
   ctx.openLocalChat('cli-1', '/tmp/project');

@@ -948,7 +948,7 @@ export async function approvePlan(ctx, plan) {
         question: String(plan || ''),
         allowOther: false,
         options: planChoices().map((item) => ({ id: item.value, label: item.label, description: item.description })),
-      }]);
+      }], { signal: ctx.signal });
     } catch { /* 页面没接上：留在 plan 档 */ }
     const answer = outcome && !outcome.cancelled && Array.isArray(outcome.answers) ? outcome.answers[0] : null;
     const picked = answer && (answer.optionId === 'auto' || answer.optionId === 'ask') ? answer.optionId : null;

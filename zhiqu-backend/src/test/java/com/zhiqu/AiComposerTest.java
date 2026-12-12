@@ -378,4 +378,17 @@ class AiComposerTest {
         assertFalse(ai.contains("background") || ai.contains("border") || ai.contains("padding"), "AI 的回答又套上气泡了：" + ai);
         assertTrue(rule(css, ".zq-msg-body").contains("font-size:var(--zq-fs-base)"), "消息正文的字号不是令牌里的正文字号");
     }
+
+    @Test
+    @DisplayName("计划面板照 Claude：自动 / 每步确认 / 继续改计划三项竖排、带序号；旧宿主缺自动档时补上；停止键是实心方块")
+    void 计划面板照Claude() throws IOException {
+        String css = css(), html = html();
+        String js = SourceText.stripComments(SourceText.pageModule("ai-assistant.js"));
+        assertTrue(css.contains(".zq-plan-panel .zq-plan-actions{display:flex;flex-direction:column;"),
+                "计划选项又和底部按钮共用横排了（两个挤在一行）");
+        assertTrue(css.contains(".zq-plan-choice-key{"), "计划选项没有序号");
+        assertTrue(js.contains("开始，全自动（auto）") && js.contains("zq-plan-choice-key") && js.contains("准备开始了吗？"),
+                "计划面板没有照 Claude 的三项 / 序号 / 准备提示");
+        assertTrue(html.contains("<span data-zq-icon=\"stop\"></span>"), "停止键不是 Claude 的实心方块");
+    }
 }

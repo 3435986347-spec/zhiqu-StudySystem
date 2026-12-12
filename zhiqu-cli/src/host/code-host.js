@@ -366,6 +366,9 @@ export async function runHosted(bridge, run, { detectBox = detectSandbox } = {})
   // context（第二百六十九轮）：只算这段会话现在的上下文占用 —— 不调模型、不跑工具、不写任何东西
   const contextOnly = run.command === 'context';
   const controller = new AbortController();
+  // 计划等待批准时，页面上的停止 / 外壳的 stop 走的是这个 signal：approvePlan 里要把答案等一起中断，
+  // 不然 decide 永远不回来，宿主只能等外壳 5 秒后强杀（用户报「停止按钮失效」）。
+  ctx.signal = controller.signal;
   // 时间预算：0 / 没填 = 不限（用户 2026-11-12）。真正兜住「卡死」的是单次模型调用的读超时和用户自己的停，
   // 不是这一轮的墙钟 —— 到点掐断只会留下半成品，下一次还得从头再来。
   const timer = Number(run.timeoutMs) > 0 ? setTimeout(() => controller.abort(), Number(run.timeoutMs))

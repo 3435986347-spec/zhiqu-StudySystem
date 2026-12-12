@@ -113,6 +113,8 @@
     'plus': '<path d="M5 12h14"/><path d="M12 5v14"/>',
     'more-horizontal': '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
     'x': '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    // Claude 的停止键是一个实心方块，不是 ×
+    'stop': '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/>',
     'check': '<path d="M20 6 9 17l-5-5"/>',
     'arrow-up': '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
     'arrow-down': '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',

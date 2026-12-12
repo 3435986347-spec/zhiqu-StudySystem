@@ -3744,12 +3744,20 @@ function renderDecision() {
     panel.hidden = true;
     panel.innerHTML = '';
     var question = view.questions[0];
-    var options = question.options.map(function (option) {
-      return '<button type="button" class="zq-plan-choice" data-decision-option="' + esc(option.id) + '"><strong>' + esc(option.label) + '</strong>'
-        + (option.description ? '<span>' + esc(option.description) + '</span>' : '') + '</button>';
+    var planOptions = Array.isArray(question.options) ? question.options.slice() : [];
+    // 旧版宿主 / 模型自己发的「计划」问题可能只有两项；计划面板照 Claude 固定成三项，自动档缺了就补上（第三百零三轮）。
+    if (question.id === 'plan' && !planOptions.some(function (option) { return option.id === 'auto'; })) {
+      planOptions.unshift({ id: 'auto', label: '开始，全自动（auto）', description: '写文件、跑命令不再逐个问' });
+    }
+    var options = planOptions.map(function (option, i) {
+      return '<button type="button" class="zq-plan-choice" data-decision-option="' + esc(option.id) + '">'
+        + '<span class="zq-plan-choice-key" aria-hidden="true">' + (i + 1) + '</span>'
+        + '<span class="zq-plan-choice-body"><strong>' + esc(option.label) + '</strong>'
+        + (option.description ? '<span>' + esc(option.description) + '</span>' : '') + '</span></button>';
     }).join('');
     planHost.innerHTML = '<div class="zq-plan-panel-head"><strong>计划</strong><span>批准之后才开始改</span></div>'
       + '<div class="zq-plan-body">' + (typeof renderMarkdown === 'function' ? renderMarkdown(question.question || '') : esc(question.question || '')) + '</div>'
+      + '<div class="zq-plan-ready">准备开始了吗？</div>'
       + '<div class="zq-plan-actions">' + options + '</div>'
       + (view.error ? '<div class="zq-decision-error" role="alert">' + esc(view.error) + '</div>' : '')
       + (view.submitting ? '<p class="zq-plan-wait">正在提交…</p>' : '');
