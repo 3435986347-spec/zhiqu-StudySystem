@@ -6,6 +6,7 @@ import com.zhiqu.entity.AiModelConfig;
 import com.zhiqu.service.ContextOptionKeys;
 import com.zhiqu.service.agent.AgentPlanDecision;
 import com.zhiqu.service.workspace.ArtifactFiles;
+import com.zhiqu.service.workspace.WorkspaceMode;
 import com.zhiqu.service.workspace.WorkspaceRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -173,6 +174,17 @@ public class CodeWorkspaceAgent {
     }
 
     /**
+     * 这一轮的代码档位：有效档位与页面请求档位取较小者。
+     * 缺省/认不出的请求按有效档位；请求不能提权，只能收窄。
+     */
+    static WorkspaceMode requestedLevel(WorkspaceMode effective, Map<String, Object> contextOptions) {
+        Object raw = contextOptions == null ? null : contextOptions.get(ContextOptionKeys.CODE_LEVEL);
+        if (raw == null || String.valueOf(raw).isBlank()) return effective;
+        WorkspaceMode requested = WorkspaceMode.parse(String.valueOf(raw));
+        return requested.ordinal() < effective.ordinal() ? requested : effective;
+    }
+
+    /**
      * 跑一轮。失败不影响主回答 —— 最坏是空结果。
      *
      * @param onStep 每一步的叙述（{@code agent.step.note}），网页的执行轨迹读它；可为 null
@@ -214,12 +226,17 @@ public class CodeWorkspaceAgent {
         if (!readableBy(userId)) {
             return Result.EMPTY;
         }
+        WorkspaceMode effective = workspaces.service(userId).access().effectiveMode();
+        // 网页版页面在服务器上改不了本机的工作区设置；它把左下角的 plan / manual / auto 随请求带来。
+        // 只允许比账号工作区更小 —— 页面能把 auto 降成 plan，不能把只读提成可写。
+        WorkspaceMode runLevel = requestedLevel(effective, contextOptions);
+        if (!runLevel.allowsRead()) return Result.EMPTY;
         // 最小权限：只有明确的写意图才给写工具。不给，它就不会尝试，也不会承诺自己改了文件
         boolean review = AgentPlanDecision.codeReview(contextOptions);
-        boolean canWrite = !review && workspaces.service(userId).access().effectiveMode().allowsWrite()
+        boolean canWrite = !review && effective.allowsWrite() && runLevel.allowsWrite()
                 && AgentPlanDecision.codeWriteIntent(userMessage, contextOptions);
-        // 执行这一档由 WorkspaceExecutor 自己说了算（档位 + 非生产 profile 两条都在它里面）。这里不再复述那两个条件
-        boolean canExec = workspaces.executor(userId).enabled();
+        // 执行这一档由 WorkspaceExecutor 自己说了算（档位 + 非生产 profile 两条都在它里面）。这里再按本轮档位收一次
+        boolean canExec = workspaces.executor(userId).enabled() && runLevel.allowsExec();
         // 项目式引导才给「把里程碑排成任务」的能力：别的语境下模型不该往用户日历里塞东西
         boolean canPlanMilestones = AgentPlanDecision.projectIntent(userMessage);
         // 代码模式（档位开着）给大预算，关键词触发给小预算 —— 理由见 CodeLoopBudget
@@ -229,7 +246,8 @@ public class CodeWorkspaceAgent {
                 : jsEngine.run(config, userId, userMessage, recentHistory(history, limits.codeHistoryChars()),
                         canWrite, canExec, budget, limits, onStep, review ? null : remoteTools(userId, loop, canPlanMilestones), reasoningMode, conversationId,
                         AgentPlanDecision.codeCommand(contextOptions), steer,
-                        contextOptions != null && Boolean.TRUE.equals(contextOptions.get(ContextOptionKeys.USER_DECISION)) ? decisions : null);
+                        contextOptions != null && Boolean.TRUE.equals(contextOptions.get(ContextOptionKeys.USER_DECISION)) ? decisions : null,
+                        runLevel.name());
         if (viaJs == null) {
             // 第九十七轮删了 Java 的循环，没有后路了：说清楚缺什么，主回答照常
             log.warn("代码模式起不来（找不到 node 或命令行源码），这一轮没有读工作区 userId={}", userId);

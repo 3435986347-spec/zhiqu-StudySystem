@@ -249,6 +249,19 @@ public class JsCodeAgent {
                                          boolean canWrite, boolean canExec, CodeLoopBudget budget, ContextBudget limits,
                                          Consumer<Map<String, Object>> onStep, RemoteTools remote, String reasoningMode, Long conversationId,
                                          String command, SteerPort steer, DecisionPort decisions) {
+        return run(config, userId, userMessage, history, canWrite, canExec, budget, limits, onStep, remote,
+                reasoningMode, conversationId, command, steer, decisions, null);
+    }
+
+    /**
+     * level：这一轮页面请求的 READ / WRITE / EXEC（已由 {@link CodeWorkspaceAgent} 按工作区收窄）。
+     * null 保持旧行为，用工作区自己的有效档位；宿主据此下发 plan / ask / auto 的工具表和
+     * exit_plan_mode —— 不能再用工作区默认档覆盖页面上的 plan。
+     */
+    public CodeWorkspaceAgent.Result run(AiModelConfig config, Long userId, String userMessage, List<Map<String, Object>> history,
+                                         boolean canWrite, boolean canExec, CodeLoopBudget budget, ContextBudget limits,
+                                         Consumer<Map<String, Object>> onStep, RemoteTools remote, String reasoningMode, Long conversationId,
+                                         String command, SteerPort steer, DecisionPort decisions, String level) {
         Path script = hostScript();
         String nodeBin = nodeBinary();
         // 这个账号自己的文件夹和档位（第一百一十五轮起分账号），或者这段对话的临时空间，这一轮从头到尾用同一份
@@ -334,7 +347,8 @@ public class JsCodeAgent {
         run.put("remoteToolsAfterRun", remote == null ? List.of() : remote.afterRun());
         run.put("userDecision", decisions != null);
         // 页面上的 plan / manual / auto。宿主据此下发 exit_plan_mode，不再把 plan 档当成 auto。
-        run.put("level", workspace.access().effectiveMode().name());
+        // 页面请求的档位（已收窄）优先；没有就退回工作区有效档位，兼容旧的调用方。
+        run.put("level", level == null || level.isBlank() ? workspace.access().effectiveMode().name() : level);
 
         Map<String, WorkspaceExecutor.Background> jobs = new LinkedHashMap<>();
         Map<String, CompletableFuture<Boolean>> acks = new ConcurrentHashMap<>();

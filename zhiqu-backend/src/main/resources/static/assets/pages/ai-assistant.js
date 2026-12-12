@@ -4406,6 +4406,9 @@ async function sendAiMessage(queuedText) {
       includeWiki: true,
       selectedSourceIds: selectedSourceIds,
       codeMode: codeModeOn(),
+      // 网页版的工作区设置只改得到本机；把左下角选的 plan / manual / auto 一起带给后端，
+      // 后端只允许它比工作区 effectiveMode 更小，所以页面的 plan 能约束这一轮，但提不了权。
+      codeLevel: (wsStatus && wsStatus.selectedMode) || 'READ',
       codeCommand: codeCommand || undefined,
       userDecision: true
     }

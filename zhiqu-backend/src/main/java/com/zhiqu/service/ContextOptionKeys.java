@@ -66,6 +66,15 @@ public final class ContextOptionKeys {
     public static final String CODE_MODE = "codeMode";
 
     /**
+     * 客户端发：页面左下角选的代码档位（READ / WRITE / EXEC，即 plan / manual / auto）。
+     *
+     * <p>服务端<b>只允许它比账号工作区的 effectiveMode 更小</b>：页面可以把 auto 请求降成 plan，
+     * 但不能借这个键把只读工作区提成可写。网页版的工作区设置只认本机请求，页面在服务器上切档位
+     * 改不了后端设置；这个键让「页面上的 plan」至少能约束这一轮代码循环，而不是被工作区默认档覆盖。
+     */
+    public static final String CODE_LEVEL = "codeLevel";
+
+    /**
      * 网页输入框里打的 {@code /init}、{@code /review}（第一百一十八轮）。只认这两个字面值，别的当没有。
      * 提示和审查都用命令行那一份（host/code-host.js）；{@code review} 这一轮不给写工具，命令只读。
      */
@@ -76,7 +85,7 @@ public final class ContextOptionKeys {
 
     /** 由客户端提供的键 —— 覆盖测试要求活壳里至少有一处在发。 */
     public static final Set<String> CLIENT_SUPPLIED =
-            Set.of(SELECTED_SOURCE_IDS, INCLUDE_WIKI, SELECTED_WIKI_PAGE_IDS, CODE_MODE, CODE_COMMAND, USER_DECISION);
+            Set.of(SELECTED_SOURCE_IDS, INCLUDE_WIKI, SELECTED_WIKI_PAGE_IDS, CODE_MODE, CODE_COMMAND, CODE_LEVEL, USER_DECISION);
 
     /** 由服务端在调用前注入的键 —— 不参与前端覆盖检查。 */
     public static final Set<String> SERVER_INJECTED = Set.of(QUERY);
