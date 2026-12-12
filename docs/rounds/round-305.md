@@ -18,7 +18,7 @@
 
 ## 判据
 
-- CLI：`agent.test.js` 新增「plan 档即使有沙箱也不给 shell」；`agent` + `code-host` 共 60 项全绿。
+- CLI：`agent.test.js` 新增「plan 档即使有沙箱也不给 shell」，`code-host.test.js` 新增「可写档硬调 exit_plan_mode 只回一句这一档不给、不结束循环」；`agent` + `code-host` 共 61 项全绿。
 - 前端：`session-scope-check.js` ALL-GREEN。
 - Java：`AiComposerTest`（含 plan 等待不转圈、右侧可滚、`applyPlanTier`）、`IconSetTest`、`DesignTokensTest`、`InlineStyleRatchetTest`、`StaticAssetCacheTokenTest`、`ClaudeMdTest` 全绿。
 - 预览：卡片 540、按钮一行、右侧可滚、菜单文字居中。

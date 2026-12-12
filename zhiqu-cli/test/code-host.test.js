@@ -597,6 +597,19 @@ test('计划等待批准时叫停：宿主收到 stop 就收尾，不等人回�
   assert.ok(result.aborted === true || /停|中止|停下/.test(said), `停止没有让宿主收尾：${JSON.stringify(result)}`);
 });
 
+test('可写档硬调 exit_plan_mode：只回一句「这一档不给」，模型可以接着说完，不结束循环', async () => {
+  const root = tmpdir();
+  write(root, 'a.js', 'x\n');
+  const { bridge, seen } = fakeBackend({ replies: [
+    { calls: [{ name: 'exit_plan_mode', args: { plan: '测试计划' } }] },
+    { text: '这一档不给 exit_plan_mode，我直接说结论。' },
+  ] });
+  const result = await runHosted(bridge, { type: 'run', root, message: '测试一下 exit_plan_mode', level: 'EXEC', canWrite: true, userDecision: true, model: MODEL, maxRounds: 4 });
+  assert.equal(result.error, null, JSON.stringify(result));
+  assert.match(result.text, /直接说结论/);
+  assert.equal(seen.filter((m) => m.type === 'model').length, 2, '宿主没有把「这一档不给」交回模型，直接结束了');
+});
+
 test('/init：发给模型的是命令行那份提示，不是「/init」这四个字；已经有 ZHIQU.md 时说的是更新', async () => {
   const root = tmpdir();
   write(root, 'a.js', 'x\n');

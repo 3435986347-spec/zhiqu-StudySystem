@@ -10,6 +10,18 @@
 `round-02.md` … `round-08.md`，第九到第二十二轮记在 `CLAUDE.md` 里的那几节接在了各自文件的末尾。第一轮没有单独的记录，只有提交 7fbeba4（和命令行的 goal 模式一起）。
 各部分的说明（原来 `CLAUDE.md` 里不属于某一轮的那些节）在 `docs/notes/`。
 
+## 最近五轮
+
+最新在上，完整列表见下方。
+
+| 轮次 | 主题 |
+|---|---|
+| [第三百零五轮](round-305.md) | 计划等待不再转圈、右边能滚、接受自动档会改档位；plan 档不再给 shell |
+| [第三百零四轮](round-304.md) | 计划提交照 Claude 收一版（对话卡片、可滚动、分体下拉） |
+| [第三百零三轮](round-303.md) | 计划等待时停得下来；右侧计划面板照 Claude 收一版 |
+| [第三百零二轮](round-302.md) | 按 2026-12-12 审查报告分批修完 |
+| [第三百零一轮](round-301.md) | 输入框照 Claude 收一版；文件夹里的对话不再挂项目 |
+
 | 轮次 | 主题 | 提交 |
 |---|---|---|
 | [第二轮](round-02.md) | 网页请求超时与重试、聊天流心跳、Wiki 打开变快、清空记忆一条语句、坏密文只有一种失败方式 | cdae9c6 |
@@ -317,4 +329,4 @@
 | [第三百零二轮](round-302.md) | 按 2026-12-12 审查报告分 5 批修 83 条（87 条里 2 条复核排除）：P1 安全/数据丢失、P2 后端、P2 前端/CLI/桌面、P3 后端、P3 前端/CLI/桌面 | 每批修完开子 agent 复核，复核提出的延伸问题一并修；P1 十条判据逐条扰动见红；后端针对性 108 项全绿；后端全量 1637 项 0 失败（273 跳过）、CLI 1200 项 0 失败（23 跳过）；静态资源缓存令牌统一换成 `20261212-r301b`；已推送 aedec6b1、npm zhiqu 1.4.6 已发、macOS 2.0.5 已上传并核对 sha、后端已部署；Windows 1.7.1 未重打 |
 | [第三百零三轮](round-303.md) | 桌面应用里计划等待批准时点停止没反应；计划提交面板照 Claude 收一版（保留右侧栏） | 根因是 `approvePlan` 等页面答案时没把 `AbortSignal` 传进 `decide`，停止只能等外壳 5 秒强杀；现在计划等待时能立即收尾。面板改成自动 / 每步确认 / 继续改计划三项竖排、带序号、旧宿主缺自动档时补上，停止键换成 Claude 的实心方块；缓存令牌 `20261212-r303`；计划答案无回音 15 秒解锁并给「停止这一轮」；CLI 59 项、`session-scope-check`、Java 34 项全绿；已部署、macOS 2.0.6 已上传（Windows 仍 1.7.1） |
 | [第三百零四轮](round-304.md) | 计划提交面板照 Claude 再收一版：卡片在对话里、可滚动读全文、按钮紧凑、自动模式分体下拉；右侧窗格默认收起 | 卡片 540、正文在卡内滚、打开计划才展开右侧；拒绝 / 继续改 / 接受 / 接受并用自动模式四项，分体按钮下拉镜像内文字垂直居中；点不动用 runId 找回视图 + 15 秒解锁 + 拒绝出口；令牌 `20261212-r304`；session-scope / AiComposer / DesignTokens / InlineStyle / 静态令牌判据全绿；已推送 3936cc99、后端已部署（令牌 r304、cliLatest 1.4.6、macOS 2.0.6） |
-| [第三百零五轮](round-305.md) | 计划等待时输入区还在转圈；右侧计划窗格不能滚；接受自动档后左下角仍是 plan；plan 档为了写计划去跑 shell | 计划等待时不再显示发送转圈（`syncTurnUi` 认 plan 决策，并带 view 防切换吞卡）；右栏改 `overflow-y:auto`、正文 `overflow-y:auto` + `overscroll-behavior:contain`；接受 auto → EXEC、ask → WRITE（`applyPlanTier`）；plan 档不再下发 shell，提示明确不要创建 .md 计划文件；令牌 `20261212-r305`；CLI 60 项、session-scope、Java 判据全绿；已推送 a7676fb5、后端已部署（r305、cliLatest 1.4.6）、macOS 2.0.7 已上传（Windows 1.7.1） |
+| [第三百零五轮](round-305.md) | 计划等待时输入区还在转圈；右侧计划窗格不能滚；接受自动档后左下角仍是 plan；plan 档为了写计划去跑 shell | 计划等待时不再显示发送转圈（`syncTurnUi` 认 plan 决策，并带 view 防切换吞卡）；右栏改 `overflow-y:auto`、正文 `overflow-y:auto` + `overscroll-behavior:contain`；接受 auto → EXEC、ask → WRITE（`applyPlanTier`）；plan 档不再下发 shell，提示明确不要创建 .md 计划文件；令牌 `20261212-r305`；CLI 61 项、session-scope、Java 判据全绿；已推送 a7676fb5、后端已部署（r305、cliLatest 1.4.6）、macOS 2.0.7 已上传（Windows 1.7.1） |
