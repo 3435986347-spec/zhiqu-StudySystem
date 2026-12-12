@@ -93,14 +93,32 @@ class AiComposerTest {
     }
 
     @Test
-    @DisplayName("模型面板：点模型名字就收起来；思考档位是右边那一小块单独拉起，朝左展开不出屏幕（用户 2026-12-11：第二次点同一个模型名字，右侧面板没收起来，还挡住发送键）")
+    @DisplayName("模型面板照 Claude 的模型选择器：一块面板（标题 + 模型行 + 分隔线 + 「思考档位」那一行），档位面板朝左浮出、盖住模型菜单的边（用户 2026-12-12）")
     void 模型面板() throws Exception {
         assertTrue(NodeRunner.run(Path.of("src/test/resources/js/model-panel-check.js"), STATIC.resolve("assets/pages/ai-assistant.js")),
                 "model-panel-check.js 没有全绿");
         String css = css();
+        // 面板顶上那行标题（Claude：「Model · this session」）
+        assertTrue(rule(css, ".zq-menu-head").contains("var(--zq-text3)"), "面板顶上没有那行小标题");
+        // 模型行：名字 + 说明，右边一个对勾（Claude 的选中标记）
+        String row = rule(css, ".zq-model-pick .zq-tier-item");
+        assertTrue(row.contains("16px"), "模型行右边没有给对勾留位：" + row);
+        assertTrue(rule(css, ".zq-model-pick .zq-menu-mark").contains("grid-column:2"), "对勾不在最右边");
+        // 分隔线 + 「思考档位」那一行（右边写着当前这一档 + 箭头）
+        assertTrue(rule(css, ".zq-menu-sep").contains("var(--zq-border-soft)"), "模型行和「思考档位」那一行之间没有分隔线");
+        assertTrue(rule(css, ".zq-effort-row").contains("minmax(0,1fr) auto"), "「思考档位」那一行不是「名字 + 右边一格」的样子");
+        assertTrue(rule(css, ".zq-effort-row .zq-menu-value").contains("justify-self:end"), "当前这一档没有靠右");
+        // 档位面板：朝左浮出、盖住模型菜单的左边一点点（Claude：子菜单压着父菜单的边）
         String fly = rule(css, ".zq-effort-flyout");
-        assertTrue(fly.contains("right:calc(100% + 14px)"), "思考档位那一块要朝左展开（模型菜单贴着窗口右缘）：" + fly);
-        assertFalse(fly.contains("left:calc(100% + 14px)"), "朝右展开会跑出屏幕被切掉，还压在发送键上：" + fly);
+        assertTrue(fly.contains("right:calc(100% - 12px)"), "档位面板该朝左浮出、盖住模型菜单的边：" + fly);
+        assertTrue(fly.contains("box-shadow:var(--zq-sh2)"), "档位面板没有那层影：" + fly);
+        assertTrue(rule(css, ".zq-effort-note").contains("var(--zq-text3)"), "档位面板顶上没有那句说明");
+        // 两块面板各用普通的影，不再用 ::before 造假影（用户 2026-12-12：缝里叠出一道更深的影）
+        assertFalse(css.contains(".zq-effort-flyout::before"), "档位面板还有假影");
+        assertFalse(css.contains(".zq-model-pick .zq-tier-menu::before"), "模型菜单还有假影");
+        // 手机上两块并排会有一块跑出屏幕 → 档位面板改成菜单里的一段
+        String phone = css.substring(css.indexOf("@media (max-width: 760px){"));
+        assertTrue(phone.contains(".zq-effort-flyout{position:static"), "手机上档位面板会跑出屏幕：" + phone);
     }
 
     @Test
