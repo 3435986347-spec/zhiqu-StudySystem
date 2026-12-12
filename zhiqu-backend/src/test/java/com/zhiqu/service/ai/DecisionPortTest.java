@@ -113,4 +113,26 @@ class DecisionPortTest {
         assertThrows(BusinessException.class, () -> port.offer("d1", invalid, ignored -> { }));
         assertThrows(BusinessException.class, () -> port.offer("d1", List.of(), ignored -> { }));
     }
+
+    @Test
+    void 计划问题认plan编号_长正文不截_选项补成三项() {
+        DecisionPort port = new DecisionPort();
+        String body = "# 计划\n" + "很长的计划正文。".repeat(500);
+        Map<String, Object> plan = new LinkedHashMap<>();
+        plan.put("id", "plan");
+        plan.put("header", "计划");
+        plan.put("question", body);
+        plan.put("allowOther", false);
+        plan.put("options", List.of(
+                Map.of("id", "ask", "label", "开始，每步确认（ask）", "description", "逐个确认"),
+                Map.of("id", "revise", "label", "先不，接着改计划", "description", "接着改")));
+        List<Map<String, Object>> questions = port.offer("d1", List.of(plan), ignored -> { });
+        assertEquals("plan", questions.get(0).get("id"));
+        assertEquals(body, questions.get(0).get("question"));
+        assertEquals(List.of("auto", "ask", "revise"), ((List<?>) questions.get(0).get("options")).stream()
+                .map(o -> ((Map<?, ?>) o).get("id")).toList());
+        DecisionPort.Result answer = port.answer("d1", body(List.of(Map.of("questionId", "plan", "optionId", "auto"))));
+        assertTrue(answer.resolved());
+        assertEquals(true, answer.payload().get("accepted"));
+    }
 }
