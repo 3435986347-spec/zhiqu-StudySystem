@@ -54,6 +54,7 @@ function modelMenu() {
         const label = { tagName: 'SPAN', textContent: name, getAttribute: () => null };
         return {
           value, on, name, side, label, onclick: null,
+          offsetTop: rows.length * 40,   // 行在菜单里的位置（档位那一块靠它对齐）
           getAttribute: (k) => (k === 'data-model' ? value : (k === 'aria-checked' ? String(on) : null)),
           setAttribute: () => {},
           querySelector: (sel) => (sel === '.zq-menu-side' ? (hasSide ? side : null) : (sel === '.zq-menu-label' ? label : null)),
@@ -67,8 +68,8 @@ function modelMenu() {
         querySelector: () => null,
       }));
       flyout = {
-        hidden: /class="zq-effort-flyout" hidden/.test(v), style: {},
-        getBoundingClientRect: () => ({ left: 720, right: 940, top: 120, bottom: 380 }),
+        hidden: /class="zq-effort-flyout" hidden/.test(v), style: {}, offsetHeight: 260,
+        getBoundingClientRect: () => ({ left: 720, right: 940, top: 700, bottom: 980 }),   // 故意够到下边：原来那条路会把菜单顶上去
       };
     },
     querySelector: (sel) => {
@@ -128,6 +129,16 @@ check('点模型名字：选它、面板收起来（用户 2026-12-11：第二�
   row.click();
   assert.equal(p.sel.value, '5', '没选上那个模型');
   assert.equal(p.m.menu.hidden, true, '选完面板没收');
+});
+
+check('拉起思考档位：菜单不被顶上去（原来菜单被撑变形、飘到上面去，第二百九十八轮）', () => {
+  const p = open();
+  p.code.toggleModelMenu();
+  const current = p.m.rows.find((r) => r.on);
+  // 点的是**那一小块自己的**处理器（行的处理器看到目标是它就让开）
+  assert.ok(current.side && typeof current.side.onclick === 'function', '那一小块没有自己的处理器');
+  current.side.onclick({ stopPropagation() {}, target: current.side });
+  assert.equal(p.m.menu.style.bottom || '', '', '档位那一块把菜单整个顶到上面去了');
 });
 
 check('点思考档位那一小块：面板留着，档位那一块拉起来', () => {

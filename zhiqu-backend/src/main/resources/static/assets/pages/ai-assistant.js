@@ -710,24 +710,34 @@ function alignEffortFlyout(menu) {
   if (!row || !fly || fly.hidden) return;
   var list = menu.querySelector('.zq-model-list');
   fly.hidden = false;
-  menu.style.right = '';
-  menu.style.bottom = '';
-  fly.style.top = Math.max(0, row.offsetTop - (list ? list.scrollTop : 0) - 5) + 'px';
   var pad = 12;
-  var flyBox = fly.getBoundingClientRect();
   var menuBox = menu.getBoundingClientRect();
-  // 思考档位那一块朝左展开（第二百九十二轮）：模型菜单贴着窗口右缘，朝右展开会跑出屏幕被切掉，
-  // 还压在输入框的发送键上。左边放不下就把菜单整体往右挪，让它回到屏幕里。
-  var overflowLeft = pad - Math.min(menuBox.left, flyBox.left);
-  if (overflowLeft > 0) menu.style.right = (-Math.ceil(overflowLeft)) + 'px';
-  flyBox = fly.getBoundingClientRect();
-  var overflowBottom = flyBox.bottom - (window.innerHeight - pad);
-  if (overflowBottom > 0) menu.style.bottom = 'calc(100% + 6px + ' + Math.ceil(overflowBottom) + 'px)';
+  // 竖直：跟当前那一行对齐，放不下就**把档位那一块往上挪**。
+  // 原来是把**菜单**整个顶上去（menu.style.bottom）—— 菜单同时被 top 和 bottom 顶着，盒子被撑变形：
+  // 面板飘到上面去，行和画面对不上，点模型名点在了背景上（关了却没切换）。第二百九十八轮。
+  var want = Math.max(0, row.offsetTop - (list ? list.scrollTop : 0) - 5);
+  var flyH = fly.offsetHeight || 0;
+  var overflowBottom = (menuBox.top + want + flyH) - (window.innerHeight - pad);
+  if (overflowBottom > 0) want = Math.max(0, want - overflowBottom);
+  fly.style.top = want + 'px';
+  // 水平：朝左展开（模型菜单贴着窗口右缘，朝右会跑出屏幕被切掉，还压在发送键上）；
+  // 左边真的放不下就朝右展开，并把菜单往左挪回来。
+  fly.style.left = 'auto';
+  fly.style.right = 'calc(100% + 14px)';
+  var flyBox = fly.getBoundingClientRect();
+  if (flyBox.left < pad) {
+    fly.style.left = 'calc(100% + 14px)';
+    fly.style.right = 'auto';
+    flyBox = fly.getBoundingClientRect();
+    var overflowRight = Math.max(menuBox.right, flyBox.right) - (window.innerWidth - pad);
+    if (overflowRight > 0) menu.style.right = Math.ceil(overflowRight) + 'px';
+  }
 }
 function toggleModelMenu() {
   var menu = $('#zq-model-menu'), btn = $('#zq-model-btn'), sel = $('#zq-model');
   if (!menu || !btn || !sel) return;
   if (wsMenuOpen && wsMenuOpen.menu === menu) { closeWorkspaceMenu(); return; }
+  menu.style.right = ''; menu.style.bottom = '';   // 上一轮留下的行内位置别带过来（第二百九十八轮）
   var current = sel.value;
   var rows = Array.prototype.map.call(sel.options, function (opt) {
     var hint = opt.getAttribute('data-model-name') || '';
