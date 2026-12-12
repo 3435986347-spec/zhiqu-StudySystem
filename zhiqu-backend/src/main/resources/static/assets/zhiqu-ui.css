@@ -1164,6 +1164,8 @@ html[data-zq-mode="dark"] .zq-file-card:hover{background:#3A3A3C;}
 .zq-plan-choice-key{display:inline-flex;align-items:center;justify-content:center;flex:none;width:18px;height:18px;margin-top:1px;border:1px solid var(--zq-border);border-radius:50%;font-size:var(--zq-fs-2xs);color:var(--zq-text2);}
 .zq-plan-choice-body{display:flex;flex-direction:column;gap:2px;min-width:0;}
 .zq-plan-choice-body strong{font-size:var(--zq-fs-sm);font-weight:var(--zq-fw-medium);color:var(--zq-text);}
+.zq-plan-cancel{align-self:center;height:28px;margin-top:2px;border:0;background:transparent;color:var(--zq-text2);font:inherit;font-size:var(--zq-fs-xs);cursor:pointer;}
+.zq-plan-cancel:hover{color:var(--zq-text);}
 .zq-ai-side-title{display:block;font-size:var(--zq-fs-sm);font-weight:var(--zq-fw-medium);}
 .zq-ai-side-sub{font-size:var(--zq-fs-2xs);color:var(--zq-text3);}
 #zq-new-notebook{height:26px;padding:0 10px;font-size:var(--zq-fs-xs);}

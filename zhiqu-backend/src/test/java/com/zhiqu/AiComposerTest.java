@@ -389,6 +389,8 @@ class AiComposerTest {
         assertTrue(css.contains(".zq-plan-choice-key{"), "计划选项没有序号");
         assertTrue(js.contains("开始，全自动（auto）") && js.contains("zq-plan-choice-key") && js.contains("准备开始了吗？"),
                 "计划面板没有照 Claude 的三项 / 序号 / 准备提示");
+        assertTrue(js.contains("DECISION_SUBMIT_TIMEOUT_MS") && js.contains("data-decision-cancel"),
+                "计划答案没有回音时没有超时 / 停止这一轮的出口，右侧面板会锁死");
         assertTrue(html.contains("<span data-zq-icon=\"stop\"></span>"), "停止键不是 Claude 的实心方块");
     }
 }

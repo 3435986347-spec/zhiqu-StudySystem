@@ -3673,6 +3673,8 @@ function bindTurnLifecycle() {
 
 var decisionRuns = {};
 var DECISION_OTHER = '__other__';
+// 计划答案交给本机宿主后，如果桥一直不回音（旧外壳 / 宿主卡住），不能让右侧面板永远停在「提交中」。
+var DECISION_SUBMIT_TIMEOUT_MS = 15000;
 
 function createDecisionView(runId, nb, data, localChat) {
   return { runId: runId, nb: nb || null, decisionId: String(data.decisionId || ''), local: data.local === true,
@@ -3758,7 +3760,9 @@ function renderDecision() {
     planHost.innerHTML = '<div class="zq-plan-panel-head"><strong>计划</strong><span>批准之后才开始改</span></div>'
       + '<div class="zq-plan-body">' + (typeof renderMarkdown === 'function' ? renderMarkdown(question.question || '') : esc(question.question || '')) + '</div>'
       + '<div class="zq-plan-ready">准备开始了吗？</div>'
-      + '<div class="zq-plan-actions">' + options + '</div>'
+      + '<div class="zq-plan-actions">' + options
+      + (view.local ? '<button type="button" class="zq-plan-cancel" data-decision-cancel>停止这一轮</button>' : '')
+      + '</div>'
       + (view.error ? '<div class="zq-decision-error" role="alert">' + esc(view.error) + '</div>' : '')
       + (view.submitting ? '<p class="zq-plan-wait">正在提交…</p>' : '');
     var side = document.querySelector('[data-zq-collapse="right"]');
@@ -3812,7 +3816,24 @@ function bindDecisionPanel() {
 function bindOneDecisionPanel(panel) {
   panel.addEventListener('click', function (event) {
     var view = currentDecision();
-    if (!view || view.submitting) return;
+    if (!view) return;
+    var cancel = event.target.closest('[data-decision-cancel]');
+    if (cancel) {
+      // 计划答案交出去之后桥不回音：这里也能退出，不把右侧面板锁死。
+      view.submitSeq = (view.submitSeq || 0) + 1;
+      view.submitting = false;
+      if (view.local) {
+        try {
+          var stopping = localCall({ action: 'stop' });
+          if (stopping && stopping.catch) stopping.catch(function () { /* 外壳没接住，终态照实回来 */ });
+        } catch (e) { /* 外壳不在 */ }
+      }
+      delete decisionRuns[String(view.runId)];
+      renderDecision();
+      toast('已停止这一轮');
+      return;
+    }
+    if (view.submitting) return;
     var move = event.target.closest('[data-decision-move]');
     if (move) {
       var delta = Number(move.dataset.decisionMove) || 0;
@@ -3865,13 +3886,24 @@ function bindOneDecisionPanel(panel) {
 async function submitDecision(view) {
   if (!decisionComplete(view) || view.submitting) return;
   view.submitting = true;
+  view.submitSeq = (view.submitSeq || 0) + 1;
+  var seq = view.submitSeq;
   view.error = '';
   renderDecision();
+  // 本机桥没有回音时别把面板锁死：15 秒后放回可点状态，并给一个「停止这一轮」的出口。
+  var timer = setTimeout(function () {
+    if (view.submitSeq !== seq || !view.submitting) return;
+    view.submitSeq += 1;
+    view.submitting = false;
+    view.error = '本机代码助手没有回应，计划还在这里；可以再点一次，或点「停止这一轮」';
+    renderDecision();
+  }, DECISION_SUBMIT_TIMEOUT_MS);
   try {
     var payload = decisionPayload(view);
     var result = view.local
       ? await localCall(Object.assign({ action: 'answer', runId: view.runId, decisionId: view.decisionId }, payload))
       : await api.post('/ai/runs/' + encodeURIComponent(view.runId) + '/decisions/' + encodeURIComponent(view.decisionId) + '/answer', payload);
+    if (view.submitSeq !== seq) return;
     if (!result || result.accepted !== true) {
       view.submitting = false;
       view.error = result && result.error || '这批问题已经失效，请等当前回答结束';
@@ -3881,9 +3913,12 @@ async function submitDecision(view) {
     delete decisionRuns[String(view.runId)];
     renderDecision();
   } catch (e) {
+    if (view.submitSeq !== seq) return;
     view.submitting = false;
     view.error = '答案没有确认提交，请检查网络后重试';
     renderDecision();
+  } finally {
+    clearTimeout(timer);
   }
 }
 

@@ -23,7 +23,8 @@
   - 旧宿主只有两项时，`id === 'plan'` 自动补上「开始，全自动（auto）」；
   - 每项前面加序号，正文和说明分成两行；
   - 选项前加一句「准备开始了吗？」；
-  - 样式表里 `.zq-plan-panel .zq-plan-actions` 改成 `flex-direction:column`，选项不再横着挤。
+  - 样式表里 `.zq-plan-panel .zq-plan-actions` 改成 `flex-direction:column`，选项不再横着挤；
+  - 计划答案交给本机桥后 15 秒没有回音时自动解锁面板并给出错误提示，本机计划面板另给一个「停止这一轮」的出口，不再把右侧栏永久锁在「提交中」。
 - 判据：
   - `code-host.test.js` 新增「计划等待批准时叫停：宿主收到 stop 就收尾，不等人回答」；不传 signal 时这条会挂到 5 秒超时。
   - `session-scope-check.js` 断言计划选项有序号、旧宿主两项会补成三项。
@@ -33,7 +34,7 @@
 
 - CLI：`code-host.test.js` + `agent.test.js` 59 项全绿（含新增叫停用例）。
 - 前端行为：`session-scope-check.js` ALL-GREEN。
-- Java：`AiComposerTest` 17、`DesignTokensTest` 6、`IconSetTest` 3、`InlineStyleRatchetTest` 2、`ChatRowDeleteTest` 6，共 34 项全绿；换令牌后这组加 `StaticAssetCacheTokenTest` 仍绿。
+- Java：`AiComposerTest` 17、`DesignTokensTest` 6、`IconSetTest` 3、`InlineStyleRatchetTest` 2、`ChatRowDeleteTest` 6，共 34 项全绿；换令牌后这组加 `StaticAssetCacheTokenTest` 仍绿；补上超时 / 停止出口后 `AiComposerTest`、`IconSetTest`、`StaticAssetCacheTokenTest` 22 项仍全绿。
 - 静态资源缓存令牌：`20261212-r301b` → `20261212-r303`（所有 HTML 的 `?v=` + `service-worker.js` 的 `ZHIQU_CACHE`）。
 
 ## 还没做的
