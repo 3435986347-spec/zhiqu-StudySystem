@@ -37,8 +37,15 @@
 - Java：`AiComposerTest` 17、`DesignTokensTest` 6、`IconSetTest` 3、`InlineStyleRatchetTest` 2、`ChatRowDeleteTest` 6，共 34 项全绿；换令牌后这组加 `StaticAssetCacheTokenTest` 仍绿；补上超时 / 停止出口后 `AiComposerTest`、`IconSetTest`、`StaticAssetCacheTokenTest` 22 项仍全绿。
 - 静态资源缓存令牌：`20261212-r301b` → `20261212-r303`（所有 HTML 的 `?v=` + `service-worker.js` 的 `ZHIQU_CACHE`）。
 
+## 发布
+
+- `origin/master` = `fbca3422`（aac6e874 + 超时/停止出口 + 2.0.6 版本号）。
+- 后端/网页已部署（2026-12-12 21:55 左右重启）；`/api/harness/meta` 的 `cliLatest` 是 `1.4.6`。
+- macOS **2.0.6** 已重打并上传：`/api/desktop/downloads` 返回 2.0.6、大小 42758487、sha256 `ae8eab8d…80c16`，和本地一致；包里 CLI 是 1.4.6。
+- 线上已核对：`dashboard.html` 的 `?v=20261212-r303`、`service-worker.js` 的 `ZHIQU_CACHE`、`#zq-stop`（实心方块）、计划面板的 `DECISION_SUBMIT_TIMEOUT_MS` / `data-decision-cancel` / 三项竖排 CSS 都是新的一份。
+- 卡死的应用要先强制退出；重开后会拿到 2.0.6 安装包（旧窗口里的这一轮不会自己恢复点击）。
+
 ## 还没做的
 
-- 本轮只在本地改完、测完；还没提交/推送/部署，也还没重打 macOS 包。计划面板的改动在网页静态资源里，部署后端后网页和桌面应用（加载网站的那一层）就能看到；
-  停止信号在 `code-host.js` 里，要让**本机代码助手**用上，还得重打桌面应用（2.0.6）。
-- Windows 外壳的改动仍需 Windows 机器；本轮没有碰 Windows。
+- Windows 仍是 1.7.1；这次的 Windows 外壳改动没有在真 Windows 上打包，需在 Windows 机器上跑 `deploy/desktop/package-windows-native.ps1 1.7.2`。
+- npm 上的命令行版本仍是 1.4.6（没有为这一轮单独升版本）；停止信号修复随桌面应用 2.0.6 和这次后端 JAR 发出去，命令行自己的交互式计划审批不依赖它。
