@@ -6,11 +6,11 @@
   <title>AI 助手 - 知趣·象限 AI 办公助手</title>
   <script>(function(){try{var h=document.documentElement,t=localStorage.getItem('zq.theme'),d=t==='dark'||(t!=='light'&&!!window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);h.setAttribute('data-zq-mode',d?'dark':'light');h.setAttribute('data-zq-accent',localStorage.getItem('zq.accent')==='gold'?'gold':'mono');}catch(e){}})();</script>
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="icon" type="image/png" href="assets/icons/icon-192.png?v=20261212-r303" sizes="192x192">
-  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=20261212-r303">
-  <link rel="manifest" href="manifest.json?v=20261212-r303">
+  <link rel="icon" type="image/png" href="assets/icons/icon-192.png?v=20261212-r304" sizes="192x192">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=20261212-r304">
+  <link rel="manifest" href="manifest.json?v=20261212-r304">
   <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0B0B0C" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="assets/zhiqu-ui.css?v=20261212-r303">
+  <link rel="stylesheet" href="assets/zhiqu-ui.css?v=20261212-r304">
 </head>
 <body>
   <div class="zq-app">
@@ -62,6 +62,9 @@
                      默认 hidden，由 zhiqu-api.js 按「是否在底部」切换。 -->
                 <button id="zq-chat-jump" type="button" hidden aria-label="回到最新内容"><span data-zq-icon="arrow-down"></span>新内容</button>
               </div>
+              <!-- 计划提案（第三百零三轮照 Claude）：计划正文在右侧栏，接受 / 修改 / 拒绝放在对话下面这张卡里。
+                   原来三个选项塞在右侧栏里，被 max-height 挤到文字盖在一起，点起来也不对。 -->
+              <section id="zq-plan-card" class="zq-plan-proposal" aria-label="AI 提出的计划" hidden></section>
               <!-- 输入区（第四十四轮）：一个大圆角框 —— 附件在上、输入在中、工具一条在下，和消息一栏同宽、居中。
                    原来是一条常驻的虚线拖拽框 + 一排六个小按钮，像表单。拖拽框（#zq-drop-zone）现在只在上传中 / 出错时出现，当一条状态。 -->
               <div class="zq-composer-wrap">
@@ -142,7 +145,7 @@
     </main>
   </div>
 
-  <script src="assets/zhiqu-ui.js?v=20261212-r303"></script>
-  <script src="assets/zhiqu-api.js?v=20261212-r303"></script>
+  <script src="assets/zhiqu-ui.js?v=20261212-r304"></script>
+  <script src="assets/zhiqu-api.js?v=20261212-r304"></script>
 </body>
 </html>

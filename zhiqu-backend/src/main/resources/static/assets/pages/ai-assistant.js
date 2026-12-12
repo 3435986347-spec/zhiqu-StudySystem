@@ -3732,9 +3732,39 @@ function isPlanDecision(view) {
   var question = view && view.questions && view.questions.length === 1 ? view.questions[0] : null;
   return !!(question && (question.id === 'plan' || question.header === '计划'));
 }
+/** 计划正文的第一个标题（Markdown 的 # / ##，去掉强调符号）；没有就取第一行。对话里的计划卡片用它当标题。 */
+function planTitleOf(markdown) {
+  var lines = String(markdown || '').split('\n');
+  for (var i = 0; i < lines.length; i++) {
+    var m = lines[i].match(/^\s*#{1,6}\s+(.+?)\s*#*\s*$/);
+    if (m) return m[1].replace(/[*_`~]/g, '').trim();
+  }
+  for (var j = 0; j < lines.length; j++) {
+    var text = lines[j].replace(/^\s*[-*>]\s*/, '').trim();
+    if (text) return text.replace(/[*_`~]/g, '').slice(0, 80);
+  }
+  return '计划';
+}
+/** 对话里的计划卡片照 Claude 的四项：拒绝、继续改计划、接受、接受并使用自动模式。 */
+function planCardActions(view) {
+  var revise = '<button type="button" class="zq-plan-action" data-decision-option="revise">继续改计划</button>';
+  var ask = '<button type="button" class="zq-plan-action is-primary" data-decision-option="ask">接受</button>';
+  // Claude 的最后一个接受按钮带一个下拉：同一份 auto / ask 的两种走法。主按钮直接 auto，箭头才展开。
+  var auto = '<span class="zq-plan-split">'
+    + '<button type="button" class="zq-plan-action is-primary" data-decision-option="auto">接受并使用自动模式</button>'
+    + '<button type="button" class="zq-plan-more" data-plan-more aria-haspopup="menu" aria-expanded="false" aria-label="更多接受方式">' + icon('chevron-down') + '</button>'
+    + '<span class="zq-plan-mode-menu" role="menu" hidden>'
+    + '<button type="button" role="menuitem" class="zq-plan-mode" data-decision-option="ask">接受并逐步确认</button>'
+    + '<button type="button" role="menuitem" class="zq-plan-mode" data-decision-option="auto">接受并使用自动模式</button>'
+    + '</span></span>';
+  var reject = view.local ? '<button type="button" class="zq-plan-action" data-decision-cancel>拒绝</button>' : '';
+  // 旧宿主只有两项时也给出这一套：编号就是宿主认识的 auto / ask / revise。
+  return reject + revise + ask + auto;
+}
 function renderDecision() {
   var panel = $('#zq-decision');
   var planHost = $('#zq-plan-panel');
+  var planCard = $('#zq-plan-card');
   if (!panel) return;
   var view = currentDecision();
   var plan = isPlanDecision(view);
@@ -3742,31 +3772,36 @@ function renderDecision() {
     planHost.hidden = !plan;
     if (!plan) planHost.innerHTML = '';
   }
+  if (planCard) {
+    planCard.hidden = !plan;
+    if (!plan) planCard.innerHTML = '';
+  }
   if (plan) {
     panel.hidden = true;
     panel.innerHTML = '';
     var question = view.questions[0];
-    var planOptions = Array.isArray(question.options) ? question.options.slice() : [];
-    // 旧版宿主 / 模型自己发的「计划」问题可能只有两项；计划面板照 Claude 固定成三项，自动档缺了就补上（第三百零三轮）。
-    if (question.id === 'plan' && !planOptions.some(function (option) { return option.id === 'auto'; })) {
-      planOptions.unshift({ id: 'auto', label: '开始，全自动（auto）', description: '写文件、跑命令不再逐个问' });
-    }
-    var options = planOptions.map(function (option, i) {
-      return '<button type="button" class="zq-plan-choice" data-decision-option="' + esc(option.id) + '">'
-        + '<span class="zq-plan-choice-key" aria-hidden="true">' + (i + 1) + '</span>'
-        + '<span class="zq-plan-choice-body"><strong>' + esc(option.label) + '</strong>'
-        + (option.description ? '<span>' + esc(option.description) + '</span>' : '') + '</span></button>';
-    }).join('');
-    planHost.innerHTML = '<div class="zq-plan-panel-head"><strong>计划</strong><span>批准之后才开始改</span></div>'
-      + '<div class="zq-plan-body">' + (typeof renderMarkdown === 'function' ? renderMarkdown(question.question || '') : esc(question.question || '')) + '</div>'
-      + '<div class="zq-plan-ready">准备开始了吗？</div>'
-      + '<div class="zq-plan-actions">' + options
-      + (view.local ? '<button type="button" class="zq-plan-cancel" data-decision-cancel>停止这一轮</button>' : '')
-      + '</div>'
+    var planMarkdown = typeof renderMarkdown === 'function' ? renderMarkdown(question.question || '') : esc(question.question || '');
+    var side = document.querySelector('[data-zq-collapse="right"]');
+    // Claude：计划先收起右侧的主面板，内容放在对话里的提案卡里；卡片自己可以往下滑，「打开计划」再展开右侧。
+    if (side && !view.planPaneOpened) side.classList.add('zq-collapsed');
+    var paneOpen = !!(side && !side.classList.contains('zq-collapsed'));
+    planHost.dataset.decisionRun = String(view.runId || '');
+    planHost.innerHTML = '<div class="zq-plan-panel-head">' + icon('layout-dashboard') + '<strong>计划</strong><span>批准之后才开始改</span>'
+      + '<button type="button" class="zq-plan-collapse" data-plan-collapse aria-label="收起计划面板" title="收起">' + icon('chevron-right') + '</button></div>'
+      + '<div class="zq-plan-body zq-plan-prose">' + planMarkdown + '</div>'
       + (view.error ? '<div class="zq-decision-error" role="alert">' + esc(view.error) + '</div>' : '')
       + (view.submitting ? '<p class="zq-plan-wait">正在提交…</p>' : '');
-    var side = document.querySelector('[data-zq-collapse="right"]');
-    if (side && side.classList.contains('zq-collapsed')) side.classList.remove('zq-collapsed');
+    if (planCard) {
+      planCard.dataset.decisionRun = String(view.runId || '');
+      planCard.classList.toggle('is-pane-open', paneOpen);
+      planCard.innerHTML = '<div class="zq-plan-card-head"><span class="zq-plan-card-kicker">AI 提出了一个计划</span>'
+        + '<button type="button" class="zq-plan-open" data-plan-open>打开计划</button></div>'
+        + '<strong class="zq-plan-card-title">' + esc(planTitleOf(question.question)) + '</strong>'
+        + '<div class="zq-plan-card-body zq-plan-prose">' + planMarkdown + '</div>'
+        + '<div class="zq-plan-card-actions">' + planCardActions(view) + '</div>'
+        + (view.error ? '<div class="zq-decision-error" role="alert">' + esc(view.error) + '</div>' : '')
+        + (view.submitting ? '<p class="zq-plan-wait">正在提交…</p>' : '');
+    }
     return;
   }
   panel.hidden = !view;
@@ -3804,8 +3839,27 @@ function renderDecision() {
     + (view.submitting ? '提交中…' : '提交答案') + '</button></div>';
 }
 
+function closePlanMenus(except) {
+  var menus = document.querySelectorAll('.zq-plan-mode-menu');
+  Array.prototype.forEach.call(menus, function (menu) {
+    if (except && except.contains(menu)) return;
+    menu.hidden = true;
+    var split = menu.parentElement;
+    var more = split && split.querySelector('[data-plan-more]');
+    if (more) more.setAttribute('aria-expanded', 'false');
+  });
+}
 function bindDecisionPanel() {
-  ['#zq-decision', '#zq-plan-panel'].forEach(function (sel) {
+  if (!document.__zqPlanMenusBound) {
+    document.__zqPlanMenusBound = true;
+    document.addEventListener('click', function (event) {
+      if (!event.target.closest || !event.target.closest('.zq-plan-split')) closePlanMenus();
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') closePlanMenus();
+    });
+  }
+  ['#zq-decision', '#zq-plan-panel', '#zq-plan-card'].forEach(function (sel) {
     var panel = $(sel);
     if (panel && !panel.dataset.decisionBound) {
       panel.dataset.decisionBound = '1';
@@ -3815,8 +3869,36 @@ function bindDecisionPanel() {
 }
 function bindOneDecisionPanel(panel) {
   panel.addEventListener('click', function (event) {
-    var view = currentDecision();
+    // 计划卡片 / 右侧栏可能落在切换对话之后的旧视图上：优先用当前视图，找不到就用这块面板最后画的 run。
+    var view = currentDecision() || decisionRuns[String(panel.dataset.decisionRun || '')] || null;
     if (!view) return;
+    if (event.target.closest('[data-plan-more]')) {
+      var split = event.target.closest('.zq-plan-split');
+      var menu = split && split.querySelector('.zq-plan-mode-menu');
+      if (menu) {
+        menu.hidden = !menu.hidden;
+        var more = split.querySelector('[data-plan-more]');
+        if (more) more.setAttribute('aria-expanded', menu.hidden ? 'false' : 'true');
+      }
+      return;
+    }
+    if (event.target.closest('[data-plan-open]')) {
+      view.planPaneOpened = true;
+      var side = document.querySelector('[data-zq-collapse="right"]');
+      if (side) {
+        side.classList.remove('zq-collapsed');
+        if (side.scrollIntoView) side.scrollIntoView({ block: 'nearest' });
+      }
+      renderDecision();
+      return;
+    }
+    if (event.target.closest('[data-plan-collapse]')) {
+      view.planPaneOpened = false;
+      var pane = document.querySelector('[data-zq-collapse="right"]');
+      if (pane) pane.classList.add('zq-collapsed');
+      renderDecision();
+      return;
+    }
     var cancel = event.target.closest('[data-decision-cancel]');
     if (cancel) {
       // 计划答案交出去之后桥不回音：这里也能退出，不把右侧面板锁死。

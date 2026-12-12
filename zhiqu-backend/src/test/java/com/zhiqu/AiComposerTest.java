@@ -380,17 +380,20 @@ class AiComposerTest {
     }
 
     @Test
-    @DisplayName("计划面板照 Claude：自动 / 每步确认 / 继续改计划三项竖排、带序号；旧宿主缺自动档时补上；停止键是实心方块")
+    @DisplayName("计划照 Claude：右侧栏只放正文；对话下面一张提案卡，拒绝 / 继续改 / 接受 / 接受并用自动模式四个全宽按钮；停止键是实心方块")
     void 计划面板照Claude() throws IOException {
         String css = css(), html = html();
         String js = SourceText.stripComments(SourceText.pageModule("ai-assistant.js"));
-        assertTrue(css.contains(".zq-plan-panel .zq-plan-actions{display:flex;flex-direction:column;"),
-                "计划选项又和底部按钮共用横排了（两个挤在一行）");
-        assertTrue(css.contains(".zq-plan-choice-key{"), "计划选项没有序号");
-        assertTrue(js.contains("开始，全自动（auto）") && js.contains("zq-plan-choice-key") && js.contains("准备开始了吗？"),
-                "计划面板没有照 Claude 的三项 / 序号 / 准备提示");
-        assertTrue(js.contains("DECISION_SUBMIT_TIMEOUT_MS") && js.contains("data-decision-cancel"),
-                "计划答案没有回音时没有超时 / 停止这一轮的出口，右侧面板会锁死");
+        assertTrue(html.contains("id=\"zq-plan-card\"") && html.contains("id=\"zq-plan-panel\""), "计划卡片或右侧计划栏不在页面上");
+        assertTrue(css.contains(".zq-plan-proposal{") && css.contains(".zq-plan-card-body{") && css.contains(".zq-plan-proposal.is-pane-open .zq-plan-card-body{display:none;}") && css.contains(".zq-plan-action{") && css.contains(".zq-plan-split{") && css.contains(".zq-plan-mode-menu{") && css.contains(".zq-plan-action.is-primary{"),
+                "计划提案卡 / 可滚动正文 / 展开收起 / 全宽按钮 / 接受按钮的渐变没有样式");
+        assertTrue(css.contains(".zq-plan-prose .zq-md h1{font-size:var(--zq-fs-prose-h2)") && css.contains(".zq-plan-body{flex:1;min-height:0;overflow:auto;"),
+                "右侧计划正文还是小字、死高度（没有照 Claude 的 Plan 窗格）");
+        assertTrue(js.contains("AI 提出了一个计划") && js.contains("继续改计划") && js.contains("接受并使用自动模式")
+                        && js.contains("data-plan-open") && js.contains("data-plan-collapse") && js.contains("data-plan-more") && js.contains("zq-plan-mode-menu") && js.contains("is-primary"),
+                "计划提案卡不是 Claude 的四个动作 / 打开计划");
+        assertTrue(js.contains("DECISION_SUBMIT_TIMEOUT_MS") && js.contains("data-decision-cancel") && js.contains("panel.dataset.decisionRun"),
+                "计划答案没有回音时没有超时 / 拒绝出口，或者面板没有按 run 找回视图（按钮点不了）");
         assertTrue(html.contains("<span data-zq-icon=\"stop\"></span>"), "停止键不是 Claude 的实心方块");
     }
 }

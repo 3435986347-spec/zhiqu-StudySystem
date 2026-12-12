@@ -20,8 +20,9 @@ const api = {
 const DEFAULT_CHAT = [{ id: 9, role: 'user', content: '默认对话里的旧话' }];
 const draftInput = { value: '', style: {}, focus() {} };
 const plan = { id: 'zq-plan-panel', hidden: true, innerHTML: '', dataset: {} };
+const planCard = { id: 'zq-plan-card', hidden: true, innerHTML: '', dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } } };
 const decision = { id: 'zq-decision', hidden: true, innerHTML: '', dataset: {} };
-const els = { 'zq-plan-panel': plan, 'zq-decision': decision };
+const els = { 'zq-plan-panel': plan, 'zq-plan-card': planCard, 'zq-decision': decision };
 function el(id) {
   return els[id] || (els[id] = {
     id, hidden: true, innerHTML: '', dataset: {}, style: {}, value: '',
@@ -41,7 +42,7 @@ const ctx = vm.createContext({
   sessionStorage: store, localStorage: store,
   document: {
     getElementById: (id) => el(id),
-    querySelector: (sel) => (sel === '#zq-plan-panel' ? plan : sel === '#zq-decision' ? decision : null),
+    querySelector: (sel) => (sel === '#zq-plan-panel' ? plan : sel === '#zq-plan-card' ? planCard : sel === '#zq-decision' ? decision : null),
     querySelectorAll: () => [],
     createElement: () => el('node'),
     addEventListener() {}
@@ -52,7 +53,7 @@ vm.runInContext(src, ctx);
 ctx.bind({
   state,
   api,
-  $: (sel) => sel === '#zq-plan-panel' ? plan : sel === '#zq-decision' ? decision : sel === '#zq-draft' ? draftInput : sel === '#zq-send' ? { classList: { toggle() {} }, setAttribute() {} } : null,
+  $: (sel) => sel === '#zq-plan-panel' ? plan : sel === '#zq-plan-card' ? planCard : sel === '#zq-decision' ? decision : sel === '#zq-draft' ? draftInput : sel === '#zq-send' ? { classList: { toggle() {} }, setAttribute() {} } : null,
   $all: () => [],
   esc: (s) => String(s == null ? '' : s),
   icon: () => '',
@@ -132,23 +133,29 @@ function stopPoll() {
     ] }]
   });
   assert.equal(plan.hidden, false, '计划没有弹出来');
+  assert.equal(planCard.hidden, false, '对话下面的计划提案卡没有弹出来');
   assert.match(plan.innerHTML, /别的会话的计划正文/);
-  assert.match(plan.innerHTML, /zq-plan-choice-key/, '计划选项没有序号');
-  // 旧版宿主 / 模型自己发的计划问题只有两项：计划面板要补上自动档，照 Claude 三项竖排
+  assert.match(planCard.innerHTML, /AI 提出了一个计划/, '计划提案卡没有 Claude 的标题');
+  assert.match(planCard.innerHTML, /data-plan-open/, '计划提案卡没有「打开计划」');
+  // 旧版宿主 / 模型自己发的计划问题只有两项：提案卡照 Claude 给出拒绝 / 改 / 接受 / 自动四项
   ctx.receiveDecision({ runId: 'run-2', nb: 42, sameNb: () => state.notebookId === 42 }, {
-    decisionId: 'd2',
+    decisionId: 'd2', local: true,
     questions: [{ id: 'plan', header: '计划', question: '只有两项的计划', options: [
       { id: 'ask', label: '开始，每步确认（ask）' },
       { id: 'revise', label: '先不，接着改计划' }
     ] }]
   });
-  assert.match(plan.innerHTML, /data-decision-option="auto"/, '旧宿主的计划没有补上自动档');
-  assert.equal((plan.innerHTML.match(/data-decision-option=/g) || []).length, 3, '计划面板不是三项');
+  assert.match(planCard.innerHTML, /data-decision-option="auto"/, '旧宿主的计划没有给出自动档');
+  assert.match(planCard.innerHTML, /data-plan-more/);
+  assert.match(planCard.innerHTML, /zq-plan-mode-menu/);
+  assert.equal((planCard.innerHTML.match(/data-decision-option=/g) || []).length, 5, '计划提案卡的三个动作 / 下拉两项不齐');
+  assert.match(planCard.innerHTML, /data-decision-cancel>拒绝</, '本机计划没有拒绝 / 停止出口');
   state.localSessions = [{ id: 'cli-1', folder: '/tmp/project', title: '别的记录' }];
   state.chatHasMore = true;
   ctx.openLocalChat('cli-1', '/tmp/project');
   assert.equal(state.transcriptOnly, true);
   assert.equal(plan.hidden, true, '切到本机记录后，上一段的计划还留在右侧');
+  assert.equal(planCard.hidden, true, '切走之后计划提案卡还留着');
   assert.equal(plan.innerHTML, '', '切走之后计划正文还在');
   assert.equal(state.chatHasMore, false, '本机记录上还留着上一段的「加载更早的消息」');
 
