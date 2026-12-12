@@ -23,7 +23,13 @@
 - Java：`AiComposerTest`（含 plan 等待不转圈、右侧可滚、`applyPlanTier`）、`IconSetTest`、`DesignTokensTest`、`InlineStyleRatchetTest`、`StaticAssetCacheTokenTest`、`ClaudeMdTest` 全绿。
 - 预览：卡片 540、按钮一行、右侧可滚、菜单文字居中。
 
+## 发布
+
+- `origin/master` = `a7676fb5`；后端/网页已部署（2026-12-12 22:19 左右重启）；`/api/harness/meta` 的 `cliLatest` 仍是 1.4.6；`/api/desktop/downloads` 的 macOS 是 **2.0.7**、sha256 `14adadbb…0cd2`，包里是带 plan 档 no-shell 的 CLI 1.4.6。
+- 线上已核对：`dashboard.html` / `service-worker.js` 是 `20261212-r305`；`planWait` / `applyPlanTier` / 「计划等待批准」/ 右栏 `overflow-y:auto` / 正文 `overflow-y:auto` 都在新资源里。
+
 ## 还没做的
 
-- 这一轮还没提交、部署或重打桌面应用；页面修复部署后网页和桌面应用都会拿到。plan 档不给 shell 在 `agent.js` 里，桌面本机代码助手要等 **2.0.7** 包；Windows 仍 1.7.1。
+- Windows 仍是 1.7.1；它的页面会加载新 UI，但本机代码助手的 plan 档 no-shell 要等 Windows 包更新。
+- 「循环半路断了」按去掉 plan 档 shell、写清计划提示处理；若再出现，按后端日志里的宿主 stderr 继续查（这一轮没有伪造「已修好」的结论）。
 - 「循环半路断了」先按去掉 plan 档 shell、把计划提示写清楚处理；若再出现，按后端日志里宿主 stderr 继续查。
