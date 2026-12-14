@@ -24,7 +24,9 @@
 - 真 Chromium（Playwright 缓存里的 1255）在发布版 `ai-assistant.html` 骨架上量：卡片 `parentElement.id === 'zq-chat'`；对话区 686px 高、内容 960px 高；卡内正文 252px 可视 / 1033px 内容，`scrollTop` 设为 120 后对话区不动；对话区往上滚 80px，卡片顶端跟着下移 80px（从 313 到 393）——整卡确实随对话流走，不是钉在输入框上方。
 - 真 Chromium 逐张看过：卡片到达时还有一截在对话区外；第一次到达滚到可见处，整卡和按钮都在；往上翻，卡跟着往下走。截图只作本轮本地核对，没入库。
 
-## 还没做的
+## 发布
 
-- 不重打桌面应用；网页静态资源换令牌后重新加载即可。
-- 未推送、未部署、未发 npm。
+- 已推送 `origin/master` = `7345cb15`。
+- 2026-12-14 跑 `deploy/ubuntu/deploy-from-dev.sh` 部署成功（退出码 0，`zhiqu-backend` / `zhiqu-rag` 都是 active）。
+- 线上核对：`ai-assistant.html` 的令牌是 `20261214-r307`，`#zq-plan-card` 在 `#zq-chat` 里；新 JS 里有 `revealPlanCard` / `host.appendChild(planCard)`；`service-worker.js` 是 `zhiqu-shell-v20261214-r307`；`/api/harness/meta` 返回 200。
+- 桌面应用不用重打；网页静态资源换令牌后重新加载即可。CLI 没改，没发 npm。
