@@ -1172,7 +1172,7 @@ html[data-zq-mode="dark"] .zq-file-card:hover{background:#3A3A3C;}
 .zq-plan-prose .zq-md blockquote{margin:0 0 var(--zq-sp-3);padding-left:12px;border-left:2px solid var(--zq-border);}
 .zq-plan-prose .zq-md table{margin:0 0 var(--zq-sp-3);}
 .zq-plan-wait{margin:8px 0 0;font-size:var(--zq-fs-xs);color:var(--zq-text3);}
-/* 对话下面的计划提案卡：Claude proposed a plan + 四个全宽按钮。 */
+/* 对话里的计划提案卡（第三百零六轮从输入框上方挪进来）：整张卡跟着对话一起滚，正文在卡内滚，按钮留在卡底。 */
 .zq-plan-proposal{display:flex;flex-direction:column;flex:none;width:100%;max-width:540px;max-height:min(62vh,460px);margin:0 auto 6px;padding:12px 14px;border:1px solid var(--zq-border);border-radius:12px;background:var(--zq-card-soft);box-shadow:none;animation:zqFadeIn .22s cubic-bezier(.2,.8,.2,1) both;}
 .zq-plan-proposal[hidden]{display:none;}
 .zq-plan-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;}

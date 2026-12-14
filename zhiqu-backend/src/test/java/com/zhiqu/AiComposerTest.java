@@ -381,11 +381,24 @@ class AiComposerTest {
     }
 
     @Test
-    @DisplayName("计划照 Claude：右侧栏只放正文；对话下面一张提案卡，拒绝 / 继续改 / 接受 / 接受并用自动模式四个全宽按钮；停止键是实心方块")
+    @DisplayName("计划照 Claude：提案卡在对话滚动区里、跟着对话一起滚；右侧栏只放正文；拒绝 / 继续改 / 接受 / 接受并用自动模式四个按钮；停止键是实心方块")
     void 计划面板照Claude() throws IOException {
         String css = css(), html = html();
         String js = SourceText.stripComments(SourceText.pageModule("ai-assistant.js"));
         assertTrue(html.contains("id=\"zq-plan-card\"") && html.contains("id=\"zq-plan-panel\""), "计划卡片或右侧计划栏不在页面上");
+        // 第三百零六轮：卡片不能钉在输入框上方 —— 它要在 #zq-chat 的滚动区里，整张卡跟着对话上下滚。
+        int chatAt = html.indexOf("<div id=\"zq-chat\"");
+        assertTrue(chatAt > 0, "找不到对话滚动区 #zq-chat");
+        String chatBox = PageHeadTest.elementAt(html, chatAt, "div");
+        assertTrue(chatBox.contains("id=\"zq-plan-card\""), "计划提案卡不在 #zq-chat 的滚动区里，又挡住中间那块了");
+        assertEquals(1, html.split("id=\"zq-plan-card\"", -1).length - 1, "计划提案卡在页面上不止一个");
+        String render = SourceText.functionBody(js, "function renderAiMessages(opts)");
+        assertTrue(render.contains("var planCard = $('#zq-plan-card');") && render.contains("host.appendChild(planCard);"),
+                "重建消息时没有把计划卡留下再放回滚动区，刷新一次卡就没了");
+        assertTrue(js.contains("function revealPlanCard(card)") && js.contains("planCard.parentNode !== chatHost"),
+                "计划卡到达时没有带回对话滚动区 / 没有滚到可见处");
+        assertTrue(rule(css, ".zq-plan-card-body").contains("overflow:auto"),
+                "计划卡正文不能自己滚，长计划会撑出卡片");
         assertTrue(css.contains(".zq-plan-proposal{") && css.contains(".zq-plan-card-body{") && css.contains(".zq-plan-proposal.is-pane-open .zq-plan-card-body{display:none;}") && css.contains(".zq-plan-action{") && css.contains(".zq-plan-split{") && css.contains(".zq-plan-mode-menu{") && css.contains(".zq-plan-action.is-primary{"),
                 "计划提案卡 / 可滚动正文 / 展开收起 / 全宽按钮 / 接受按钮的渐变没有样式");
         assertTrue(css.contains(".zq-plan-prose .zq-md h1{font-size:var(--zq-fs-prose-h2)") && css.contains(".zq-plan-body{flex:1;min-height:0;overflow-y:auto;"),

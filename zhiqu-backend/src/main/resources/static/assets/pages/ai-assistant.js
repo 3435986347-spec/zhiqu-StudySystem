@@ -2635,6 +2635,9 @@ function historyLoaded() {
 }
 function renderAiMessages(opts) {
   var host = $('#zq-chat'); if (!host) return;
+  // 计划提案卡在对话滚动区里（第三百零六轮）：重建消息的 innerHTML 会连它一起清掉，
+  // 先留住引用，画完消息再放回末尾，否则一次历史刷新 / 流式重画就会把卡从 DOM 里清掉。
+  var planCard = $('#zq-plan-card');
   bindChatScroll(host);
   var keepScroll = opts && opts.keepScroll, prevScroll = host.scrollTop;
   finishTraceReveals(host);
@@ -2672,6 +2675,7 @@ function renderAiMessages(opts) {
       };
     });
   }
+  if (planCard) host.appendChild(planCard);
   var olderButton = host.querySelector('[data-load-older]');
   if (olderButton) olderButton.onclick = function () { loadOlderMessages(); };
   $all('details[data-reason-key]', host).forEach(function (details) {
@@ -3764,6 +3768,22 @@ function planCardActions(view) {
   // 旧宿主只有两项时也给出这一套：编号就是宿主认识的 auto / ask / revise。
   return reject + revise + ask + auto;
 }
+/**
+ * 计划卡跟着对话一起滚（第三百零六轮）：第一次到达时把卡带到可见范围。
+ *
+ * <p>卡在 `#zq-chat` 里、是消息后面的最后一项。用 `block:'nearest'` 只走最短的那一段：
+ * 卡比对话区矮时整张露出来（按钮和标题都在），比对话区高时先露出按钮那一端；
+ * 之后用户往上翻，卡就跟着对话一起往下走，不再像以前那样钉在输入框上方。
+ */
+function revealPlanCard(card) {
+  var host = $('#zq-chat');
+  if (!host || !card || card.hidden || typeof card.scrollIntoView !== 'function') return;
+  var go = function () {
+    if (!card.hidden) card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(go);
+  else go();
+}
 function renderDecision(viewOverride) {
   var panel = $('#zq-decision');
   var planHost = $('#zq-plan-panel');
@@ -3795,6 +3815,9 @@ function renderDecision(viewOverride) {
       + (view.error ? '<div class="zq-decision-error" role="alert">' + esc(view.error) + '</div>' : '')
       + (view.submitting ? '<p class="zq-plan-wait">正在提交…</p>' : '');
     if (planCard) {
+      // 先确保卡在对话滚动区里（静态页面可能被旧结构 / 测试替身放在外面）。
+      var chatHost = $('#zq-chat');
+      if (chatHost && planCard.parentNode !== chatHost) chatHost.appendChild(planCard);
       planCard.dataset.decisionRun = String(view.runId || '');
       planCard.classList.toggle('is-pane-open', paneOpen);
       planCard.innerHTML = '<div class="zq-plan-card-head"><span class="zq-plan-card-kicker">AI 提出了一个计划</span>'
@@ -3804,6 +3827,11 @@ function renderDecision(viewOverride) {
         + '<div class="zq-plan-card-actions">' + planCardActions(view) + '</div>'
         + (view.error ? '<div class="zq-decision-error" role="alert">' + esc(view.error) + '</div>' : '')
         + (view.submitting ? '<p class="zq-plan-wait">正在提交…</p>' : '');
+      // 只在第一次到达时带过去；提交中 / 报错重画不把人从别处拽回来。
+      if (!view.planRevealed) {
+        view.planRevealed = true;
+        revealPlanCard(planCard);
+      }
     }
     return;
   }
