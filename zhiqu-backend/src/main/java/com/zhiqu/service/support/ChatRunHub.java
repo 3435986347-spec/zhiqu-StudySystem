@@ -58,15 +58,107 @@ public class ChatRunHub {
     private static final int MAX_RUNS = 500;
 
     private final ObjectMapper objectMapper;
+    private final org.springframework.data.redis.core.StringRedisTemplate redis;
     private final Map<Long, LiveRun> runs = new ConcurrentHashMap<>();
     private final ScheduledExecutorService reaper = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "chat-run-reaper");
         t.setDaemon(true);
         return t;
     });
+    private static final java.time.Duration REDIS_RUN_TTL = java.time.Duration.ofMinutes(10);
 
     public ChatRunHub(ObjectMapper objectMapper) {
+        this(objectMapper, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ChatRunHub(ObjectMapper objectMapper,
+                      @org.springframework.beans.factory.annotation.Autowired(required = false)
+                      org.springframework.data.redis.core.StringRedisTemplate redis) {
         this.objectMapper = objectMapper;
+        this.redis = redis;
+    }
+
+    private static String framesKey(Long runId) {
+        return "zhiqu:chat:run:" + runId + ":frames";
+    }
+
+    private static String finishedKey(Long runId) {
+        return "zhiqu:chat:run:" + runId + ":finished";
+    }
+
+    private void mirrorFrameToRedis(Long runId, Frame frame) {
+        if (redis == null || runId == null) {
+            return;
+        }
+        try {
+            String key = framesKey(runId);
+            String encoded = frame.seq() + "|" + frame.name() + "|" + frame.json();
+            redis.opsForList().rightPush(key, encoded);
+            redis.opsForList().trim(key, -MAX_FRAMES, -1);
+            redis.expire(key, REDIS_RUN_TTL);
+        } catch (Exception ignored) {
+            // Redis unavailable: degrade cleanly to local ring buffer
+        }
+    }
+
+    private void mirrorFinishToRedis(Long runId) {
+        if (redis == null || runId == null) {
+            return;
+        }
+        try {
+            redis.opsForValue().set(finishedKey(runId), "1", REDIS_RUN_TTL);
+        } catch (Exception ignored) {
+            // Redis unavailable
+        }
+    }
+
+    private Attach attachFromRedis(Long runId, SseEmitter emitter, long after) {
+        if (redis == null || runId == null) {
+            return Attach.GONE;
+        }
+        try {
+            List<String> raw = redis.opsForList().range(framesKey(runId), 0, -1);
+            if (raw == null || raw.isEmpty()) {
+                return Attach.GONE;
+            }
+            boolean sawTerminal = false;
+            for (String item : raw) {
+                int p1 = item.indexOf('|');
+                int p2 = p1 > 0 ? item.indexOf('|', p1 + 1) : -1;
+                if (p1 <= 0 || p2 <= p1) {
+                    continue;
+                }
+                long seq = Long.parseLong(item.substring(0, p1));
+                String name = item.substring(p1 + 1, p2);
+                String payload = item.substring(p2 + 1);
+                if (seq > after) {
+                    emitter.send(SseEmitter.event().name(name).data(payload, MediaType.APPLICATION_JSON));
+                }
+                if (isTerminal(name)) {
+                    sawTerminal = true;
+                }
+            }
+            boolean done = sawTerminal || "1".equals(redis.opsForValue().get(finishedKey(runId)));
+            if (done) {
+                try {
+                    emitter.complete();
+                } catch (Exception ignored) {
+                    // already closed
+                }
+                return Attach.FINISHED;
+            }
+            try {
+                emitter.send(SseEmitter.event().name("stream.reset")
+                        .data("{\"reason\":\"cross-instance-replay\"}", MediaType.APPLICATION_JSON));
+                emitter.complete();
+            } catch (Exception ignored) {
+                // ignore
+            }
+            return Attach.FINISHED;
+        } catch (Exception ignored) {
+            return Attach.GONE;
+        }
     }
 
     /** 一轮回答往自己上下文里补话的入口（「立即」不再是打断，而是补充信息）。 */
@@ -160,6 +252,7 @@ public class ChatRunHub {
                 bytes -= gone.json().length();
                 droppedThrough = gone.seq();
             }
+            mirrorFrameToRedis(runId, frame);
             if (attached != null && !send(attached, frame)) {
                 attached = null;
             }
@@ -366,6 +459,7 @@ public class ChatRunHub {
             return;
         }
         run.finish();
+        mirrorFinishToRedis(runId);
         reaper.schedule(() -> runs.remove(runId, run), KEEP_FINISHED_MS, TimeUnit.MILLISECONDS);
     }
 
@@ -381,7 +475,7 @@ public class ChatRunHub {
     public Attach attach(Long runId, SseEmitter emitter, long after, Runnable onDetach) {
         LiveRun run = find(runId);
         if (run == null) {
-            return Attach.GONE;
+            return attachFromRedis(runId, emitter, after);
         }
         return run.attach(emitter, after, onDetach);
     }

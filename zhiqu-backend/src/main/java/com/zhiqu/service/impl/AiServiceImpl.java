@@ -127,12 +127,8 @@ public class AiServiceImpl implements AiService {
      * 那个池是 JVM 里所有人共用的 —— 别的并行流把线程占满时，一轮回答会排在后面不动。
      * 这里给回答单独一组带名字的线程，日志里也看得出是谁。
      */
-    private static final java.util.concurrent.ExecutorService CHAT_RUNS =
-            java.util.concurrent.Executors.newCachedThreadPool(r -> {
-                Thread t = new Thread(r, "chat-run");
-                t.setDaemon(true);
-                return t;
-            });
+    private static final com.zhiqu.service.support.ChatRunExecutor CHAT_RUNS =
+            new com.zhiqu.service.support.ChatRunExecutor(8, 32, 128);
     /** create_study_plan 的 schema 与解析器（拆第六刀）。PLANNER 与 code agent 共用这一份。 */
     private final StudyPlanTool studyPlanTool;
     private static final Logger log = LoggerFactory.getLogger(AiServiceImpl.class);

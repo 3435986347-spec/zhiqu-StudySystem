@@ -109,6 +109,14 @@ app:
       max-content-chars: 3500
       # 必须保持 true：禁止 AI 抓取内网地址，防 SSRF
       block-private-network: true
+    chat-run:
+      core-pool-size: 8
+      max-pool-size: 32
+      queue-capacity: 128
+    archive:
+      enabled: false
+      retention-days: 90
+      batch-size: 200
   # 服务器上的代码功能（第一百一十六、一百一十七轮）。不碰服务器的磁盘：模型写进这段对话的临时空间，存库，页面上预览、下载。
   # hosted-shell-enabled 先留 false：在这台机器上跑过 verify-hosted-shell.sh 全过了才打开（它会自己改这一行）。
   workspace:

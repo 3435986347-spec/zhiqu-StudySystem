@@ -100,6 +100,14 @@ app:
       max-pages: 4
       max-content-chars: 3500
       block-private-network: true
+    chat-run:
+      core-pool-size: 8
+      max-pool-size: 32
+      queue-capacity: 128
+    archive:
+      enabled: false
+      retention-days: 90
+      batch-size: 200
   rag:
     enabled: ${ZHIQU_RAG_ENABLED:true}
     base-url: ${ZHIQU_RAG_BASE_URL:http://127.0.0.1:8001}
