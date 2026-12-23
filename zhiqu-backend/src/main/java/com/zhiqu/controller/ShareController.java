@@ -59,25 +59,97 @@ public class ShareController {
     }
 
     /**
-     * 服务端直出只读分享页（带 OpenGraph 卡片元标签与品牌落款，兼容微信/飞书/Slack 链接预览）。
+     * 服务端直出只读分享页（带 OpenGraph 卡片元标签、排版样式与安全 Markdown 渲染，口令表单走 POST 防止口令落入 URL 与访问日志）。
      */
     @GetMapping(value = "/s/{token}", produces = MediaType.TEXT_HTML_VALUE)
     public ResponseEntity<String> viewPublicHtml(@PathVariable String token,
                                                  @RequestParam(required = false) String passcode) {
+        return renderPublicShareHtml(token, passcode);
+    }
+
+    @PostMapping(value = "/s/{token}", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE, produces = MediaType.TEXT_HTML_VALUE)
+    public ResponseEntity<String> unlockPublicHtml(@PathVariable String token,
+                                                   @RequestParam(required = false) String passcode) {
+        return renderPublicShareHtml(token, passcode);
+    }
+
+    private ResponseEntity<String> renderPublicShareHtml(String token, String passcode) {
         Map<String, Object> view = shareService.viewPublic(token, passcode);
         String title = HtmlUtils.htmlEscape(String.valueOf(view.getOrDefault("title", "知趣分享")));
         boolean locked = Boolean.TRUE.equals(view.get("passcodeRequired"));
         String bodyHtml = locked
-                ? "<form method=\"get\"><label>该内容受口令保护：</label><input name=\"passcode\" type=\"password\" required><button type=\"submit\">查看</button></form>"
-                : "<pre>" + HtmlUtils.htmlEscape(String.valueOf(view.getOrDefault("contentMarkdown", ""))) + "</pre>";
-        String html = "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"UTF-8\">"
+                ? "<form method=\"post\" class=\"zq-share-gate\"><label for=\"zq-sh-code\">该内容受口令保护，请输入访问口令：</label>"
+                + "<div class=\"zq-share-gate-row\"><input id=\"zq-sh-code\" name=\"passcode\" type=\"password\" class=\"zq-input\" required autofocus>"
+                + "<button type=\"submit\" class=\"zq-btn\">解锁查看</button></div></form>"
+                : "<article class=\"zq-md\">" + renderSafeMarkdown(String.valueOf(view.getOrDefault("contentMarkdown", ""))) + "</article>";
+        String html = "<!DOCTYPE html><html lang=\"zh-CN\" data-zq-mode=\"light\" data-zq-accent=\"mono\"><head><meta charset=\"UTF-8\">"
                 + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
                 + "<title>" + title + " · 知趣·象限</title>"
                 + "<meta property=\"og:title\" content=\"" + title + "\">"
                 + "<meta property=\"og:description\" content=\"来自知趣·象限 AI 办公助手的只读内容快照\">"
-                + "</head><body><main><header><h1>" + title + "</h1></header>"
+                + "<link rel=\"stylesheet\" href=\"/assets/zhiqu-ui.css\">"
+                + "<style>.zq-pub-shell{max-width:780px;margin:0 auto;padding:40px 20px 64px;}"
+                + ".zq-pub-card{background:var(--zq-card);border:1px solid var(--zq-border);border-radius:var(--zq-rl);padding:32px;box-shadow:var(--zq-sh1);}"
+                + ".zq-pub-head{padding-bottom:18px;margin-bottom:22px;border-bottom:1px solid var(--zq-border-soft);}"
+                + ".zq-pub-head h1{margin:0 0 6px;font-size:var(--zq-fs-2xl);font-weight:var(--zq-fw-medium);}"
+                + ".zq-pub-meta{color:var(--zq-text3);font-size:var(--zq-fs-xs);}"
+                + ".zq-share-gate{display:flex;flex-direction:column;gap:12px;}"
+                + ".zq-share-gate-row{display:flex;gap:10px;max-width:380px;}"
+                + ".zq-pub-foot{margin-top:24px;text-align:center;color:var(--zq-text3);font-size:var(--zq-fs-xs);}"
+                + ".zq-pub-foot a{color:var(--zq-text2);text-decoration:none;}</style>"
+                + "</head><body><main class=\"zq-pub-shell\"><section class=\"zq-pub-card\">"
+                + "<header class=\"zq-pub-head\"><h1>" + title + "</h1><div class=\"zq-pub-meta\">只读内容快照 · 知趣·象限 AI 办公助手</div></header>"
                 + bodyHtml
-                + "<footer><a href=\"/\">由 知趣·象限 AI 办公助手 生成</a></footer></main></body></html>";
+                + "</section><footer class=\"zq-pub-foot\"><a href=\"/\">由 知趣·象限 AI 办公助手 生成 · 免费开始使用</a></footer></main></body></html>";
         return ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body(html);
+    }
+
+    private static String renderSafeMarkdown(String md) {
+        StringBuilder out = new StringBuilder();
+        boolean inList = false;
+        boolean inCode = false;
+        for (String rawLine : md.replace("\r\n", "\n").split("\n", -1)) {
+            if (rawLine.startsWith("```")) {
+                if (inList) { out.append("</ul>"); inList = false; }
+                out.append(inCode ? "</code></pre>" : "<pre><code>");
+                inCode = !inCode;
+                continue;
+            }
+            if (inCode) {
+                out.append(HtmlUtils.htmlEscape(rawLine)).append("\n");
+                continue;
+            }
+            String line = rawLine.trim();
+            if (line.isEmpty()) {
+                if (inList) { out.append("</ul>"); inList = false; }
+                continue;
+            }
+            if (line.startsWith("### ")) {
+                if (inList) { out.append("</ul>"); inList = false; }
+                out.append("<h3>").append(inlineMd(line.substring(4))).append("</h3>");
+            } else if (line.startsWith("## ")) {
+                if (inList) { out.append("</ul>"); inList = false; }
+                out.append("<h2>").append(inlineMd(line.substring(3))).append("</h2>");
+            } else if (line.startsWith("# ")) {
+                if (inList) { out.append("</ul>"); inList = false; }
+                out.append("<h1>").append(inlineMd(line.substring(2))).append("</h1>");
+            } else if (line.startsWith("- ") || line.startsWith("* ")) {
+                if (!inList) { out.append("<ul>"); inList = true; }
+                out.append("<li>").append(inlineMd(line.substring(2))).append("</li>");
+            } else {
+                if (inList) { out.append("</ul>"); inList = false; }
+                out.append("<p>").append(inlineMd(line)).append("</p>");
+            }
+        }
+        if (inList) out.append("</ul>");
+        if (inCode) out.append("</code></pre>");
+        return out.toString();
+    }
+
+    private static String inlineMd(String raw) {
+        String escaped = HtmlUtils.htmlEscape(raw);
+        escaped = escaped.replaceAll("\\*\\*([^*]+)\\*\\*", "<strong>$1</strong>");
+        escaped = escaped.replaceAll("`([^`]+)`", "<code>$1</code>");
+        return escaped;
     }
 }

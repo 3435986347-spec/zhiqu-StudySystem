@@ -32,6 +32,11 @@ async function bootKnowledge() {
     else if (/导出/.test(t)) b.onclick = function () { closeMore(); exportWikiMarkdown(); };
     else if (/待合入变更/.test(t)) { b.id = 'zq-patch-btn'; b.textContent = '待合入变更'; b.onclick = showWikiPatchSets; }
   });
+  var moreMenu = header ? $('details.zq-more-menu', header) : null;
+  if (moreMenu) {
+    document.addEventListener('click', function (e) { if (moreMenu.open && !moreMenu.contains(e.target)) moreMenu.open = false; });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && moreMenu.open) moreMenu.open = false; });
+  }
   refreshWikiPatchBadge();
   var aside = $('#zq-tree') && $('#zq-tree').closest('aside');
   if (aside) {

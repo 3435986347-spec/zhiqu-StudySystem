@@ -242,7 +242,20 @@ function renderTaskMatrix(list) {
       var task = (state.tasks || []).find(function (x) { return x.id === id; });
       if (!task || Number(task.quadrant) === targetQ) return;
       safe('调整象限', async function () {
-        await api.put('/task/' + id, { title: task.title, quadrant: targetQ, priority: task.priority, status: task.status });
+        await api.put('/task/' + id, {
+          title: task.title,
+          description: task.description || '',
+          quadrant: targetQ,
+          priority: task.priority,
+          status: task.status,
+          startTime: task.startTime || null,
+          durationMinutes: task.durationMinutes || null,
+          deadline: task.deadline || null,
+          reminderTime: task.reminderTime || null,
+          taskType: task.taskType || null,
+          difficulty: task.difficulty || null,
+          version: task.version
+        });
         toast('已移至「' + qLabel(targetQ) + '」');
         await bootTasks();
       });
