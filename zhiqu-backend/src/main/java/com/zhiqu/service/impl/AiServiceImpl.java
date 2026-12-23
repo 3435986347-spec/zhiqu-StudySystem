@@ -858,6 +858,10 @@ public class AiServiceImpl implements AiService {
                 }
                 if (messageMapper.selectById(assistantMessage.getId()) != null) {
                     assistantMessage.setNotice(state.finalNotice);
+                    // 建议计划随回答一起落库，避免读到已完成的 run 时确认面板还是空的。
+                    if (hasPlanDraft(state.suggestedPlan)) {
+                        assistantMessage.setSuggestedPlanJson(toJson(state.suggestedPlan));
+                    }
                     completeAssistantMessage(
                             assistantMessage,
                             state.finalReply,
@@ -949,7 +953,6 @@ public class AiServiceImpl implements AiService {
             if (state.finalNotice != null) {
                 done.put("notice", state.finalNotice);
             }
-            persistSuggestedPlan(completion.assistantMessage(), state.suggestedPlan);
             // 库里存的那一份（事务里已经写了）也放进 done：页面拿它盖掉流里攒的
             if (!state.traceSteps.isEmpty()) {
                 done.put("steps", state.traceSteps.snapshot());
@@ -2540,7 +2543,6 @@ public class AiServiceImpl implements AiService {
                 // 跟着这条回答存下来（第九遍 review：上一版只弹一下提示，刷新之后那句「已写入」照样站着）：回答底下的说明，done 事件也带着
                 s.finalNotice = s.finalNotice == null ? note : s.finalNotice + " " + note;   // 页面上的说明不换行，用空格连
                 if (s.liveAssistant != null && s.liveAssistant.getId() != null) {
-                    // 内存里那份也改：之后 persistSuggestedPlan 拿它整行 updateById，不改就把旧的说明写回去（第十遍 review）
                     s.liveAssistant.setNotice(s.finalNotice);
                     AiMessage withNotice = new AiMessage();
                     withNotice.setId(s.liveAssistant.getId());
@@ -3785,26 +3787,6 @@ public class AiServiceImpl implements AiService {
         message.setCompletedAt(LocalDateTime.now());
         message.setErrorMessage(null);
         messageMapper.updateById(message);
-    }
-
-    /** 持久化 AI 生成的学习计划草稿（tasks/routines），供切走后台跑完、切回来恢复确认面板。 */
-    private void persistSuggestedPlan(AiMessage message, Map<String, Object> suggestedPlan) {
-        if (message == null || message.getId() == null || suggestedPlan == null) {
-            return;
-        }
-        Object tasks = suggestedPlan.get("tasks");
-        Object routines = suggestedPlan.get("routines");
-        boolean hasTasks = tasks instanceof List && !((List<?>) tasks).isEmpty();
-        boolean hasRoutines = routines instanceof List && !((List<?>) routines).isEmpty();
-        if (!hasTasks && !hasRoutines) {
-            return;
-        }
-        try {
-            message.setSuggestedPlanJson(toJson(suggestedPlan));
-            messageMapper.updateById(message);
-        } catch (Exception ignored) {
-            // 计划草稿持久化失败不影响主回答
-        }
     }
 
     private void failAssistantMessage(AiMessage message, Exception e) {

@@ -429,13 +429,13 @@ class AiConversationLifecycleIntegrationTest {
         String notice = jdbcTemplate.queryForObject("SELECT notice FROM ai_message WHERE user_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1", String.class, userId);
         assertTrue(String.valueOf(notice).contains("没有生成知识 Wiki 草稿"), "第九遍 review：说明要跟着这条回答存下来（刷新之后也在），不能只弹一下：" + notice);
 
-        // 第十遍 review：这一轮还出了计划（之后要整行写回建议计划）、回答本来就带着一条说明 —— 那句不能被写回去的旧说明盖掉；两条用空格连（页面上不换行）
+        // 第十遍 review：run 完成时建议计划和两条说明都要可见，两条说明用空格连（页面上不换行）
         Long withPlan = createNotebook(userId, "流式自述加计划");
         Long before3 = latestRunId(userId, withPlan);
         aiService.streamChat(userId, PLAN_REQUEST + "，写进知识库" + EMPTY_WIKI_MARK + LENGTH_MARK, noTools, false, "OFF", withPlan, "AUTO", Map.of());
         awaitRunAfter(userId, withPlan, before3);
         Map<String, Object> last = jdbcTemplate.queryForMap("SELECT notice, suggested_plan_json FROM ai_message WHERE user_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1", userId);
-        assertNotNull(last.get("suggested_plan_json"), "这条判据要走到写回建议计划那一步：" + last);
+        assertNotNull(last.get("suggested_plan_json"), "run 已完成，建议计划还没进库：" + last);
         String both = String.valueOf(last.get("notice"));
         assertTrue(both.contains("单次输出的上限") && both.contains("没有生成知识 Wiki 草稿") && !both.contains("\n"), "两条说明都要在、用空格连：" + both);
 
