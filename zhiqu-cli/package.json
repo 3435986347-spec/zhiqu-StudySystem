@@ -1,7 +1,16 @@
 {
   "name": "zhiqu",
   "version": "1.4.6",
-  "description": "知趣·象限的命令行 coding agent：循环与工具跑在你的电脑上，模型、登录、学习数据在服务器上",
+  "description": "知趣·象限的命令行 coding agent：循环与工具跑在你的电脑上，模型、登录与办公数据在服务器上",
+  "homepage": "https://zhiqustudy.com",
+  "keywords": [
+    "ai",
+    "coding-agent",
+    "cli",
+    "mcp",
+    "office-assistant",
+    "zhiqu"
+  ],
   "type": "module",
   "bin": {
     "zhiqu": "bin/zhiqu.js"
@@ -10,7 +19,8 @@
     "bin",
     "src",
     "skills",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=18.17"
@@ -20,7 +30,7 @@
     "set-server": "node scripts/set-default-server.mjs",
     "prepublishOnly": "node scripts/check-release.mjs"
   },
-  "license": "UNLICENSED",
+  "license": "SEE LICENSE IN LICENSE",
   "zhiqu": {
     "defaultServer": "https://zhiqustudy.com"
   }

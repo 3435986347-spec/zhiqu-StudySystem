@@ -1,0 +1,10 @@
+Zhiqu CLI License
+
+Copyright (c) 2026 Zhiqu Quadrant (https://zhiqustudy.com). All rights reserved.
+
+1. Permitted Use: You are granted a non-exclusive, worldwide, royalty-free license to install
+   and execute the `zhiqu` command-line client for personal or internal commercial workflows
+   against either the hosted Zhiqu Quadrant service or your own self-hosted / direct model endpoints.
+2. Restrictions: You may not redistribute modified copies under the `zhiqu` package name or
+   misrepresent the origin of the software without prior written permission.
+3. Disclaimer: THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.

@@ -1,0 +1,159 @@
+name: Desktop Dual-Platform Release
+
+on:
+  push:
+    tags:
+      - 'desktop-v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Unified semver version for BOTH macOS and Windows installers (e.g. 2.1.0)'
+        required: true
+        default: '2.1.0'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  resolve-version:
+    name: Resolve Unified Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            V="${{ inputs.version }}"
+          else
+            V="${GITHUB_REF_NAME#desktop-v}"
+          fi
+          if ! echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Invalid semver version: $V" >&2
+            exit 1
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+  build-macos:
+    name: Build macOS Native Shell (.dmg)
+    needs: resolve-version
+    runs-on: macos-14
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Import Apple Developer ID certificate (when configured)
+        if: ${{ secrets.MACOS_CERT_P12 != '' && secrets.MACOS_CERT_PASSWORD != '' }}
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD || 'ci-temp-keychain' }}
+        run: |
+          security create-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
+          echo "$MACOS_CERT_P12" | base64 --decode > cert.p12
+          security import cert.p12 -k build.keychain -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" build.keychain
+          rm -f cert.p12
+
+      - name: Package macOS .dmg
+        env:
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY || '-' }}
+          MACOS_NOTARY_PROFILE: ${{ secrets.MACOS_NOTARY_PROFILE || '' }}
+          ZHIQU_DOWNLOADS_DIR: ${{ runner.temp }}/desktop-out
+        run: bash deploy/desktop/package-macos-native.sh "${{ needs.resolve-version.outputs.version }}"
+
+      - name: Compute macOS SHA-256 metadata
+        run: |
+          cd "${{ runner.temp }}/desktop-out"
+          FILE=$(ls *.dmg | head -n 1)
+          SHA=$(shasum -a 256 "$FILE" | awk '{print $1}')
+          SIZE=$(stat -f%z "$FILE")
+          printf '{"platform":"macos","fileName":"%s","version":"%s","size":%s,"sha256":"%s"}\n' \
+            "$FILE" "${{ needs.resolve-version.outputs.version }}" "$SIZE" "$SHA" > macos-meta.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos
+          path: ${{ runner.temp }}/desktop-out/*
+
+  build-windows:
+    name: Build Windows Native Shell (.exe)
+    needs: resolve-version
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET SDK 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Decode Authenticode PFX (when configured)
+        if: ${{ secrets.WIN_SIGN_PFX_BASE64 != '' }}
+        shell: pwsh
+        env:
+          WIN_SIGN_PFX_BASE64: ${{ secrets.WIN_SIGN_PFX_BASE64 }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WIN_SIGN_PFX_BASE64))
+          echo "WIN_SIGN_PFX=$pfx" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Package Windows single-file .exe
+        shell: pwsh
+        env:
+          WIN_SIGN_PASSWORD: ${{ secrets.WIN_SIGN_PASSWORD }}
+          ZHIQU_DOWNLOADS_DIR: ${{ runner.temp }}\desktop-out
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File deploy\desktop\package-windows-native.ps1 `
+            -Version "${{ needs.resolve-version.outputs.version }}" -SkipSmoke
+
+      - name: Compute Windows SHA-256 metadata
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "desktop-out"
+          $exe = Get-ChildItem $dir -Filter "*.exe" | Select-Object -First 1
+          $sha = (Get-FileHash -Algorithm SHA256 $exe.FullName).Hash.ToLowerInvariant()
+          $meta = @{ platform = "windows"; fileName = $exe.Name; version = "${{ needs.resolve-version.outputs.version }}"; size = $exe.Length; sha256 = $sha } | ConvertTo-Json -Compress
+          Set-Content -Path (Join-Path $dir "windows-meta.json") -Value $meta -Encoding UTF8
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows
+          path: ${{ runner.temp }}\desktop-out\*
+
+  publish-manifest:
+    name: Assemble Unified SHA-256 Release Manifest
+    needs: [resolve-version, build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+
+      - name: Verify version parity and build desktop-manifest.json
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, sys
+          mac = json.loads(pathlib.Path('release-artifacts/desktop-macos/macos-meta.json').read_text(encoding='utf-8'))
+          win = json.loads(pathlib.Path('release-artifacts/desktop-windows/windows-meta.json').read_text(encoding='utf-8'))
+          assert mac['version'] == win['version'], f"Version mismatch: mac={mac['version']} win={win['version']}"
+          manifest = {
+              'version': mac['version'],
+              'platforms': {'macos': mac, 'windows': win}
+          }
+          out = pathlib.Path('release-artifacts/desktop-manifest.json')
+          out.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+          print(out.read_text(encoding='utf-8'))
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-release-bundle-${{ needs.resolve-version.outputs.version }}
+          path: |
+            release-artifacts/desktop-macos/*.dmg
+            release-artifacts/desktop-windows/*.exe
+            release-artifacts/desktop-manifest.json

@@ -123,6 +123,20 @@ public class DesktopDownloads {
         return out;
     }
 
+    /** 检查双端安装包版本一致性，供运营后台与发布验证使用（消除 Windows 长期滞后）。 */
+    public Map<String, Object> parityReport() {
+        Optional<Installer> mac = latest(Platform.MACOS);
+        Optional<Installer> win = latest(Platform.WINDOWS);
+        String macVer = mac.map(Installer::version).orElse(null);
+        String winVer = win.map(Installer::version).orElse(null);
+        boolean aligned = macVer != null && macVer.equals(winVer);
+        Map<String, Object> report = new LinkedHashMap<>();
+        report.put("aligned", aligned);
+        report.put("macosVersion", macVer);
+        report.put("windowsVersion", winVer);
+        return report;
+    }
+
     private String sha256(Path file, long size, FileTime modified) throws IOException {
         String key = file + "|" + size + "|" + modified.toMillis();
         String hit = digests.get(key);

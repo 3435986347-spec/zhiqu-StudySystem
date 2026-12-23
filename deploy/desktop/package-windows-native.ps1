@@ -2,11 +2,15 @@
 # 用法：.\package-windows-native.ps1 1.7.2
 # 离线 Node：-NodeZip C:\path\node-v22.23.2-win-x64.zip（仍校验固定 SHA-256）
 param(
-    # 默认值要是「最新已发布版本的下一个补丁」，原来停在 1.7.1（第三百零一轮 F70）
-    [string]$Version = "1.7.2",
+    # 默认值与 macOS 保持同一版本号，消除双端版本代差
+    [string]$Version = "2.1.0",
     [string]$NodeVersion = "22.23.2",
     [string]$NodeSha256 = "1177b4137ba5adaa56354ae40f1080c7450e8ae09cecb47da459d1c52ac99f97",
     [string]$NodeZip = "",
+    [string]$SignCertPath = $env:WIN_SIGN_PFX,
+    [string]$SignCertPassword = $env:WIN_SIGN_PASSWORD,
+    [string]$TimestampUrl = "http://timestamp.digicert.com",
+    [string]$DownloadsDir = $env:ZHIQU_DOWNLOADS_DIR,
     [switch]$SkipSmoke
 )
 $ErrorActionPreference = "Stop"
@@ -77,11 +81,30 @@ try {
     $assembly = [Reflection.Assembly]::ReflectionOnlyLoadFrom($artifact)
     if ($assembly.GetManifestResourceNames() -notcontains "Zhiqu.Desktop.zhiqu-local.zip") { throw "exe 里没有本机运行时资源" }
 
+    if ($SignCertPath) {
+        Write-Host "==> 2.5/5 代码签名（Authenticode）"
+        $signtool = (Get-Command "signtool.exe" -ErrorAction SilentlyContinue).Source
+        if (-not $signtool) { throw "已指定代码签名证书，但找不到 signtool.exe（请安装 Windows SDK）" }
+        $signArgs = @("sign", "/fd", "SHA256", "/tr", $TimestampUrl, "/td", "SHA256", "/f", $SignCertPath)
+        if ($SignCertPassword) { $signArgs += @("/p", $SignCertPassword) }
+        $signArgs += $artifact
+        & $signtool @signArgs
+        Assert-Exit "Authenticode 签名"
+    }
+
     Write-Host "==> 3/5 检查交付文件"
     $exe = Get-Item $artifact
     $hash = (Get-FileHash -Algorithm SHA256 $artifact).Hash.ToLowerInvariant()
     Write-Host "    $($exe.Name)  $([math]::Round($exe.Length / 1MB, 2)) MB"
     Write-Host "    sha256: $hash"
+    if ($DownloadsDir) {
+        New-Item -ItemType Directory -Path $DownloadsDir -Force | Out-Null
+        $tmpDest = Join-Path $DownloadsDir ("." + $exe.Name + ".part")
+        $finalDest = Join-Path $DownloadsDir $exe.Name
+        Copy-Item $artifact $tmpDest -Force
+        Move-Item $tmpDest $finalDest -Force
+        Write-Host "    已拷到下载目录：$finalDest"
+    }
 
     if (-not $SkipSmoke) {
         Write-Host "==> 4/5 本机假站试跑（不连接真实网站）"

@@ -13,7 +13,7 @@
     <artifactId>zhiqu-backend</artifactId>
     <version>0.0.1-SNAPSHOT</version>
     <name>zhiqu-backend</name>
-    <description>Zhiqu Quadrant Learning Backend</description>
+    <description>Zhiqu Quadrant AI Office Assistant Backend</description>
 
     <properties>
         <java.version>17</java.version>
