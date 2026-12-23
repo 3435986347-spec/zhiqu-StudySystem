@@ -1,7 +1,7 @@
 package com.zhiqu.service.notification;
 
 import com.zhiqu.common.BusinessException;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import com.zhiqu.config.OutboundHttpFactory;
 import org.springframework.web.client.RestTemplate;
 
 import java.net.URI;
@@ -41,16 +41,10 @@ public final class ChannelEndpoints {
     static final String DINGTALK_PATH = "/robot/send";
 
     /** 所有提醒渠道共用的这一个 —— 渠道里不许再 {@code new RestTemplate()}。 */
-    static final RestTemplate HTTP = new RestTemplate(timeouts());
+    static final RestTemplate HTTP = OutboundHttpFactory.restTemplate(
+            OutboundHttpFactory.Domain.WEBHOOK, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
 
     private ChannelEndpoints() {
-    }
-
-    private static SimpleClientHttpRequestFactory timeouts() {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(CONNECT_TIMEOUT_MS);
-        factory.setReadTimeout(READ_TIMEOUT_MS);
-        return factory;
     }
 
     /**

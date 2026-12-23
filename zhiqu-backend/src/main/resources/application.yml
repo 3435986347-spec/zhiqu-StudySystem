@@ -123,6 +123,8 @@ app:
   push:
     vapid-public-key: ${ZHIQU_PUSH_VAPID_PUBLIC_KEY:}
     vapid-subject: mailto:support@zhiqustudy.com
+  scheduling:
+    pool-size: 4
   rag:
     enabled: ${ZHIQU_RAG_ENABLED:true}
     base-url: ${ZHIQU_RAG_BASE_URL:http://127.0.0.1:8001}

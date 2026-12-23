@@ -100,7 +100,8 @@ class ShareSnapshotAndRemoteReviewTest {
         when(jdbc.queryForList(anyString(), eq(9L), eq(100L)))
                 .thenReturn(List.of(Map.of("id", 501L, "artifactType", "TASK_DRAFT", "title", "待确认计划", "status", "DRAFT")));
 
-        RemoteReviewController ctrl = new RemoteReviewController(jdbc);
+        com.zhiqu.service.ai.RemoteReviewRepository repo = new com.zhiqu.service.ai.RemoteReviewRepository(jdbc);
+        RemoteReviewController ctrl = new RemoteReviewController(repo);
         Map<String, Object> res = ctrl.inspectNotebookReadOnly(100L).getData();
         assertEquals(true, res.get("readOnly"));
         assertEquals(1, ((List<?>) res.get("pendingDrafts")).size());

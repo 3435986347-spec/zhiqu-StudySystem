@@ -8,10 +8,10 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
+import com.zhiqu.config.OutboundHttpFactory;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -22,15 +22,9 @@ import java.util.Map;
 
 @Service
 public class TavilySearchProvider implements WebSearchProvider {
-    // 搜索源卡住时不能一直占着聊天线程（第三百零一轮 G7）：连接 5 秒、读取 15 秒。
-    private final RestTemplate restTemplate = searchRestTemplate();
-
-    private static RestTemplate searchRestTemplate() {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(5_000);
-        factory.setReadTimeout(15_000);
-        return new RestTemplate(factory);
-    }
+    // 搜索源卡住时不能一直占着聊天线程（第三百零一轮 G7）：走统一池化客户端，连接 5 秒、读取 15 秒。
+    private final RestTemplate restTemplate = OutboundHttpFactory.restTemplate(
+            OutboundHttpFactory.Domain.SEARCH, 5_000, 15_000);
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final String apiKey;
     private final String provider;
