@@ -101,7 +101,7 @@ jobs:
 
       - name: Run pytest contract suite
         working-directory: rag-service
-        run: pytest -q
+        run: python -m pytest -q
 
   deploy-and-analytics-checks:
     name: Ubuntu Deploy Scripts & Pinglet Tests
