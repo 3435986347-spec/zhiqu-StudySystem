@@ -30,8 +30,8 @@ public class RemoteReviewController {
     public Result<List<Map<String, Object>>> listCrossDeviceNotebooks() {
         Long userId = SecurityUtils.getCurrentUserId();
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, title, workspace_folder AS workspaceFolder, device_id AS deviceId, updated_at AS updatedAt "
-                        + "FROM ai_notebook WHERE user_id = ? AND deleted = 0 AND workspace_folder IS NOT NULL "
+                "SELECT id, title, folder_path AS folderPath, device_id AS deviceId, updated_at AS updatedAt "
+                        + "FROM ai_notebook WHERE user_id = ? AND deleted = 0 AND folder_path IS NOT NULL "
                         + "ORDER BY updated_at DESC LIMIT 50",
                 userId);
         return Result.success(rows);
@@ -39,18 +39,22 @@ public class RemoteReviewController {
 
     @GetMapping("/notebooks/{notebookId}")
     public Result<Map<String, Object>> inspectNotebookReadOnly(@PathVariable Long notebookId) {
+        if (notebookId == null || notebookId <= 0) {
+            throw new com.zhiqu.common.BusinessException("未找到该项目对话或无权访问");
+        }
         Long userId = SecurityUtils.getCurrentUserId();
         List<Map<String, Object>> nb = jdbc.queryForList(
-                "SELECT id, title, workspace_folder AS workspaceFolder, device_id AS deviceId, updated_at AS updatedAt "
+                "SELECT id, title, folder_path AS folderPath, device_id AS deviceId, updated_at AS updatedAt "
                         + "FROM ai_notebook WHERE id = ? AND user_id = ? AND deleted = 0 LIMIT 1",
                 notebookId, userId);
         if (nb.isEmpty()) {
             throw new com.zhiqu.common.BusinessException("未找到该项目对话或无权访问");
         }
         List<Map<String, Object>> pendingDrafts = jdbc.queryForList(
-                "SELECT id, artifact_type AS artifactType, title, status, created_at AS createdAt "
-                        + "FROM ai_agent_artifact WHERE user_id = ? AND notebook_id = ? AND status = 'DRAFT' "
-                        + "ORDER BY created_at DESC LIMIT 30",
+                "SELECT a.id, a.artifact_type AS artifactType, a.title, a.status, a.created_at AS createdAt "
+                        + "FROM ai_agent_artifact a INNER JOIN ai_agent_run r ON a.run_id = r.id "
+                        + "WHERE r.user_id = ? AND r.notebook_id = ? AND a.status = 'DRAFT' "
+                        + "ORDER BY a.created_at DESC LIMIT 30",
                 userId, notebookId);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("notebook", nb.get(0));

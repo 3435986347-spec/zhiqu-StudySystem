@@ -114,5 +114,9 @@ class UsageMeteringAndBillingServiceTest {
         assertEquals("FREE", summary.get("planTier"));
         assertEquals(80.0, summary.get("cacheHitRate"));
         assertEquals(49_000L, summary.get("dailySystemRemaining"));
+
+        // 非法或超长档位/状态参数必须被业务校验拦截（避免落库截断 500）
+        assertThrows(BusinessException.class, () -> service.adminUpdateEntitlement(1L, "X".repeat(64), null, null, null, null));
+        assertThrows(BusinessException.class, () -> service.adminUpdateEntitlement(1L, null, null, null, null, "Y".repeat(64)));
     }
 }

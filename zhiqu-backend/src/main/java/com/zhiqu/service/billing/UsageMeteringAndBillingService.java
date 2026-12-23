@@ -210,17 +210,33 @@ public class UsageMeteringAndBillingService {
 
     public UserEntitlement adminUpdateEntitlement(Long userId, String planTier, Long monthlyQuota,
                                                   Long dailyQuota, Long bonusTokens, String status) {
-        UserEntitlement ent = getOrInitEntitlement(userId);
+        if (userId == null || userId <= 0) {
+            throw new BusinessException("无效的用户编号");
+        }
+        String normalizedTier = null;
         if (planTier != null && !planTier.isBlank()) {
-            String normalized = planTier.trim().toUpperCase(Locale.ROOT);
-            ent.setPlanTier(normalized);
+            normalizedTier = planTier.trim().toUpperCase(Locale.ROOT);
+            if (!java.util.Set.of(TIER_FREE, TIER_PRO, TIER_ENTERPRISE).contains(normalizedTier)) {
+                throw new BusinessException("不支持的套餐档位，仅支持 FREE / PRO / ENTERPRISE");
+            }
+        }
+        String normalizedStatus = null;
+        if (status != null && !status.isBlank()) {
+            normalizedStatus = status.trim().toUpperCase(Locale.ROOT);
+            if (!java.util.Set.of("ACTIVE", "SUSPENDED").contains(normalizedStatus)) {
+                throw new BusinessException("不支持的权益状态，仅支持 ACTIVE / SUSPENDED");
+            }
+        }
+        UserEntitlement ent = getOrInitEntitlement(userId);
+        if (normalizedTier != null) {
+            ent.setPlanTier(normalizedTier);
             if (monthlyQuota == null) {
-                ent.setMonthlySystemTokenQuota(TIER_PRO.equals(normalized) ? proMonthlyQuota
-                        : TIER_ENTERPRISE.equals(normalized) ? proMonthlyQuota * 5 : freeMonthlyQuota);
+                ent.setMonthlySystemTokenQuota(TIER_PRO.equals(normalizedTier) ? proMonthlyQuota
+                        : TIER_ENTERPRISE.equals(normalizedTier) ? proMonthlyQuota * 5 : freeMonthlyQuota);
             }
             if (dailyQuota == null) {
-                ent.setDailySystemTokenQuota(TIER_PRO.equals(normalized) ? proDailyQuota
-                        : TIER_ENTERPRISE.equals(normalized) ? proDailyQuota * 5 : freeDailyQuota);
+                ent.setDailySystemTokenQuota(TIER_PRO.equals(normalizedTier) ? proDailyQuota
+                        : TIER_ENTERPRISE.equals(normalizedTier) ? proDailyQuota * 5 : freeDailyQuota);
             }
         }
         if (monthlyQuota != null && monthlyQuota >= 0) {
@@ -232,8 +248,8 @@ public class UsageMeteringAndBillingService {
         if (bonusTokens != null && bonusTokens >= 0) {
             ent.setBonusSystemTokens(bonusTokens);
         }
-        if (status != null && !status.isBlank()) {
-            ent.setStatus(status.trim().toUpperCase(Locale.ROOT));
+        if (normalizedStatus != null) {
+            ent.setStatus(normalizedStatus);
         }
         ent.setUpdatedAt(clock.now());
         entitlementMapper.updateById(ent);

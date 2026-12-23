@@ -353,6 +353,7 @@ test('Linux 的 bubblewrap：断网、挡住还没有的 .git / .zhiqu、跑完�
   const secretHome = realTmp();
   fs.mkdirSync(path.join(root, '.zhiqu'));
   fs.mkdirSync(path.join(secretHome, '.ssh'));
+  fs.writeFileSync(path.join(secretHome, '.netrc'), 'secret');
   const launch = sandboxedLaunch({ kind: 'bwrap', binary: '/x/bwrap' }, { command: 'true', root, cwd: root, home: secretHome, env: { PATH: '/usr/bin' }, privateDir: priv });
   assert.equal(launch.binary, '/bin/sh', '有要占位的路径：外面包一层收尾');
   const line = launch.args.join(' ');
@@ -362,7 +363,8 @@ test('Linux 的 bubblewrap：断网、挡住还没有的 .git / .zhiqu、跑完�
   assert.ok(line.includes(`--ro-bind ${path.join(root, '.zhiqu')} ${path.join(root, '.zhiqu')}`), `已有的 .zhiqu 只读：${line}`);
   assert.ok(launch.args[1].includes(`rmdir '${path.join(root, '.git')}'`), '跑完要收掉占位');
   assert.ok(launch.args[1].indexOf('.zhiqu') === -1, '已有的不能收');
-  assert.ok(line.includes(`--ro-bind /dev/null ${path.join(secretHome, '.ssh')}`), '密钥再挡一遍');
+  assert.ok(line.includes(`--tmpfs ${path.join(secretHome, '.ssh')}`), '密钥目录用空 tmpfs 再挡一遍');
+  assert.ok(line.includes(`--ro-bind /dev/null ${path.join(secretHome, '.netrc')}`), '密钥文件用 /dev/null 再挡一遍');
   // 真家目录单独挡（第二百八十五轮，P2-2）：原来只靠「/home、/root 这两个目录名」的约定 ——
   // 家目录在别处（/data/users/x、/srv/home）时，沙箱里读得到用户的家目录。
   assert.ok(line.includes(`--tmpfs ${secretHome}`), `真家目录要挂一个空的 tmpfs：${line}`);
@@ -391,11 +393,11 @@ function agentCtx({ mode = 'auto', replies, answers = [], sandbox = box, cwd } =
 const names = (ctx) => toolset(ctx).map((t) => t.schema.function.name);
 const toolResult = (ctx) => ctx.messages.filter((m) => m.role === 'tool').map((m) => m.content).join('\n');
 
-test('工具清单：有沙箱给 shell、不给 run_command；没有沙箱退回 run_command；plan 档也有 shell（只读）', () => {
+test('工具清单：有沙箱给 shell、不给 run_command；没有沙箱退回 run_command；plan 档不再给 shell（第三百零五轮）', () => {
   const on = agentCtx({ sandbox: { kind: 'seatbelt', binary: '/x' } }).ctx;
   assert.ok(names(on).includes('shell'));
   assert.ok(!names(on).includes('run_command'));
-  assert.ok(names({ ...on, mode: 'plan' }).includes('shell'));
+  assert.ok(!names({ ...on, mode: 'plan' }).includes('shell'), '第三百零五轮：plan 档不再给 shell');
   assert.ok(!names({ ...on, mode: 'plan' }).includes('write_file'));
   const off = agentCtx({ sandbox: null }).ctx;
   assert.ok(!names(off).includes('shell'));
@@ -424,13 +426,13 @@ test('auto 档：不问就跑，写得了工作区；被挡住只告诉模型', 
   assert.equal(fs.existsSync('/usr/zq-blocked-auto'), false);
 });
 
-test('plan 档：跑只读沙箱，写不了；不问', { skip }, async () => {
+test('plan 档：不再给 shell，模型硬调也不写工作区（第三百零五轮）', { skip }, async () => {
   const { ctx, root } = agentCtx({ mode: 'plan', replies: [
     { calls: [{ name: 'shell', args: { command: 'echo x > a.txt; ls | wc -l' } }] },
     { text: '计划' }] });
   await runTurn(ctx, '看看');
   assert.equal(fs.existsSync(path.join(root, 'a.txt')), false, 'plan 档写进工作区了');
-  assert.match(toolResult(ctx), /退出码 0/);
+  assert.match(toolResult(ctx), /没有|不给|只读|plan/);
 });
 
 test('ask 档：逐个问，说不就不跑；被挡住再问一次，点了才不带沙箱跑（默认不）', { skip }, async () => {

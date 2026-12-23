@@ -237,10 +237,15 @@ class AiConversationLifecycleIntegrationTest {
                 nonStreamed = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":"
                         + "\"{\\\"tasks\\\":[{\\\"title\\\":\\\"硬抽出来的任务\\\",\\\"deadline\\\":\\\"2026-12-02 18:00:00\\\"}],\\\"routines\\\":[]}\"}}]}";
             }
-            // 不支持工具调用的模型走结构化输出抽计划：对 PLAN_REQUEST 照样给一份（第十遍 review 的判据要一份真的计划，才走得到写回建议计划那一步）
-            if (!streaming && !planTool && requestBody.contains("用户刚才的请求：\\n" + PLAN_REQUEST)) {
-                nonStreamed = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":"
-                        + "\"{\\\"tasks\\\":[{\\\"title\\\":\\\"结构化抽出来的任务\\\",\\\"deadline\\\":\\\"2026-12-02 18:00:00\\\"}],\\\"routines\\\":[]}\"}}]}";
+            // 不支持工具调用的模型走结构化输出抽计划：对 PLAN_REQUEST 照样给一份（第十遍 review 的判据要一份真的计划，才走得到写回建议计划那一步；
+            // 第三百零二轮 F13 起 SenseNova 非流式也复用流式适配器，因此同时覆盖 streaming=true 的计划抽取请求）
+            if (!planTool && requestBody.contains("用户刚才的请求：\\n" + PLAN_REQUEST)) {
+                String planPayload = "{\\\"tasks\\\":[{\\\"title\\\":\\\"结构化抽出来的任务\\\",\\\"deadline\\\":\\\"2026-12-02 18:00:00\\\"}],\\\"routines\\\":[]}";
+                if (streaming) {
+                    streamed = "data: {\"choices\":[{\"delta\":{\"content\":\"" + planPayload + "\"}}]}\n\ndata: [DONE]\n\n";
+                } else {
+                    nonStreamed = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"" + planPayload + "\"}}]}";
+                }
             }
             if (askModel && !userAsked) {
                 nonStreamed = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"不需要\"},\"finish_reason\":\"stop\"}]}";

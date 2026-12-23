@@ -229,7 +229,14 @@ function bwrapArgs({ root, cwd, policy, network, toolchains, gitRoots, repoChain
       else { args.push('--ro-bind', empty, p); placeholders.push(p); }
     }
   }
-  for (const s of secrets) if (fs.existsSync(s)) args.push('--ro-bind', '/dev/null', s);
+  // 挡敏感文件/目录：bwrap 对目录不能 --ro-bind /dev/null（会报 Is a directory），目录用空 tmpfs、文件用 /dev/null 覆盖
+  for (const s of secrets) {
+    try {
+      const st = fs.lstatSync(s);
+      if (st.isDirectory()) args.push('--tmpfs', s);
+      else args.push('--ro-bind', '/dev/null', s);
+    } catch { /* 不存在 */ }
+  }
   args.push('--chdir', cwd);
   return { args, placeholders };
 }
