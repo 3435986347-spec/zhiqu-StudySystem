@@ -9,11 +9,14 @@
 //   由 AiComposerTest 调用；打印 ALL-GREEN 且退出码 0 = 全绿。
 const fs = require('fs');
 const assert = require('assert/strict');
-const src = fs.readFileSync(process.argv[2], 'utf8');
+const { inlineLocalImports } = require('./load-ai-module.js');
+const src = inlineLocalImports(process.argv[2], { stripExports: false });
+const folderUtil = fs.readFileSync(require('path').join(require('path').dirname(require('path').resolve(process.argv[2])), 'ai', 'folder-util.js'), 'utf8')
+  .replace(/^export\s+/gm, '');
 const a = src.indexOf('// ───────────────────────── 代码工作区：选项目、切档位');
 const b = src.indexOf('// 文件夹选择器：走后端 /workspace/browse 一层层点进去。', a);
 if (a < 0 || b < 0) throw new Error('抠不到那一段');
-const body = src.slice(a, b);
+const body = folderUtil + '\n' + src.slice(a, b);
 
 function node(attrs = {}) {
   const at = { ...attrs };

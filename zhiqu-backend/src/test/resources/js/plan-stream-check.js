@@ -1,9 +1,8 @@
 // 直接执行发布模块的发送、SSE 回调、reload 与确认弹窗；只替换网络和最小 DOM。
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
-const source = fs.readFileSync(process.argv[2], 'utf8')
-  .replace(/^export (function|const) /gm, '$1 ')
-  .replace(/^export \{[^\n]+\};/gm, '');
+const { inlineLocalImports } = require('./load-ai-module.js');
+const source = inlineLocalImports(process.argv[2]);
 let failures = 0;
 const check = (name, test) => { try { test(); console.log('PASS ' + name); } catch (error) {
   failures++; console.log('FAIL ' + name + ': ' + error.message);

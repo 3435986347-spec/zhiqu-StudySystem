@@ -10,10 +10,8 @@ const assert = require('assert/strict');
 const fs = require('fs');
 const vm = require('vm');
 
-const src = fs.readFileSync(process.argv[2], 'utf8')
-  .replace(/^export function /gm, 'function ')
-  .replace(/^export const /gm, 'const ')
-  .replace(/^export \{[^\n]*\};/gm, '');
+const { inlineLocalImports } = require('./load-ai-module.js');
+const src = inlineLocalImports(process.argv[2]);
 
 const MINE = 'dev-mine-0001';
 const OTHER = 'dev-other-0001';

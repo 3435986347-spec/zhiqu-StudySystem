@@ -3,8 +3,8 @@ const assert = require('assert/strict');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const src = fs.readFileSync(path.resolve(process.argv[2], 'pages/ai-assistant.js'), 'utf8')
-  .replace(/^export function /gm, 'function ').replace(/^export const /gm, 'const ').replace(/^export \{[^\n]*\};/gm, '');
+const { inlineLocalImports } = require('./load-ai-module.js');
+const src = inlineLocalImports(path.resolve(process.argv[2], 'pages/ai-assistant.js'));
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 function fixture({ fresh = false, chatOnly = false, desktop = true, notebooks = [], deferCreate = false, legacyNotebook = false } = {}) {
   const storage = new Map(), posts = [], uploads = [], sends = [], notices = [], pending = [];

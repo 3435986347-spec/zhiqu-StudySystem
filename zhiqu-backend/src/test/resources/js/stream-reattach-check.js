@@ -179,8 +179,8 @@ function harness(sharedStore = store) {
     sessionStorage: sharedStore, localStorage: sharedStore, AbortController, TextDecoder, TextEncoder,
     window: { addEventListener: (name, fn) => { if (!events.has(name)) events.set(name, new Set()); events.get(name).add(fn); },
       removeEventListener: (name, fn) => events.get(name)?.delete(fn) }, document: { getElementById: () => null } });
-  vm.runInContext(src.replace(/^export function /gm, 'function ').replace(/^export const /gm, 'const ')
-    .replace(/^export \{[^\n]*\};/gm, ''), ctx);
+  const { inlineLocalImports } = require('./load-ai-module.js');
+  vm.runInContext(inlineLocalImports(process.argv[2]), ctx);
   const sh = { state: s, API: '/api', REQUEST_TIMEOUT_MS: 30, token: () => null,
     api: { get: async () => [], post: async () => ({}) }, $: (sel) => sel === '#zq-draft' ? input : null,
     $all: () => [], nowMs: Date.now, requestError: (msg, flags) => Object.assign(new Error(msg), flags),

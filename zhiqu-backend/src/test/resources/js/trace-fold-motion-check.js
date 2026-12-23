@@ -5,8 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const source = fs.readFileSync(path.resolve(process.argv[2], 'pages/ai-assistant.js'), 'utf8')
-  .replace(/^export function /gm, 'function ').replace(/^export const /gm, 'const ').replace(/^export \{[^\n]*\};/gm, '');
+const { inlineLocalImports } = require('./load-ai-module.js');
+const source = inlineLocalImports(path.resolve(process.argv[2], 'pages/ai-assistant.js'));
 assert.ok(source.length > 100000, '没有加载整份页面实现');
 const esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const checks = [];

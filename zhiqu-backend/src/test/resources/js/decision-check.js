@@ -2,8 +2,9 @@ const fs = require('fs');
 const vm = require('vm');
 const assert = require('assert/strict');
 
+const { inlineLocalImports } = require('./load-ai-module.js');
 (async () => {
-const src = fs.readFileSync(process.argv[2], 'utf8');
+const src = inlineLocalImports(process.argv[2]);
 const storage = (() => {
   const values = {};
   return { getItem: (key) => values[key] || null, setItem: (key, value) => { values[key] = String(value); }, removeItem: (key) => { delete values[key]; } };

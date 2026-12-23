@@ -7,10 +7,8 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const src = fs.readFileSync(path.resolve(process.argv[2]), 'utf8')
-  .replace(/^export function /gm, 'function ')
-  .replace(/^export const /gm, 'const ')
-  .replace(/^export \{[^\n]*\};/gm, '');
+const { inlineLocalImports } = require('./load-ai-module.js');
+const src = inlineLocalImports(path.resolve(process.argv[2]));
 
 const requests = [];
 const api = {
