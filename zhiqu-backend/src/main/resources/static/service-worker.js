@@ -71,14 +71,8 @@ self.addEventListener('fetch', (event) => {
     );
 });
 
-// ---- 以下两个处理器目前到不了 ----
-// 系统没有 Web Push：没有任何代码调用 pushManager.subscribe()，后端也没有推送发送方
-// （提醒走 PUSHPLUS / WECOM / QQ 三个渠道，见 service/notification/）。
-// 没有订阅就不会有 push 事件，所以这两段是死代码，留着是为了将来真做推送时不用重写。
-//
-// 之所以要写这句：在此之前，读到这里的人会合理地推断「推送是通的」——
-// 部署文档甚至教运维去配一个 VAPID 公钥（那个配置项已经退掉了，因为没有任何代码读它）。
-// 要真正接通，缺的是三件：前端订阅并上报 endpoint、存订阅的表、以及一个带 VAPID 私钥的发送方。
+// Web Push 浏览器离线推送处理器：后端 /api/push/status、/api/push/subscribe 与 web_push_subscription 表已就绪；
+// 当服务端配置 app.push.vapid-public-key 且用户在前端完成订阅后，离线提醒由以下监听器唤起系统通知。
 self.addEventListener('push', (event) => {
     let payload = {};
     try {

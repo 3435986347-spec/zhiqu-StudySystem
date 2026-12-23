@@ -120,6 +120,9 @@ app:
     oauth:
       github-client-id: ${ZHIQU_OAUTH_GITHUB_CLIENT_ID:}
       feishu-app-id: ${ZHIQU_OAUTH_FEISHU_APP_ID:}
+  push:
+    vapid-public-key: ${ZHIQU_PUSH_VAPID_PUBLIC_KEY:}
+    vapid-subject: mailto:support@zhiqustudy.com
   rag:
     enabled: ${ZHIQU_RAG_ENABLED:true}
     base-url: ${ZHIQU_RAG_BASE_URL:http://127.0.0.1:8001}

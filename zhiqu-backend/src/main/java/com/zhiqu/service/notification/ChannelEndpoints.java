@@ -34,6 +34,11 @@ public final class ChannelEndpoints {
 
     static final String WECOM_HOST = "qyapi.weixin.qq.com";
     static final String WECOM_PATH = "/cgi-bin/webhook/send";
+    static final String FEISHU_HOST = "open.feishu.cn";
+    static final String LARK_HOST = "open.larksuite.com";
+    static final String FEISHU_PATH_PREFIX = "/open-apis/bot/v2/hook/";
+    static final String DINGTALK_HOST = "oapi.dingtalk.com";
+    static final String DINGTALK_PATH = "/robot/send";
 
     /** 所有提醒渠道共用的这一个 —— 渠道里不许再 {@code new RestTemplate()}。 */
     static final RestTemplate HTTP = new RestTemplate(timeouts());
@@ -85,6 +90,55 @@ public final class ChannelEndpoints {
         }
         if (!WECOM_PATH.equals(uri.getPath())) {
             return "路径应当是 " + WECOM_PATH;
+        }
+        return null;
+    }
+
+    /** 飞书 / Lark 群机器人 Webhook 严格白名单校验（防 SSRF）。 */
+    public static String requireFeishuWebhook(String url) {
+        String reason = fixedHostPrefixProblem(url, java.util.Set.of(FEISHU_HOST, LARK_HOST), FEISHU_PATH_PREFIX, true);
+        if (reason != null) {
+            throw new BusinessException("飞书 Webhook 地址不对（" + reason + "）。应当是：https://"
+                    + FEISHU_HOST + FEISHU_PATH_PREFIX + "<hook-id>");
+        }
+        return url.trim();
+    }
+
+    /** 钉钉群机器人 Webhook 严格白名单校验（防 SSRF）。 */
+    public static String requireDingTalkWebhook(String url) {
+        String reason = fixedHostPrefixProblem(url, java.util.Set.of(DINGTALK_HOST), DINGTALK_PATH, false);
+        if (reason != null) {
+            throw new BusinessException("钉钉 Webhook 地址不对（" + reason + "）。应当是：https://"
+                    + DINGTALK_HOST + DINGTALK_PATH + "?access_token=…");
+        }
+        return url.trim();
+    }
+
+    private static String fixedHostPrefixProblem(String url, java.util.Set<String> hosts, String pathOrPrefix, boolean prefix) {
+        if (url == null || url.isBlank()) {
+            return "没有填";
+        }
+        URI uri;
+        try {
+            uri = URI.create(url.trim());
+        } catch (IllegalArgumentException e) {
+            return "不是一个合法的网址";
+        }
+        if (!"https".equalsIgnoreCase(uri.getScheme())) {
+            return "必须是 https";
+        }
+        if (uri.getRawUserInfo() != null) {
+            return "不能带用户名";
+        }
+        if (uri.getHost() == null || !hosts.contains(uri.getHost().toLowerCase(Locale.ROOT))) {
+            return "只能发往 " + String.join(" / ", hosts);
+        }
+        if (uri.getPort() != -1 && uri.getPort() != 443) {
+            return "不能指定端口";
+        }
+        String path = uri.getPath();
+        if (path == null || (prefix ? (!path.startsWith(pathOrPrefix) || path.length() <= pathOrPrefix.length()) : !pathOrPrefix.equals(path))) {
+            return "路径不符合官方机器人地址格式";
         }
         return null;
     }
