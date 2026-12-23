@@ -37,7 +37,7 @@ class ModelRequestThinkingTest {
             Map.entry("impl/AiServiceImpl#callOpenAiCompatibleApi", "openai"),
             Map.entry("impl/AiServiceImpl#callAiApiWithVision", "openai"),
             Map.entry("impl/AiServiceImpl#callAnthropicVisionApi", "anthropic"),
-            Map.entry("impl/AiServiceImpl#anthropicBody", "anthropic"),
+            Map.entry("ai/AiModelMetadataSupport#anthropicBody", "anthropic"),
             Map.entry("harness/HarnessModelGateway#streamOpenAi", "openai"),
             Map.entry("harness/HarnessModelGateway#streamAnthropic", "anthropic"),
             Map.entry("ai/ModelProviderClient#callOpenAiToolTurn", "openai"),

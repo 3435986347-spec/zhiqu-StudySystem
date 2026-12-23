@@ -11,7 +11,8 @@ const assert = require('node:assert/strict');
 
 (async () => {
   const staticRoot = path.resolve(process.argv[2]);
-  const source = fs.readFileSync(path.join(staticRoot, 'assets/pages/ai-assistant.js'), 'utf8');
+  const { inlineLocalImports } = require('./load-ai-module.js');
+  const source = inlineLocalImports(path.join(staticRoot, 'assets/pages/ai-assistant.js'), { stripExports: false });
   for (const mark of ['function ctxSegments', 'function contextPanelHtml', 'function toggleContextPanel', 'function rememberContextUsage', 'function paintContextUsage', 'function ctxKey']) {
     if (!source.includes(mark)) throw new Error('发布版页面里找不到 ' + mark + ' —— 判据要盯的实现搬走了？');
   }

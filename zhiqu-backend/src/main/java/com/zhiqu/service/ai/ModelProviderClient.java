@@ -148,6 +148,20 @@ public class ModelProviderClient {
                                SensitiveCryptoService cryptoService,
                                @Value("${app.ai.anthropic-version:2023-06-01}") String anthropicVersion,
                                @Value("${app.ai.temperature:}") String aiTemperature,
+                               org.springframework.beans.factory.ObjectProvider<ProviderCircuitBreaker> circuitBreakerProvider) {
+        this.objectMapper = objectMapper;
+        this.cryptoService = cryptoService;
+        this.anthropicVersion = anthropicVersion;
+        this.aiTemperature = aiTemperature;
+        this.circuitBreaker = circuitBreakerProvider == null
+                ? new ProviderCircuitBreaker()
+                : circuitBreakerProvider.getIfAvailable(ProviderCircuitBreaker::new);
+    }
+
+    public ModelProviderClient(ObjectMapper objectMapper,
+                               SensitiveCryptoService cryptoService,
+                               String anthropicVersion,
+                               String aiTemperature,
                                ProviderCircuitBreaker circuitBreaker) {
         this.objectMapper = objectMapper;
         this.cryptoService = cryptoService;

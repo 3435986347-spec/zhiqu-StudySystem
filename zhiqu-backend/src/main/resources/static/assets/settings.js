@@ -177,10 +177,12 @@ const PANES = {
     // 渠道配置。原来这里写死着一行「渠道：PushPlus · 已绑定」，而用户没有任何途径填凭据（见 bindReminders 的注释）
     + '<div class="zq-set-channel">'
     + '<div class="zq-set-inline"><label class="zq-label" for="zq-rm-channel">推送渠道</label>'
-    + '<select id="zq-rm-channel" class="zq-select"><option value="PUSHPLUS">PushPlus</option><option value="WECOM">企业微信机器人</option><option value="QQ">QQ 机器人</option></select></div>'
+    + '<select id="zq-rm-channel" class="zq-select"><option value="PUSHPLUS">PushPlus</option><option value="WECOM">企业微信机器人</option><option value="FEISHU">飞书机器人</option><option value="DINGTALK">钉钉机器人</option><option value="QQ">QQ 机器人</option></select></div>'
     // 只显示选中的那个渠道的字段：用 hidden（第七十五轮之前内联着 display，只能 JS 改 style.display）
     + '<div data-rm-group="PUSHPLUS" class="zq-set-group"><input id="zq-rm-pushplus" class="zq-input" type="password" autocomplete="off" placeholder="PushPlus token" aria-label="PushPlus token"></div>'
     + '<div data-rm-group="WECOM" class="zq-set-group" hidden><input id="zq-rm-webhook" class="zq-input" type="password" autocomplete="off" placeholder="企业微信机器人 Webhook 地址" aria-label="企业微信机器人 Webhook 地址"></div>'
+    + '<div data-rm-group="FEISHU" class="zq-set-group" hidden><input id="zq-rm-feishu" class="zq-input" type="password" autocomplete="off" placeholder="飞书机器人 Webhook 地址" aria-label="飞书机器人 Webhook 地址"></div>'
+    + '<div data-rm-group="DINGTALK" class="zq-set-group" hidden><input id="zq-rm-dingtalk" class="zq-input" type="password" autocomplete="off" placeholder="钉钉机器人 Webhook 地址" aria-label="钉钉机器人 Webhook 地址"></div>'
     + '<div data-rm-group="QQ" class="zq-set-group" hidden><input id="zq-rm-qq-appid" class="zq-input" autocomplete="off" placeholder="QQ 机器人 AppID" aria-label="QQ 机器人 AppID">'
     + '<input id="zq-rm-qq-secret" class="zq-input" type="password" autocomplete="off" placeholder="AppSecret" aria-label="QQ 机器人 AppSecret">'
     + '<input id="zq-rm-qq-group" class="zq-input" autocomplete="off" placeholder="群 openid" aria-label="QQ 群 openid"></div>'

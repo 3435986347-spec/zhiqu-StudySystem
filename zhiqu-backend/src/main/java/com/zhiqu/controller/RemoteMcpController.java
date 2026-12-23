@@ -26,7 +26,7 @@ public class RemoteMcpController {
     public static final String PROTOCOL_VERSION = "2025-06-18";
     public static final Set<String> EXPOSED_TOOLS = Set.of(
             "search_wiki", "read_wiki_page", "create_wiki_patch",
-            "list_tasks", "update_task_status", "create_study_plan",
+            "list_tasks", "update_task_status", com.zhiqu.service.ai.StudyPlanTool.NAME,
             "read_memory", "propose_memory"
     );
     private static final Set<String> READ_ONLY = Set.of("search_wiki", "read_wiki_page", "list_tasks", "read_memory");

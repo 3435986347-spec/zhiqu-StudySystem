@@ -2612,6 +2612,8 @@
   var REMINDER_FIELDS = {
     PUSHPLUS: [['zq-rm-pushplus', 'pushplusToken']],
     WECOM: [['zq-rm-webhook', 'webhookUrl']],
+    FEISHU: [['zq-rm-feishu', 'webhookUrl']],
+    DINGTALK: [['zq-rm-dingtalk', 'webhookUrl']],
     QQ: [['zq-rm-qq-appid', 'qqAppId'], ['zq-rm-qq-secret', 'qqAppSecret'], ['zq-rm-qq-group', 'qqGroupOpenid']]
   };
   /** root：设置弹窗里那一栏（看用户正选着的渠道、正在填的字）；不给就只看服务端存着的。 */
