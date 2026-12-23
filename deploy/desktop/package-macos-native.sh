@@ -15,9 +15,11 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SHELL_DIR="$ROOT/deploy/desktop/macos-shell"
 OUT="$ROOT/build/desktop-native"
 NAME="知趣象限"
-# 默认值要是「最新已发布版本的下一个补丁」：原来停在 1.7.0，不带参数打出来的包
-# 会被线上当成更旧的版本，谁都不会收到更新（第三百零一轮 F70）。发布时仍建议显式传版本。
-VERSION="${1:-2.0.7}"
+# 默认值要是「最新已发布版本的下一个补丁」，且 macOS / Windows 保持同一版本号（消除双端代差）。发布时仍建议显式传版本。
+VERSION="${1:-2.1.0}"
+MACOS_ARCH="${MACOS_ARCH:-arm64}"
+SIGN_IDENTITY="${MACOS_SIGN_IDENTITY:--}"
+NOTARY_PROFILE="${MACOS_NOTARY_PROFILE:-}"
 BUNDLE_ID="com.zhiqu.quadrant"
 
 # 不直接搬 PATH 上的 Homebrew node：它可能依赖 libnode / OpenSSL / ICU，离开本机就缺库。
@@ -52,7 +54,7 @@ echo "==> 2/5 生成应用图标"
 # 母版是设计稿的 icon-1024.png（第七十六轮）：原来拿网页用的 icon-512.png，最大那一档（1024 像素）只能放大。
 # 第七十二轮之前是从「知」字现画的蓝底图标，第四十轮换了中性配色之后一直没跟上。
 ICON_TOOL="$OUT/MakeIcon"
-swiftc -O -target arm64-apple-macos13.0 -framework AppKit \
+swiftc -O -target "${MACOS_ARCH}-apple-macos13.0" -framework AppKit \
   -o "$ICON_TOOL" "$ROOT/deploy/desktop/icon/MakeIcon.swift"
 "$ICON_TOOL" "$ROOT/deploy/desktop/icon/icon-1024.png" \
   "$ROOT/deploy/desktop/icon/favicon-16.png" "$ROOT/deploy/desktop/icon/favicon-32.png" "$OUT/icons" > /dev/null
@@ -66,7 +68,7 @@ echo "==> 3/5 编译 Swift 外壳"
 SWIFT_BUILD="$OUT/swift-src"
 mkdir -p "$SWIFT_BUILD"
 cp "$SHELL_DIR/ZhiquShell.swift" "$SWIFT_BUILD/main.swift"
-swiftc -O -target arm64-apple-macos13.0 \
+swiftc -O -target "${MACOS_ARCH}-apple-macos13.0" \
   -framework AppKit -framework WebKit -framework UserNotifications \
   -o "$APP/Contents/MacOS/$NAME" "$SWIFT_BUILD/main.swift" \
   "$ROOT/deploy/desktop/macos-shell/Server.swift" "$ROOT/deploy/desktop/macos-shell/PageView.swift" \
@@ -97,11 +99,15 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-echo "==> 4/5 签名（ad-hoc）"
-# ad-hoc 签名够本机和「右键→打开」用。要给别人分发得用 Developer ID 并公证，
-# 否则对方会看到「已损坏，无法打开」—— 那句话和损坏没关系，是 Gatekeeper 的措辞。
-codesign --force --sign - "$APP/Contents/Resources/node/bin/node"
-codesign --force --deep --sign - "$APP"
+if [ "$SIGN_IDENTITY" = "-" ]; then
+  echo "==> 4/5 签名（ad-hoc；设置 MACOS_SIGN_IDENTITY 可启用 Developer ID 与公证）"
+  codesign --force --sign - "$APP/Contents/Resources/node/bin/node"
+  codesign --force --deep --sign - "$APP"
+else
+  echo "==> 4/5 签名（Developer ID：$SIGN_IDENTITY）"
+  codesign --force --timestamp --options runtime --sign "$SIGN_IDENTITY" "$APP/Contents/Resources/node/bin/node"
+  codesign --force --deep --timestamp --options runtime --sign "$SIGN_IDENTITY" "$APP"
+fi
 codesign --verify --deep --strict "$APP"
 "$APP/Contents/Resources/node/bin/node" --version > /dev/null
 
@@ -115,6 +121,14 @@ ln -s /Applications "$STAGE/Applications"
 rm -f "$DMG"
 hdiutil create -volname "$NAME" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
 rm -rf "$STAGE"
+if [ "$SIGN_IDENTITY" != "-" ]; then
+  codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG"
+  if [ -n "$NOTARY_PROFILE" ]; then
+    echo "    提交 Apple 公证（profile: $NOTARY_PROFILE）"
+    xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
+    xcrun stapler staple "$DMG"
+  fi
+fi
 echo "    $(basename "$DMG")  $(du -h "$DMG" | cut -f1)"
 # 网页版的「下载桌面版」从后端的下载目录（app.desktop-downloads-dir）拿最新的 dmg：设了 ZHIQU_DOWNLOADS_DIR 就顺手拷进去。
 # 服务器上那份要自己拷过去（dmg 不进 git，也不进 JAR）。

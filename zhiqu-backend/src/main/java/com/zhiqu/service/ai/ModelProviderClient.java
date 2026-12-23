@@ -55,6 +55,7 @@ public class ModelProviderClient {
     private final SensitiveCryptoService cryptoService;
     private final String anthropicVersion;
     private final String aiTemperature;
+    private final ProviderCircuitBreaker circuitBreaker;
     /** 按读超时缓存的 RestTemplate —— 工具调用的超时随场景变，工厂本身很便宜，但没必要每次造。 */
     private final java.util.concurrent.ConcurrentHashMap<Integer, RestTemplate> toolTurnTemplates =
             new java.util.concurrent.ConcurrentHashMap<>();
@@ -137,12 +138,40 @@ public class ModelProviderClient {
 
     public ModelProviderClient(ObjectMapper objectMapper,
                                SensitiveCryptoService cryptoService,
+                               String anthropicVersion,
+                               String aiTemperature) {
+        this(objectMapper, cryptoService, anthropicVersion, aiTemperature, new ProviderCircuitBreaker());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ModelProviderClient(ObjectMapper objectMapper,
+                               SensitiveCryptoService cryptoService,
                                @Value("${app.ai.anthropic-version:2023-06-01}") String anthropicVersion,
-                               @Value("${app.ai.temperature:}") String aiTemperature) {
+                               @Value("${app.ai.temperature:}") String aiTemperature,
+                               org.springframework.beans.factory.ObjectProvider<ProviderCircuitBreaker> circuitBreakerProvider) {
         this.objectMapper = objectMapper;
         this.cryptoService = cryptoService;
         this.anthropicVersion = anthropicVersion;
         this.aiTemperature = aiTemperature;
+        this.circuitBreaker = circuitBreakerProvider == null
+                ? new ProviderCircuitBreaker()
+                : circuitBreakerProvider.getIfAvailable(ProviderCircuitBreaker::new);
+    }
+
+    public ModelProviderClient(ObjectMapper objectMapper,
+                               SensitiveCryptoService cryptoService,
+                               String anthropicVersion,
+                               String aiTemperature,
+                               ProviderCircuitBreaker circuitBreaker) {
+        this.objectMapper = objectMapper;
+        this.cryptoService = cryptoService;
+        this.anthropicVersion = anthropicVersion;
+        this.aiTemperature = aiTemperature;
+        this.circuitBreaker = circuitBreaker == null ? new ProviderCircuitBreaker() : circuitBreaker;
+    }
+
+    public ProviderCircuitBreaker circuitBreaker() {
+        return circuitBreaker;
     }
 
     /** 与 {@code AiServiceImpl.hasText} 同义；这里用框架的那一份，不新造第二个定义。 */
@@ -299,21 +328,50 @@ public class ModelProviderClient {
         // 工具轮明说不要思考（第五十四轮）：DeepSeek 不说就默认想 —— code agent 每一轮都想上一阵，桌面应用里一问要等几分钟，
         // 命令行（同一个模型）一直是明说不想的，所以快。用户按的「深度思考」管的是写回答那一次，不管这些干活的轮
         AiStreamAdapterSupport.applyOpenAiReasoningOptions(config, body, "OFF");
-        try {
-            HttpEntity<Map<String, Object>> request = new HttpEntity<>(body, headers);
-            ResponseEntity<String> response = toolTurnTemplate(limits).postForEntity(
-                    resolveChatCompletionsUrl(config.getApiUrl()), request, String.class);
-            return openAiMessageOrTruncated(objectMapper.readTree(response.getBody()), limits.maxTokens());
-        } catch (ToolTurnTruncatedException e) {
-            throw e;   // 原样抛给调用方 —— 它要区分「被截断」和「调用失败」
-        } catch (RestClientResponseException e) {
-            if (limits.temperature() != null && rejectsTemperature(e.getStatusCode().value(), e.getResponseBodyAsString())) {
-                return callOpenAiToolTurn(config, messages, tools, limits.withTemperature(null));
+        if (!circuitBreaker.allowRequest(config)) {
+            throw new BusinessException("当前模型供应商暂时熔断保护中，请稍后重试或切换其他模型");
+        }
+        int maxAttempts = 2;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                HttpEntity<Map<String, Object>> request = new HttpEntity<>(body, headers);
+                ResponseEntity<String> response = toolTurnTemplate(limits).postForEntity(
+                        resolveChatCompletionsUrl(config.getApiUrl()), request, String.class);
+                circuitBreaker.recordSuccess(config);
+                return openAiMessageOrTruncated(objectMapper.readTree(response.getBody()), limits.maxTokens());
+            } catch (ToolTurnTruncatedException e) {
+                circuitBreaker.recordSuccess(config);
+                throw e;   // 原样抛给调用方 —— 它要区分「被截断」和「调用失败」
+            } catch (RestClientResponseException e) {
+                if (limits.temperature() != null && rejectsTemperature(e.getStatusCode().value(), e.getResponseBodyAsString())) {
+                    return callOpenAiToolTurn(config, messages, tools, limits.withTemperature(null));
+                }
+                boolean retryable = ProviderFailure.retryable(e.getStatusCode().value());
+                circuitBreaker.recordFailure(config, retryable);
+                if (retryable && attempt < maxAttempts) {
+                    backoffQuietly(attempt);
+                    continue;
+                }
+                throw new BusinessException(formatAiHttpError(e, config));
+            } catch (Exception e) {
+                boolean retryable = ProviderFailure.retryableIo(e);
+                circuitBreaker.recordFailure(config, retryable);
+                if (retryable && attempt < maxAttempts) {
+                    backoffQuietly(attempt);
+                    continue;
+                }
+                // 原来写的是「Wiki 工具调用失败」—— code agent 也走这里，那条日志把人往 Wiki 那边引
+                throw new BusinessException("工具调用失败：" + describeIoFailure(e));
             }
-            throw new BusinessException(formatAiHttpError(e, config));
-        } catch (Exception e) {
-            // 原来写的是「Wiki 工具调用失败」—— code agent 也走这里，那条日志把人往 Wiki 那边引
-            throw new BusinessException("工具调用失败：" + describeIoFailure(e));
+        }
+        throw new BusinessException("工具调用失败：模型服务暂时不可用");
+    }
+
+    private static void backoffQuietly(int attempt) {
+        try {
+            Thread.sleep(Math.min(1_000L, 250L * attempt));
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -355,21 +413,42 @@ public class ModelProviderClient {
         body.put("messages", messages);
         body.put("tools", tools);
         body.put("tool_choice", Map.of("type", "auto"));
-        try {
-            HttpEntity<Map<String, Object>> request = new HttpEntity<>(body, headers);
-            ResponseEntity<String> response = toolTurnTemplate(limits).postForEntity(
-                    resolveAnthropicMessagesUrl(config.getApiUrl()), request, String.class);
-            return anthropicContentOrTruncated(objectMapper.readTree(response.getBody()), limits.maxTokens());
-        } catch (ToolTurnTruncatedException e) {
-            throw e;
-        } catch (RestClientResponseException e) {
-            if (limits.temperature() != null && rejectsTemperature(e.getStatusCode().value(), e.getResponseBodyAsString())) {
-                return callAnthropicToolTurn(config, system, messages, tools, limits.withTemperature(null));
-            }
-            throw new BusinessException(formatAiHttpError(e, config));
-        } catch (Exception e) {
-            throw new BusinessException("工具调用失败：" + describeIoFailure(e));
+        if (!circuitBreaker.allowRequest(config)) {
+            throw new BusinessException("当前模型供应商暂时熔断保护中，请稍后重试或切换其他模型");
         }
+        int maxAttempts = 2;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                HttpEntity<Map<String, Object>> request = new HttpEntity<>(body, headers);
+                ResponseEntity<String> response = toolTurnTemplate(limits).postForEntity(
+                        resolveAnthropicMessagesUrl(config.getApiUrl()), request, String.class);
+                circuitBreaker.recordSuccess(config);
+                return anthropicContentOrTruncated(objectMapper.readTree(response.getBody()), limits.maxTokens());
+            } catch (ToolTurnTruncatedException e) {
+                circuitBreaker.recordSuccess(config);
+                throw e;
+            } catch (RestClientResponseException e) {
+                if (limits.temperature() != null && rejectsTemperature(e.getStatusCode().value(), e.getResponseBodyAsString())) {
+                    return callAnthropicToolTurn(config, system, messages, tools, limits.withTemperature(null));
+                }
+                boolean retryable = ProviderFailure.retryable(e.getStatusCode().value());
+                circuitBreaker.recordFailure(config, retryable);
+                if (retryable && attempt < maxAttempts) {
+                    backoffQuietly(attempt);
+                    continue;
+                }
+                throw new BusinessException(formatAiHttpError(e, config));
+            } catch (Exception e) {
+                boolean retryable = ProviderFailure.retryableIo(e);
+                circuitBreaker.recordFailure(config, retryable);
+                if (retryable && attempt < maxAttempts) {
+                    backoffQuietly(attempt);
+                    continue;
+                }
+                throw new BusinessException("工具调用失败：" + describeIoFailure(e));
+            }
+        }
+        throw new BusinessException("工具调用失败：模型服务暂时不可用");
     }
 
     public String resolveChatCompletionsUrl(String apiUrl) {

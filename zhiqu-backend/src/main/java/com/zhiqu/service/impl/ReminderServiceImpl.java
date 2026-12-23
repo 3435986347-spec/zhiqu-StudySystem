@@ -148,7 +148,14 @@ public class ReminderServiceImpl implements ReminderService {
         if (body.containsKey("webhookUrl")) {
             String webhook = Optional.ofNullable(body.get("webhookUrl")).map(Object::toString).orElse("").trim();
             if (!webhook.isBlank() && !cryptoService.isMasked(webhook)) {
-                setting.setWebhookUrl(ChannelEndpoints.requireWeComWebhook(webhook));
+                String ch = setting.getChannel();
+                if ("FEISHU".equals(ch)) {
+                    setting.setWebhookUrl(ChannelEndpoints.requireFeishuWebhook(webhook));
+                } else if ("DINGTALK".equals(ch)) {
+                    setting.setWebhookUrl(ChannelEndpoints.requireDingTalkWebhook(webhook));
+                } else {
+                    setting.setWebhookUrl(ChannelEndpoints.requireWeComWebhook(webhook));
+                }
             }
         }
         if (body.containsKey("qqAppId")) {

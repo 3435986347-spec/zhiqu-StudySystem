@@ -50,6 +50,20 @@ public class AdminController {
     private final com.zhiqu.rag.RagIndexJobService ragIndexJobService;
     private final RuntimeFlagService runtimeFlagService;
     private final AccessTokenService accessTokenService;
+    private final com.zhiqu.service.ai.ProviderCircuitBreaker providerCircuitBreaker;
+    private final com.zhiqu.service.desktop.DesktopDownloads desktopDownloads;
+    private com.zhiqu.service.billing.UsageMeteringAndBillingService billingService;
+    private com.zhiqu.service.analytics.ProductFunnelService funnelService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBillingService(com.zhiqu.service.billing.UsageMeteringAndBillingService billingService) {
+        this.billingService = billingService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setFunnelService(com.zhiqu.service.analytics.ProductFunnelService funnelService) {
+        this.funnelService = funnelService;
+    }
 
     public AdminController(AdminGuard adminGuard,
                            TrafficMonitorService trafficMonitorService,
@@ -63,6 +77,26 @@ public class AdminController {
                            com.zhiqu.rag.RagIndexJobService ragIndexJobService,
                            RuntimeFlagService runtimeFlagService,
                            AccessTokenService accessTokenService) {
+        this(adminGuard, trafficMonitorService, userMapper, feedbackMapper, runtimeIssueMapper,
+                sharedPlanService, eventService, passwordEncoder, ragAdminService, ragIndexJobService,
+                runtimeFlagService, accessTokenService, null, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AdminController(AdminGuard adminGuard,
+                           TrafficMonitorService trafficMonitorService,
+                           SysUserMapper userMapper,
+                           UserFeedbackMapper feedbackMapper,
+                           RuntimeIssueMapper runtimeIssueMapper,
+                           SharedPlanService sharedPlanService,
+                           SharedPlanEventService eventService,
+                           PasswordEncoder passwordEncoder,
+                           RagAdminService ragAdminService,
+                           com.zhiqu.rag.RagIndexJobService ragIndexJobService,
+                           RuntimeFlagService runtimeFlagService,
+                           AccessTokenService accessTokenService,
+                           com.zhiqu.service.ai.ProviderCircuitBreaker providerCircuitBreaker,
+                           com.zhiqu.service.desktop.DesktopDownloads desktopDownloads) {
         this.adminGuard = adminGuard;
         this.trafficMonitorService = trafficMonitorService;
         this.userMapper = userMapper;
@@ -75,6 +109,55 @@ public class AdminController {
         this.ragIndexJobService = ragIndexJobService;
         this.runtimeFlagService = runtimeFlagService;
         this.accessTokenService = accessTokenService;
+        this.providerCircuitBreaker = providerCircuitBreaker;
+        this.desktopDownloads = desktopDownloads;
+    }
+
+    @GetMapping("/observability")
+    public Result<Map<String, Object>> observability() {
+        requireAdmin();
+        Runtime rt = Runtime.getRuntime();
+        Map<String, Object> jvm = new LinkedHashMap<>();
+        jvm.put("usedHeapMb", (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024));
+        jvm.put("maxHeapMb", rt.maxMemory() / (1024 * 1024));
+        jvm.put("availableProcessors", rt.availableProcessors());
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("jvm", jvm);
+        data.put("providerCircuits", providerCircuitBreaker == null ? Map.of() : providerCircuitBreaker.snapshot());
+        data.put("desktopParity", desktopDownloads == null ? Map.of() : desktopDownloads.parityReport());
+        return Result.success(data);
+    }
+
+    @GetMapping("/funnel")
+    public Result<Map<String, Object>> funnel(@RequestParam(defaultValue = "30") int days) {
+        requireAdmin();
+        if (funnelService == null) {
+            return Result.success(Map.of("days", days, "uniqueActorsByStage", Map.of()));
+        }
+        return Result.success(funnelService.report(days));
+    }
+
+    @PutMapping("/users/{id}/entitlement")
+    public Result<Map<String, Object>> updateUserEntitlement(@PathVariable Long id,
+                                                             @RequestBody Map<String, Object> body) {
+        requireAdmin();
+        if (billingService == null) {
+            throw new BusinessException("计费配额服务未就绪");
+        }
+        String planTier = body.get("planTier") == null ? null : String.valueOf(body.get("planTier"));
+        Long monthlyQuota = body.get("monthlySystemTokenQuota") instanceof Number n ? n.longValue() : null;
+        Long dailyQuota = body.get("dailySystemTokenQuota") instanceof Number n ? n.longValue() : null;
+        Long bonusTokens = body.get("bonusSystemTokens") instanceof Number n ? n.longValue() : null;
+        String status = body.get("status") == null ? null : String.valueOf(body.get("status"));
+        var updated = billingService.adminUpdateEntitlement(id, planTier, monthlyQuota, dailyQuota, bonusTokens, status);
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("userId", updated.getUserId());
+        res.put("planTier", updated.getPlanTier());
+        res.put("monthlySystemTokenQuota", updated.getMonthlySystemTokenQuota());
+        res.put("dailySystemTokenQuota", updated.getDailySystemTokenQuota());
+        res.put("bonusSystemTokens", updated.getBonusSystemTokens());
+        res.put("status", updated.getStatus());
+        return Result.success(res);
     }
 
     @GetMapping("/overview")

@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     model_path: Path = Path("C:/zhiqu/models/bge-small-zh-v1.5")
     model_revision: str = Field(min_length=7)
     index_version: str = "bge-small-zh-v1.5@pinned-token448-overlap64-v1-cosine"
+    storage_backend: str = "chroma"
     device: str = "cpu"
     segment_tokens: int = 448
     segment_overlap: int = 64

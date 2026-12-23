@@ -17,6 +17,9 @@ public class SysUser {
     private String avatar;
     private String school;
     private String major;
+    private String jobTitle;
+    private String department;
+    private String organization;
     private String email;
     private String role;
     private Integer status;

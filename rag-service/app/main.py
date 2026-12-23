@@ -5,6 +5,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import AfterValidator, BaseModel, Field
 
+from .backends import create_vector_backend
 from .embedding import EmbeddingService
 from .settings import Settings
 from .vector_store import DELETE_SCOPES, NAMESPACES, StaleMutationError, VectorStore
@@ -85,7 +86,12 @@ async def lifespan(_: FastAPI):
     try:
         settings.prepare()
         embedding = EmbeddingService(settings)
-        state.update(embedding=embedding, store=VectorStore(settings, embedding), ready=True, error=None)
+        state.update(
+            embedding=embedding,
+            store=create_vector_backend(settings.storage_backend, settings, embedding),
+            ready=True,
+            error=None,
+        )
     except Exception as exc:
         state.update(ready=False, error=str(exc))
     yield

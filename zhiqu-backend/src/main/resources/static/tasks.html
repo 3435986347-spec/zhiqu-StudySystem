@@ -6,11 +6,11 @@
   <title>任务 - 知趣·象限 AI 办公助手</title>
   <script>(function(){try{var h=document.documentElement,t=localStorage.getItem('zq.theme'),d=t==='dark'||(t!=='light'&&!!window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);h.setAttribute('data-zq-mode',d?'dark':'light');h.setAttribute('data-zq-accent',localStorage.getItem('zq.accent')==='gold'?'gold':'mono');}catch(e){}})();</script>
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="icon" type="image/png" href="assets/icons/icon-192.png?v=20261214-r307" sizes="192x192">
-  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=20261214-r307">
-  <link rel="manifest" href="manifest.json?v=20261214-r307">
+  <link rel="icon" type="image/png" href="assets/icons/icon-192.png?v=20261223-r310" sizes="192x192">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=20261223-r310">
+  <link rel="manifest" href="manifest.json?v=20261223-r310">
   <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0B0B0C" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="assets/zhiqu-ui.css?v=20261214-r307">
+  <link rel="stylesheet" href="assets/zhiqu-ui.css?v=20261223-r310">
 </head>
 <body>
   <div class="zq-app">
@@ -20,7 +20,14 @@
 
         <header class="zq-page-head">
           <div><h1 class="zq-h1">任务</h1><span class="zq-page-sub" id="zq-task-count">—</span></div>
-          <div class="zq-page-actions"><button type="button" class="zq-btn" id="zq-task-new"><span class="zq-ic" data-zq-icon="plus"></span>新建任务</button></div>
+          <div class="zq-page-actions">
+            <div class="zq-view-seg" role="group" aria-label="视图切换">
+              <button type="button" data-task-view="list" aria-pressed="true" title="列表视图"><span class="zq-ic" data-zq-icon="list"></span>列表</button>
+              <button type="button" data-task-view="matrix" aria-pressed="false" title="四象限拖拽矩阵"><span class="zq-ic" data-zq-icon="layout-grid"></span>四象限</button>
+            </div>
+            <button type="button" class="zq-btn-ghost" id="zq-task-ics"><span class="zq-ic" data-zq-icon="calendar"></span>导入日历</button>
+            <button type="button" class="zq-btn" id="zq-task-new"><span class="zq-ic" data-zq-icon="plus"></span>新建任务</button>
+          </div>
         </header>
 
         <!-- 一行工具条（第五十二轮，界面打磨第 6 步）：搜索、状态分段、「筛选」展开第二行。改了就查（原来五个下拉 + 一个「查询」） -->
@@ -39,7 +46,7 @@
         </div>
 
         <!-- 表格：列宽只在样式表里写一处（.zq-task-grid）；编辑 / 删除悬停或键盘移到这一行时才出现 -->
-        <div class="zq-table zq-task-table">
+        <div class="zq-table zq-task-table" id="zq-task-table-wrap">
           <div class="zq-scroll-x"><div class="zq-task-scroll">
             <div class="zq-thead zq-task-grid">
               <span>标题</span><span>象限</span><span>优先级</span><span>状态</span><span>截止 / 提醒</span><span class="zq-sr">操作</span>
@@ -47,11 +54,13 @@
             <div id="zq-rows"></div>
           </div></div>
         </div>
+        <!-- 2×2 四象限可视化拖拽矩阵（切换至四象限视图时显示） -->
+        <div id="zq-task-matrix" class="zq-matrix-grid zq-phone-1col" hidden></div>
       </div>
     </main>
   </div>
 
-  <script src="assets/zhiqu-ui.js?v=20261214-r307"></script>
-  <script src="assets/zhiqu-api.js?v=20261214-r307"></script>
+  <script src="assets/zhiqu-ui.js?v=20261223-r310"></script>
+  <script src="assets/zhiqu-api.js?v=20261223-r310"></script>
 </body>
 </html>

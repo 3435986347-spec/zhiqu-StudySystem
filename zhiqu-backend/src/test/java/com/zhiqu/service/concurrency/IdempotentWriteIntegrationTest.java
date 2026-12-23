@@ -272,8 +272,8 @@ class IdempotentWriteIntegrationTest {
                 "AiController.batchCreateTasks", "AiController.batchCreatePlan", "SharedPlanController.apply",
                 // 回应里带 Cookie：缓存的结果重放不出 Cookie
                 "AuthController.login", "AuthController.logout", "UserController.updatePassword",
-                // 流式回答（SseEmitter），没法缓存
-                "AiController.streamChat", "HarnessController.modelStream")), skipped);
+                // 流式回答（SseEmitter）、标准 JSON-RPC（MCP）或服务端 HTML 表单页，没法套 Result 缓存
+                "AiController.streamChat", "HarnessController.modelStream", "RemoteMcpController.handleRpc", "ShareController.unlockPublicHtml")), skipped);
     }
 
     private void assertNoIssues(String what) {

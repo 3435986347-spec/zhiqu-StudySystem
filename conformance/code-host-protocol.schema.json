@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zhiqustudy.com/schemas/code-host-protocol.v1.json",
+  "title": "Zhiqu Code Host JSON-Lines Protocol",
+  "version": "1.0",
+  "description": "Canonical JSON-Lines wire contract shared across zhiqu-cli/src/host/code-host.js, Java JsCodeAgent, macOS LocalAgent.swift, and Windows LocalAgent.cs.",
+  "inboundTypes": [
+    "run",
+    "stop",
+    "say",
+    "event",
+    "error",
+    "exec_result",
+    "tool_result",
+    "question_result"
+  ],
+  "outboundTypes": [
+    "model",
+    "exec",
+    "tool",
+    "question",
+    "step",
+    "trace",
+    "say_ack",
+    "steered",
+    "result",
+    "fatal"
+  ],
+  "desktopShellOutboundTypes": [
+    "question",
+    "step",
+    "trace",
+    "say_ack",
+    "steered",
+    "result",
+    "fatal"
+  ],
+  "desktopShellInboundTypes": [
+    "run",
+    "stop",
+    "say",
+    "question_result"
+  ],
+  "messages": {
+    "run": {
+      "direction": "inbound",
+      "required": ["type"],
+      "properties": {
+        "type": { "const": "run" },
+        "root": { "type": "string" },
+        "home": { "type": "string" },
+        "message": { "type": "string" },
+        "level": { "type": "string", "enum": ["READ", "WRITE", "EXEC", "PLAN", "ASK", "AUTO"] },
+        "enableSubagents": { "type": "boolean" },
+        "enableMcp": { "type": "boolean" }
+      }
+    },
+    "stop": {
+      "direction": "inbound",
+      "required": ["type"]
+    },
+    "say": {
+      "direction": "inbound",
+      "required": ["type", "id", "text"]
+    },
+    "question_result": {
+      "direction": "inbound",
+      "required": ["type", "id"]
+    },
+    "say_ack": {
+      "direction": "outbound",
+      "required": ["type", "id", "accepted"]
+    },
+    "steered": {
+      "direction": "outbound",
+      "required": ["type", "texts"]
+    },
+    "question": {
+      "direction": "outbound",
+      "required": ["type", "id", "questions"]
+    },
+    "step": {
+      "direction": "outbound",
+      "required": ["type", "text"]
+    },
+    "trace": {
+      "direction": "outbound",
+      "required": ["type", "step"]
+    },
+    "result": {
+      "direction": "outbound",
+      "required": ["type", "text", "conclusion", "drafts", "usage", "rounds"]
+    },
+    "fatal": {
+      "direction": "outbound",
+      "required": ["type", "message"]
+    }
+  }
+}

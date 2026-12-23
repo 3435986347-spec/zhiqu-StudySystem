@@ -3,6 +3,10 @@
 // 留在壳里、经 zqShared 给的：请求与它的错误、登录跳转、业务时钟、草稿、弹窗与提示、Markdown 渲染、右键菜单（Wiki 也用）。
 // 另外导出给测试直接 import 的纯函数（parseSseFrame、messageBodyHtml …），见文件末尾。
 
+import { diffLines, renderDiffHtml } from './ai/diff.js';
+import { GEN_IMAGE_TYPES, GEN_TEXT_PREVIEW_BYTES, genExtension, genPreviewKind, humanSize } from './ai/files-util.js';
+import { isProvisionalTitle, folderKey, sameFolder, listedFolder, folderSidebarOrder } from './ai/folder-util.js';
+
 let API, REQUEST_TIMEOUT_MS, api, token, role, requestError, redirectToLogin, nowMs, serverTime, state, esc, $, $all, empty, safe, toast, notice,
   askConfirm, askText, openModal, popMenu, drafts, keepDraft, freqLabel, normalizeModelList, renderMarkdown, renderMathIn, icon;
 export function bind(sh) {
@@ -32,6 +36,8 @@ async function bootAiAssistant() {
   if (stopBtn) stopBtn.onclick = function () { stopDesktopTurn(); };
   bindDecisionPanel();
   bindFilesToggle();
+  var remoteBtn = $('#zq-remote-review-btn');
+  if (remoteBtn) remoteBtn.onclick = openRemoteReviewModal;
   if (draft) {
     if (inDesktop()) draft.placeholder = '输入 / 查看命令';
     state.chatDraft = keepDraft(draft, chatDraftKey, growDraft);
@@ -61,9 +67,12 @@ async function bootAiAssistant() {
   var newNbBtn = $('#zq-new-notebook');
   if (newNbBtn) newNbBtn.onclick = function () { startFreshChat(); };
   bindTitleEdit();
-  // 从别的页带着一句话过来（?ask=…，看板上的「让 AI 排一下今天」，第二十七轮）：填进输入框、不直接发 —— 和空白时的示例一个规矩。
+  // 从别的页带着一句话过来（?ask=…，看板上的「让 AI 排一下今天」或落地页首问）：填进输入框、不直接发 —— 和空白时的示例一个规矩。
   // 放在最后：上面载入 Notebook 时会换回这个 Notebook 存着的草稿，先填就被盖掉了。
   var ask = new URLSearchParams(location.search).get('ask');
+  if (!ask) {
+    try { ask = sessionStorage.getItem('zq.pendingAsk'); if (ask) sessionStorage.removeItem('zq.pendingAsk'); } catch (e) { ask = ''; }
+  }
   if (ask && draft) {
     draft.value = ask.slice(0, 500);
     draft.dispatchEvent(new Event('input', { bubbles: true }));
@@ -72,6 +81,56 @@ async function bootAiAssistant() {
   }
 }
 
+
+function openRemoteReviewModal() {
+  openModal({
+    title: '跨设备只读项目审阅',
+    width: '640px',
+    bodyHtml: '<div class="zq-remote-box"><p class="zq-share-note">查看你在桌面端打开的本机项目进度与待审批草稿（只读，不触碰本机磁盘）。</p><div id="zq-remote-list" class="zq-remote-list">正在加载…</div><div id="zq-remote-detail" class="zq-remote-detail" hidden></div></div>',
+    onMount: function (body) {
+      var listEl = body.querySelector('#zq-remote-list'), detailEl = body.querySelector('#zq-remote-detail');
+      api.get('/ai/remote-review/notebooks').then(function (rows) {
+        var list = Array.isArray(rows) ? rows : [];
+        if (!list.length) {
+          listEl.innerHTML = empty('暂无跨设备桌面项目记录');
+          return;
+        }
+        listEl.innerHTML = list.map(function (nb) {
+          return '<button type="button" class="zq-remote-item" data-remote-nb="' + esc(nb.id) + '">'
+            + '<strong>' + esc(nb.title || '未命名项目') + '</strong>'
+            + '<span class="zq-mono">' + esc(nb.folderPath || '') + '</span></button>';
+        }).join('');
+        $all('[data-remote-nb]', listEl).forEach(function (btn) {
+          btn.onclick = function () {
+            var id = btn.getAttribute('data-remote-nb');
+            detailEl.hidden = false;
+            detailEl.textContent = '正在加载草稿…';
+            api.get('/ai/remote-review/notebooks/' + encodeURIComponent(id)).then(function (data) {
+              var draftsList = (data && data.pendingDrafts) || [];
+              if (!draftsList.length) {
+                detailEl.innerHTML = '<p class="zq-share-note">该项目当前没有待审批的草稿。</p>';
+                return;
+              }
+              detailEl.innerHTML = draftsList.map(function (d) {
+                return '<div class="zq-remote-draft"><div><strong>' + esc(d.title || '待确认草稿') + '</strong><span>' + esc(d.artifactType || 'DRAFT') + '</span></div>'
+                  + '<button type="button" class="zq-btn zq-btn-xs" data-remote-confirm="' + esc(d.id) + '">一键确认落地</button></div>';
+              }).join('');
+              $all('[data-remote-confirm]', detailEl).forEach(function (cb) {
+                cb.onclick = function () {
+                  safe('确认草稿', async function () {
+                    await api.post('/ai/artifacts/' + encodeURIComponent(cb.getAttribute('data-remote-confirm')) + '/confirm', {});
+                    toast('草稿已确认落地');
+                    btn.click();
+                  });
+                };
+              });
+            }).catch(function (e) { detailEl.textContent = (e && e.message) || '加载失败'; });
+          };
+        });
+      }).catch(function (e) { listEl.textContent = (e && e.message) || '加载失败'; });
+    }
+  });
+}
 
 function chooseAiFiles(cb) {
   // 没有 Notebook 也让选：上传时 ensureAiNotebook 会替用户建一个（2026-10-03 走主流程：原来这里只说「请先新建」）
@@ -1371,60 +1430,8 @@ function codeDraftFiles(artifact) {
  * <p>行数乘积超过 LCS_BUDGET 就不算了 —— O(n·m) 的表在大文件上会把浏览器卡死，
  * 而「卡死」比「没有 diff」糟糕得多。这时退回整份替换视图，并明说退回了。
  */
-var LCS_BUDGET = 2000 * 2000;
-
-function diffLines(oldText, newText) {
-  var a = String(oldText == null ? '' : oldText).split('\n');
-  var b = String(newText == null ? '' : newText).split('\n');
-  if (a.length * b.length > LCS_BUDGET) return null;
-  var m = a.length, n = b.length;
-  var table = [];
-  for (var i = 0; i <= m; i++) table.push(new Int32Array(n + 1));
-  for (var i2 = m - 1; i2 >= 0; i2--) {
-    for (var j2 = n - 1; j2 >= 0; j2--) {
-      table[i2][j2] = a[i2] === b[j2] ? table[i2 + 1][j2 + 1] + 1
-        : Math.max(table[i2 + 1][j2], table[i2][j2 + 1]);
-    }
-  }
-  var out = [], i3 = 0, j3 = 0;
-  while (i3 < m && j3 < n) {
-    if (a[i3] === b[j3]) { out.push([' ', a[i3]]); i3++; j3++; }
-    else if (table[i3 + 1][j3] >= table[i3][j3 + 1]) { out.push(['-', a[i3]]); i3++; }
-    else { out.push(['+', b[j3]]); j3++; }
-  }
-  while (i3 < m) { out.push(['-', a[i3++]]); }
-  while (j3 < n) { out.push(['+', b[j3++]]); }
-  return out;
-}
-
-/** 只显示改动附近的行，中间大段未改动的折起来 —— 否则一个长文件里几行改动根本找不到。 */
 function diffHtml(rows) {
-  if (!rows) {
-    return '<div class="zq-diff-note">'
-      + '文件太大，没有逐行比对（那会把浏览器卡住）。请确认后自行用 git 查看改动。</div>';
-  }
-  var CONTEXT = 3;
-  var keep = rows.map(function () { return false; });
-  rows.forEach(function (r, i) {
-    if (r[0] === ' ') return;
-    for (var k = Math.max(0, i - CONTEXT); k <= Math.min(rows.length - 1, i + CONTEXT); k++) keep[k] = true;
-  });
-  var html = '', skipped = 0;
-  // 颜色在样式表（.zq-diff-row[data-op]：新增 --zq-q2、删除 --zq-bad，底色是同色 12%）
-  var op = { '+': 'add', '-': 'del', ' ': 'same' };
-  rows.forEach(function (r, i) {
-    if (!keep[i]) { skipped++; return; }
-    if (skipped) {
-      html += '<div class="zq-diff-gap">⋯ 省略 ' + skipped + ' 行未改动 ⋯</div>';
-      skipped = 0;
-    }
-    html += '<div class="zq-diff-row" data-op="' + op[r[0]] + '"><span class="zq-diff-mark">' + r[0] + '</span>'
-      + '<span class="zq-diff-text">' + esc(r[1]) + '</span></div>';
-  });
-  if (skipped) {
-    html += '<div class="zq-diff-gap">⋯ 省略 ' + skipped + ' 行未改动 ⋯</div>';
-  }
-  return '<div class="zq-mono zq-diff">' + (html || '<div class="zq-diff-note">没有差异</div>') + '</div>';
+  return renderDiffHtml(rows, esc);
 }
 
 function openCodeConfirmModal(artifact) {
@@ -1619,26 +1626,7 @@ var CONFIRMABLE_TYPES = ['PLAN_DRAFT', 'TASK_DRAFT', 'ROUTINE_DRAFT', 'WIKI_DRAF
 // ───────────────────────── 生成的文件（第一百一十六轮）─────────────────────────
 // 用户：「可以生成文件到artifact」。内容是模型和命令写的，不能信：下载走 attachment，预览不在本站的页面里跑 ——
 // HTML 关在没有同源权限的 iframe 里（拿不到这个页面的登录令牌），图片走 <img>（SVG 里的脚本不跑），别的都当纯文本。
-var GEN_IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
-var GEN_TEXT_PREVIEW_BYTES = 200 * 1024;
-
-function genExtension(path) {
-  var name = String(path || '').split('/').pop();
-  var dot = name.lastIndexOf('.');
-  return dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
-}
-function genPreviewKind(path) {
-  var ext = genExtension(path);
-  if (ext === 'html' || ext === 'htm') return 'html';
-  if (ext === 'md' || ext === 'markdown') return 'markdown';
-  return GEN_IMAGE_TYPES[ext] ? 'image' : 'text';
-}
-function humanSize(bytes) {
-  var n = Number(bytes) || 0;
-  if (n < 1024) return n + ' B';
-  if (n < 1024 * 1024) return (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB';
-  return (n / 1024 / 1024).toFixed(1) + ' MB';
-}
+// 生成的文件识别与格式化已拆至 assets/pages/ai/files-util.js。
 function generatedFilesHtml(artifact) {
   var files = artifactContent(artifact).files;
   if (!Array.isArray(files) || !files.length) return '';
@@ -4991,26 +4979,7 @@ function requestAutoTitle(notebookId, message) {
     revealTitle(notebookId, title);
   }).catch(function () {});
 }
-function isProvisionalTitle(title) {
-  var t = String(title || '').trim();
-  return t === '新对话' || t === '默认 Notebook' || t === '未命名聊天' || t === '未命名对话';
-}
-/** Windows 盘符和 UNC 不区分大小写，斜杠两边都能写。Linux 上只差大小写的两个目录仍是两个。 */
-function folderKey(path) {
-  var text = String(path || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
-  if (/^[a-zA-Z]:\//.test(text) || text.slice(0, 2) === '//') text = text.toLowerCase();
-  return text;
-}
-function sameFolder(a, b) {
-  var left = folderKey(a), right = folderKey(b);
-  return !!left && left === right;
-}
-function listedFolder(list, path) {
-  var key = folderKey(path);
-  if (!key) return '';
-  for (var i = 0; i < (list || []).length; i++) if (folderKey(list[i]) === key) return list[i];
-  return '';
-}
+// isProvisionalTitle / folderKey / sameFolder / listedFolder 已拆至 assets/pages/ai/folder-util.js。
 
 // 文件夹里的对话按设备分（第二百五十四轮）：只聊天仍然全设备同步。设备号只存在这台设备的 localStorage 里，
 // 不进账号设置、也不跟到别的电脑；文件夹本来就是这台电脑上的东西。
@@ -5683,17 +5652,7 @@ function fetchLocalTranscript(folder, id) {
   if (inDesktop()) return localCall({ action: 'transcript', folder: folder, id: id });
   return api.get('/workspace/local-session?root=' + encodeURIComponent(folder) + '&id=' + encodeURIComponent(id));
 }
-/** 左侧文件夹的顺序。点一下只是选中、在原地展开，不把这一条挪到最上面（Claude 的项目列表也停在原地）。 */
-function folderSidebarOrder(status, recents) {
-  var root = status && (status.root || status.selectedRoot) || '';
-  var list = [].concat((status && status.folders) || [], recents || []);
-  if (root) list.push(root);
-  return list.filter(function (x, i, all) {
-    if (!x) return false;
-    for (var j = 0; j < i; j++) if (sameFolder(all[j], x)) return false;
-    return true;
-  }).slice(0, 20);
-}
+// folderSidebarOrder 已拆至 assets/pages/ai/folder-util.js。
 function knownFolders() {
   // 桌面里只列外壳真授权过的文件夹：最近项目可能留着挪走 / 改名前的旧路径，老页面也可能把别的电脑的
   // 路径记进来。列出来也点不动，右侧加号还会弹「这个文件夹还没在本机授权过」（第二百五十五轮）。

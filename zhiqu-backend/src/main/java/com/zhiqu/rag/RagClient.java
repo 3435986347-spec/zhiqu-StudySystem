@@ -1,9 +1,9 @@
 package com.zhiqu.rag;
 
+import com.zhiqu.config.OutboundHttpFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.ClientHttpResponse;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -29,12 +29,11 @@ public class RagClient {
     }
 
     private RestClient build(int readTimeoutMs) {
-        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(properties.getConnectTimeoutMs());
-        requestFactory.setReadTimeout(readTimeoutMs);
-        return RestClient.builder()
+        return OutboundHttpFactory.restClientBuilder(
+                        OutboundHttpFactory.Domain.RAG,
+                        properties.getConnectTimeoutMs(),
+                        readTimeoutMs)
                 .baseUrl(properties.getBaseUrl())
-                .requestFactory(requestFactory)
                 .defaultHeader(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
                 .build();
     }

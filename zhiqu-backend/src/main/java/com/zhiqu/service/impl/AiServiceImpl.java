@@ -127,12 +127,8 @@ public class AiServiceImpl implements AiService {
      * 那个池是 JVM 里所有人共用的 —— 别的并行流把线程占满时，一轮回答会排在后面不动。
      * 这里给回答单独一组带名字的线程，日志里也看得出是谁。
      */
-    private static final java.util.concurrent.ExecutorService CHAT_RUNS =
-            java.util.concurrent.Executors.newCachedThreadPool(r -> {
-                Thread t = new Thread(r, "chat-run");
-                t.setDaemon(true);
-                return t;
-            });
+    private static final com.zhiqu.service.support.ChatRunExecutor CHAT_RUNS =
+            new com.zhiqu.service.support.ChatRunExecutor(8, 32, 128);
     /** create_study_plan 的 schema 与解析器（拆第六刀）。PLANNER 与 code agent 共用这一份。 */
     private final StudyPlanTool studyPlanTool;
     private static final Logger log = LoggerFactory.getLogger(AiServiceImpl.class);
@@ -3009,9 +3005,20 @@ public class AiServiceImpl implements AiService {
         return result;
     }
 
+    private com.zhiqu.service.billing.UsageMeteringAndBillingService billingService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBillingService(com.zhiqu.service.billing.UsageMeteringAndBillingService billingService) {
+        this.billingService = billingService;
+    }
+
     @Override
     public AiModelConfig resolveModel(Long userId, Long modelConfigId) {
-        return requireModel(userId, modelConfigId);
+        AiModelConfig model = requireModel(userId, modelConfigId);
+        if (billingService != null) {
+            billingService.assertSystemModelQuotaAllowed(userId, model);
+        }
+        return model;
     }
 
     /** 单条存档消息的上限：命令行的回答偶尔很长，但一条消息几十万字只会拖慢网页。 */
@@ -4866,60 +4873,11 @@ public class AiServiceImpl implements AiService {
 
 
     private Map<String, Object> anthropicBody(AiModelConfig config, List<Map<String, Object>> messages) {
-        StringBuilder system = new StringBuilder();
-        List<Map<String, Object>> anthMessages = new ArrayList<>();
-        for (Map<String, Object> message : messages) {
-            String role = String.valueOf(message.getOrDefault("role", ""));
-            Object content = message.get("content");
-            if ("system".equals(role)) {
-                if (content != null) {
-                    if (system.length() > 0) {
-                        system.append("\n\n");
-                    }
-                    system.append(content);
-                }
-            } else if ("user".equals(role) || "assistant".equals(role)) {
-                anthMessages.add(Map.of("role", role, "content", String.valueOf(content == null ? "" : content)));
-            }
-        }
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("model", config.getModelName());
-        body.put("max_tokens", ModelProviderClient.MODEL_MAX_TOKENS);
-        provider.applyTemperature(body);
-        if (system.length() > 0) {
-            body.put("system", system.toString());
-        }
-        body.put("messages", anthMessages);
-        return body;
+        return com.zhiqu.service.ai.AiModelMetadataSupport.anthropicBody(config, messages, provider);
     }
 
-    @SuppressWarnings("unchecked")
     private List<Map<String, Object>> toAnthropicContentBlocks(List<Map<String, Object>> userContent) {
-        List<Map<String, Object>> blocks = new ArrayList<>();
-        for (Map<String, Object> item : userContent) {
-            String type = String.valueOf(item.getOrDefault("type", ""));
-            if ("text".equals(type)) {
-                blocks.add(Map.of("type", "text", "text", String.valueOf(item.getOrDefault("text", ""))));
-            } else if ("image_url".equals(type) && item.get("image_url") instanceof Map<?, ?> imageUrl) {
-                String url = String.valueOf(imageUrl.get("url"));
-                int comma = url.indexOf(',');
-                String meta = comma > 0 ? url.substring(0, comma) : "";
-                String data = comma > 0 ? url.substring(comma + 1) : url;
-                String mediaType = "image/png";
-                if (meta.startsWith("data:") && meta.contains(";")) {
-                    mediaType = meta.substring(5, meta.indexOf(';'));
-                }
-                blocks.add(Map.of(
-                        "type", "image",
-                        "source", Map.of(
-                                "type", "base64",
-                                "media_type", mediaType,
-                                "data", data
-                        )
-                ));
-            }
-        }
-        return blocks;
+        return com.zhiqu.service.ai.AiModelMetadataSupport.toAnthropicContentBlocks(userContent);
     }
 
     private String extractAnthropicContent(JsonNode root) {
@@ -4927,31 +4885,8 @@ public class AiServiceImpl implements AiService {
     }
 
     private AiCallResult extractAnthropicResult(JsonNode root) {
-        JsonNode content = root.get("content");
-        if (content != null && content.isArray()) {
-            List<String> parts = new ArrayList<>();
-            List<String> thinking = new ArrayList<>();
-            for (JsonNode item : content) {
-                String type = item.path("type").asText("");
-                if ("thinking".equals(type)) {
-                    // 思考内容在 thinking 字段而非 text 字段；旧代码读 text 恒为 null，
-                    // 导致 reasoningSummary 永远为空，深度思考探测被误判为“不支持”。
-                    String thought = item.path("thinking").asText("");
-                    if (hasText(thought)) {
-                        thinking.add(thought);
-                    }
-                } else {
-                    JsonNode text = item.get("text");
-                    if (text != null && text.isTextual() && hasText(text.asText())) {
-                        parts.add(text.asText());
-                    }
-                }
-            }
-            if (!parts.isEmpty()) {
-                return new AiCallResult(String.join("\n", parts), limitText(String.join("\n", thinking), 2000));
-            }
-        }
-        throw new BusinessException("Anthropic 接口返回内容为空：" + limitText(root.toString(), 500));
+        var res = com.zhiqu.service.ai.AiModelMetadataSupport.extractAnthropicResult(root);
+        return new AiCallResult(res.content(), res.reasoningSummary());
     }
 
     private void ensureLegacyConfigMigrated(Long userId) {
@@ -5029,145 +4964,35 @@ public class AiServiceImpl implements AiService {
     }
 
     private Map<String, Object> modelRow(AiModelConfig model, boolean system) {
-        Map<String, Object> row = new LinkedHashMap<>();
-        row.put("id", model.getId());
-        row.put("ownerType", system ? "SYSTEM" : model.getOwnerType());
-        row.put("providerType", model.getProviderType());
-        String displayName = cleanModelDisplayName(model.getDisplayName());
-        row.put("displayName", displayName);
-        row.put("apiUrl", model.getApiUrl());
-        row.put("apiKeyMasked", cryptoService.maskSecret(model.getEncryptedApiKey()));
-        row.put("modelName", model.getModelName());
-        row.put("capabilities", model.getCapabilities());
-        row.put("capabilityProbeStatus", hasText(model.getCapabilityProbeStatus()) ? model.getCapabilityProbeStatus() : "UNTESTED");
-        row.put("visionStatus", hasText(model.getVisionStatus()) ? model.getVisionStatus() : "UNTESTED");
-        row.put("reasoningStatus", hasText(model.getReasoningStatus()) ? model.getReasoningStatus() : "UNTESTED");
-        row.put("lastProbeAt", model.getLastProbeAt());
-        row.put("enabled", model.getEnabled() != null && model.getEnabled() == 1);
-        row.put("isDefault", model.getIsDefault() != null && model.getIsDefault() == 1);
-        // coding agent、Wiki 工具、计划落库都要工具调用。不支持的模型（Ollama / Gemini）选上之后
-        // 这些能力会<b>静默</b>不运行 —— 客户端据此提前说出来。判定只在 supportsToolCalling 一处，
-        // 客户端不许按 providerType 自己再猜一遍（那是第二份真相）。
-        row.put("toolCalling", provider.supportsToolCalling(model));
-        // 上下文窗口：空 = 按保守默认上限。harness 据此决定什么时候压缩长对话
-        row.put("contextWindowTokens", model.getContextWindowTokens());
-        row.put("label", displayName + (system ? "（系统）" : "（我的）"));
-        row.put("createdAt", model.getCreatedAt());
-        row.put("updatedAt", model.getUpdatedAt());
-        return row;
+        return com.zhiqu.service.ai.AiModelMetadataSupport.modelRow(model, system, provider, cryptoService);
     }
-
 
     private boolean hasCapability(AiModelConfig model, String capability) {
-        String caps = model == null || model.getCapabilities() == null ? "" : model.getCapabilities().toUpperCase(Locale.ROOT);
-        if (caps.contains(capability.toUpperCase(Locale.ROOT))) {
-            return true;
-        }
-        String name = model == null || model.getModelName() == null ? "" : model.getModelName().toLowerCase(Locale.ROOT);
-        return "VISION".equalsIgnoreCase(capability)
-                && (name.contains("vision") || name.contains("vl") || name.contains("4o") || name.contains("claude-3"));
+        return com.zhiqu.service.ai.AiModelMetadataSupport.hasCapability(model, capability);
     }
 
-
     private String cleanModelDisplayName(String value) {
-        String text = hasText(value) ? value.trim() : "我的模型";
-        while (text.endsWith("（我的）") || text.endsWith("(我的)") || text.endsWith("（系统）") || text.endsWith("(系统)")) {
-            text = text
-                    .replaceAll("（我的）$", "")
-                    .replaceAll("\\(我的\\)$", "")
-                    .replaceAll("（系统）$", "")
-                    .replaceAll("\\(系统\\)$", "")
-                    .trim();
-        }
-        return hasText(text) ? text : "我的模型";
+        return com.zhiqu.service.ai.AiModelMetadataSupport.cleanModelDisplayName(value);
     }
 
     private String inferProviderType(String apiUrl) {
-        String url = apiUrl == null ? "" : apiUrl.toLowerCase(Locale.ROOT);
-        if (url.contains("anthropic.com")) {
-            return "ANTHROPIC";
-        }
-        if (url.contains("generativelanguage.googleapis.com") || url.contains("gemini")) {
-            return "GEMINI";
-        }
-        if (url.contains("sensenova") || url.contains("sensetime")) {
-            return "SENSENOVA";
-        }
-        if (url.contains("11434") || url.contains("ollama")) {
-            return "OLLAMA";
-        }
-        if (url.endsWith("/responses") || url.contains("/responses")) {
-            return "OPENAI_RESPONSES";
-        }
-        return "OPENAI_COMPATIBLE";
+        return com.zhiqu.service.ai.AiModelMetadataSupport.inferProviderType(apiUrl);
     }
 
     private String normalizeProviderApiUrl(String apiUrl, String providerType) {
-        String type = provider.normalizeProviderType(providerType);
-        String url = hasText(apiUrl) ? apiUrl.trim() : defaultApiUrl(type);
-        if ("ANTHROPIC".equals(type)) {
-            return provider.resolveAnthropicMessagesUrl(url);
-        }
-        if ("GEMINI".equals(type)) {
-            return url;
-        }
-        if ("OPENAI_RESPONSES".equals(type)) {
-            while (url.endsWith("/")) {
-                url = url.substring(0, url.length() - 1);
-            }
-            if (url.endsWith("/responses")) {
-                return url;
-            }
-            if (url.endsWith("/v1")) {
-                return url + "/responses";
-            }
-            return url + "/v1/responses";
-        }
-        if ("OLLAMA".equals(type) && !url.endsWith("/chat/completions")) {
-            while (url.endsWith("/")) {
-                url = url.substring(0, url.length() - 1);
-            }
-            if (url.endsWith("/v1")) {
-                return url + "/chat/completions";
-            }
-            return url + "/v1/chat/completions";
-        }
-        return provider.resolveChatCompletionsUrl(url);
+        return com.zhiqu.service.ai.AiModelMetadataSupport.normalizeProviderApiUrl(apiUrl, providerType, provider);
     }
 
     private String defaultApiUrl(String providerType) {
-        return switch (provider.normalizeProviderType(providerType)) {
-            case "ANTHROPIC" -> "https://api.anthropic.com/v1/messages";
-            case "OLLAMA" -> "http://localhost:11434/v1/chat/completions";
-            case "GEMINI" -> "https://generativelanguage.googleapis.com/v1beta";
-            case "OPENAI_RESPONSES" -> "https://api.openai.com/v1/responses";
-            case "SENSENOVA" -> "https://api.sensenova.cn/v1/chat/completions";
-            default -> "https://api.openai.com/v1/chat/completions";
-        };
+        return com.zhiqu.service.ai.AiModelMetadataSupport.defaultApiUrl(providerType, provider);
     }
 
     private String defaultModelName(String providerType) {
-        return switch (provider.normalizeProviderType(providerType)) {
-            case "ANTHROPIC" -> "claude-3-5-sonnet-latest";
-            case "OLLAMA" -> "llama3.1";
-            case "GEMINI" -> "gemini-1.5-pro";
-            case "SENSENOVA" -> "SenseNova-6.7-Flash-Lite";
-            default -> "gpt-4o-mini";
-        };
+        return com.zhiqu.service.ai.AiModelMetadataSupport.defaultModelName(providerType, provider);
     }
 
     private String normalizeCapabilities(String value) {
-        if (!hasText(value)) {
-            return "TEXT";
-        }
-        String upper = value.toUpperCase(Locale.ROOT);
-        List<String> caps = new ArrayList<>();
-        if (upper.contains("TEXT")) caps.add("TEXT");
-        if (upper.contains("VISION")) caps.add("VISION");
-        if (upper.contains("EMBED")) caps.add("EMBEDDING");
-        if (upper.contains("WEB") || upper.contains("SEARCH") || upper.contains("联网")) caps.add("WEB_SEARCH");
-        if (upper.contains("REASON") || upper.contains("THINK")) caps.add("REASONING");
-        return caps.isEmpty() ? "TEXT" : String.join(",", caps);
+        return com.zhiqu.service.ai.AiModelMetadataSupport.normalizeCapabilities(value);
     }
 
     /** 委托给唯一定义 {@link com.zhiqu.common.Texts} —— 21 个调用点因此不必改。 */

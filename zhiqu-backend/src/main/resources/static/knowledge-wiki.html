@@ -6,11 +6,11 @@
   <title>知识 Wiki - 知趣·象限 AI 办公助手</title>
   <script>(function(){try{var h=document.documentElement,t=localStorage.getItem('zq.theme'),d=t==='dark'||(t!=='light'&&!!window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);h.setAttribute('data-zq-mode',d?'dark':'light');h.setAttribute('data-zq-accent',localStorage.getItem('zq.accent')==='gold'?'gold':'mono');}catch(e){}})();</script>
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="icon" type="image/png" href="assets/icons/icon-192.png?v=20261214-r307" sizes="192x192">
-  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=20261214-r307">
-  <link rel="manifest" href="manifest.json?v=20261214-r307">
+  <link rel="icon" type="image/png" href="assets/icons/icon-192.png?v=20261223-r310" sizes="192x192">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=20261223-r310">
+  <link rel="manifest" href="manifest.json?v=20261223-r310">
   <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0B0B0C" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="assets/zhiqu-ui.css?v=20261214-r307">
+  <link rel="stylesheet" href="assets/zhiqu-ui.css?v=20261223-r310">
 </head>
 <body>
   <div class="zq-app">
@@ -27,14 +27,20 @@
         <header class="zq-page-head">
           <div><h1 class="zq-h1">知识 Wiki</h1></div>
           <div class="zq-page-actions">
-            <button class="zq-btn-ghost">导入来源</button>
-            <button class="zq-btn-ghost">导入知识库</button>
-            <button class="zq-btn-ghost">来源记录</button>
-            <button id="zq-wiki-attachments" class="zq-btn-ghost">附件</button>
+            <button type="button" id="zq-wiki-share" class="zq-btn-ghost" title="生成可撤销的只读分享链接"><span data-zq-icon="share-2"></span>分享</button>
             <button class="zq-btn-ghost zq-wiki-pending">待合入变更</button>
-            <button class="zq-btn-ghost">健康检查</button>
-            <button class="zq-btn-ghost">图谱</button>
-            <button class="zq-btn-ghost">导出 ZIP</button>
+            <details class="zq-more-menu">
+              <summary class="zq-btn-ghost" aria-label="更多知识库操作"><span data-zq-icon="more-horizontal"></span>更多</summary>
+              <div class="zq-more-pop">
+                <button class="zq-btn-ghost">导入来源</button>
+                <button class="zq-btn-ghost">导入知识库</button>
+                <button class="zq-btn-ghost">来源记录</button>
+                <button id="zq-wiki-attachments" class="zq-btn-ghost">附件</button>
+                <button class="zq-btn-ghost">健康检查</button>
+                <button class="zq-btn-ghost">图谱</button>
+                <button class="zq-btn-ghost">导出 ZIP</button>
+              </div>
+            </details>
             <button class="zq-btn">新建知识页</button>
           </div>
         </header>
@@ -45,7 +51,7 @@
             <div class="zq-wiki-side-head"><h2>目录</h2><span id="zq-tree-count"></span></div>
             <div class="zq-wiki-filter">
               <input class="zq-input" placeholder="搜索页面 / [[双链]]" aria-label="搜索页面">
-              <select class="zq-select" aria-label="页面类型"><option>全部类型</option><option>目标</option><option>计划</option><option>偏好</option><option>薄弱点</option><option>资料</option><option>对话摘要</option><option>index</option><option>规则</option><option>log</option></select>
+              <select class="zq-select" aria-label="页面类型"><option>全部类型</option><option>目标</option><option>计划</option><option>偏好</option><option>复盘要点</option><option>资料</option><option>对话摘要</option><option>目录索引</option><option>规则</option><option>日志</option></select>
             </div>
             <nav id="zq-tree"></nav>
           </aside>
@@ -137,7 +143,7 @@
     </main>
   </div>
 
-  <script src="assets/zhiqu-ui.js?v=20261214-r307"></script>
-  <script src="assets/zhiqu-api.js?v=20261214-r307"></script>
+  <script src="assets/zhiqu-ui.js?v=20261223-r310"></script>
+  <script src="assets/zhiqu-api.js?v=20261223-r310"></script>
 </body>
 </html>

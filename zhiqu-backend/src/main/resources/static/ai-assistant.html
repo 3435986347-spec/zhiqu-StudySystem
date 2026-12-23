@@ -6,11 +6,11 @@
   <title>AI 助手 - 知趣·象限 AI 办公助手</title>
   <script>(function(){try{var h=document.documentElement,t=localStorage.getItem('zq.theme'),d=t==='dark'||(t!=='light'&&!!window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);h.setAttribute('data-zq-mode',d?'dark':'light');h.setAttribute('data-zq-accent',localStorage.getItem('zq.accent')==='gold'?'gold':'mono');}catch(e){}})();</script>
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="icon" type="image/png" href="assets/icons/icon-192.png?v=20261214-r307" sizes="192x192">
-  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=20261214-r307">
-  <link rel="manifest" href="manifest.json?v=20261214-r307">
+  <link rel="icon" type="image/png" href="assets/icons/icon-192.png?v=20261223-r310" sizes="192x192">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=20261223-r310">
+  <link rel="manifest" href="manifest.json?v=20261223-r310">
   <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0B0B0C" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="assets/zhiqu-ui.css?v=20261214-r307">
+  <link rel="stylesheet" href="assets/zhiqu-ui.css?v=20261223-r310">
 </head>
 <body>
   <div class="zq-app">
@@ -37,6 +37,7 @@
             </div>
           </div>
           <div class="zq-page-actions">
+            <button id="zq-remote-review-btn" type="button" class="zq-btn-ghost" title="跨设备查看桌面项目进度与待确认草稿"><span data-zq-icon="smartphone"></span>跨端审阅</button>
             <button id="zq-files-toggle" type="button" class="zq-files-toggle" aria-pressed="false" aria-label="文件" title="文件"><span data-zq-icon="file"></span></button>
           </div>
         </header>
@@ -82,6 +83,7 @@
                   </div>
                   <div id="zq-ws-bar-note" class="zq-ws-bar-note" role="status"></div>
                 </div>
+                <div id="zq-quota-banner" class="zq-quota-banner" role="status" hidden></div>
                 <section id="zq-decision" class="zq-decision" aria-label="需要你决定" hidden></section>
                 <div id="zq-composer" class="zq-composer">
                   <div id="zq-attachments" class="zq-ai-attachments" hidden></div>
@@ -146,7 +148,7 @@
     </main>
   </div>
 
-  <script src="assets/zhiqu-ui.js?v=20261214-r307"></script>
-  <script src="assets/zhiqu-api.js?v=20261214-r307"></script>
+  <script src="assets/zhiqu-ui.js?v=20261223-r310"></script>
+  <script src="assets/zhiqu-api.js?v=20261223-r310"></script>
 </body>
 </html>

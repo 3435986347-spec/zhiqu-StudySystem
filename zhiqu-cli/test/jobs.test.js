@@ -147,11 +147,11 @@ function agentCtx({ mode = 'auto', replies, answers = [], sandbox = box } = {}) 
 const results = (ctx) => ctx.messages.filter((m) => m.role === 'tool').map((m) => m.content);
 const call = (name, args) => ({ calls: [{ name, args }] });
 
-test('工具清单：有沙箱才有后台那两个；没有沙箱都没有；plan 档也有（只读）', () => {
+test('工具清单：有沙箱才有后台那两个；没有沙箱都没有；plan 档不再给 shell/后台工具（第三百零五轮）', () => {
   const names = (ctx) => toolset(ctx).map((t) => t.schema.function.name);
   const on = agentCtx({ sandbox: { kind: 'seatbelt', binary: '/x' }, replies: [] }).ctx;
   for (const n of ['shell', 'shell_output', 'shell_stop']) assert.ok(names(on).includes(n), n);
-  assert.ok(names({ ...on, mode: 'plan' }).includes('shell_output'));
+  assert.ok(!names({ ...on, mode: 'plan' }).includes('shell_output'));
   const off = agentCtx({ sandbox: null, replies: [] }).ctx;
   assert.ok(!names(off).includes('shell_output'));
   assert.ok(!names(off).includes('shell_stop'));
@@ -180,11 +180,11 @@ test('后台跑：起完带回开头的输出和 id；shell_output 看；shell_s
   assert.equal(local.jobs.running().length, 0);
 });
 
-test('plan 档的后台命令也写不了工作区；ask 档要问，说不就不起', { skip }, async () => {
+test('plan 档不再允许后台命令；ask 档要问，说不就不起', { skip }, async () => {
   const plan = agentCtx({ mode: 'plan', replies: [call('shell', { command: 'echo x > a.txt; echo done', background: true }), { text: '好' }] });
   await runTurn(plan.ctx, '看');
   assert.equal(fs.existsSync(path.join(plan.root, 'a.txt')), false, 'plan 档写进工作区了');
-  assert.match(results(plan.ctx)[0], /done/);
+  assert.equal(plan.local.jobs.list().length, 0, 'plan 档不该起后台命令');
   const ask = agentCtx({ mode: 'ask', answers: ['n'], replies: [call('shell', { command: 'echo x > a.txt', background: true }), { text: '好' }] });
   await runTurn(ask.ctx, '干');
   assert.equal(ask.local.jobs.list().length, 0, '说不还是起了');

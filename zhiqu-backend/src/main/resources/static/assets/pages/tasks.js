@@ -5,10 +5,10 @@
 // 表格的行从一长串内联样式换成样式表里的类（列宽只在 .zq-task-grid 写一处），编辑 / 删除悬停或键盘移到这一行时才出现。
 
 let api, esc, $, $all, empty, fmtDate, safe, askConfirm, state, latestOnly, normalizeTask, qKey, qLabel, pLabel, sLabel, openTaskForm,
-  icon, nowMs, serverTime, today;
+  icon, nowMs, serverTime, today, openModal, toast;
 export function bind(sh) {
   ({ api, esc, $, $all, empty, fmtDate, safe, askConfirm, state, latestOnly, normalizeTask, qKey, qLabel, pLabel, sLabel, openTaskForm,
-    icon, nowMs, serverTime, today } = sh);
+    icon, nowMs, serverTime, today, openModal, toast } = sh);
 }
 
 export const boots = { 'tasks.html': (sh) => { bind(sh); return bootTasks(); } };
@@ -83,6 +83,19 @@ function wireTools() {
   });
   var clear = $('#zq-task-clear');
   if (clear) clear.onclick = function () { clearFilters(); reload(); };
+  $all('[data-task-view]').forEach(function (btn) {
+    btn.onclick = function () {
+      var mode = btn.getAttribute('data-task-view') || 'list';
+      state.taskView = mode;
+      $all('[data-task-view]').forEach(function (x) { x.setAttribute('aria-pressed', x === btn ? 'true' : 'false'); });
+      var tbl = $('#zq-task-table-wrap'), mat = $('#zq-task-matrix');
+      if (tbl) tbl.hidden = mode === 'matrix';
+      if (mat) mat.hidden = mode !== 'matrix';
+      if (mode === 'matrix') renderTaskMatrix(state.tasks || []);
+    };
+  });
+  var icsBtn = $('#zq-task-ics');
+  if (icsBtn) icsBtn.onclick = openIcsImportModal;
 }
 /** 「筛选」按钮上的数字 */
 function paintMore() {
@@ -185,6 +198,110 @@ function renderTaskRows(list) {
   $all('[data-cycle-task]', host).forEach(function (b) { b.onclick = function () { cycleTask(Number(b.dataset.cycleTask)); }; });
   $all('[data-del-task]', host).forEach(function (b) { b.onclick = function () { deleteTask(Number(b.dataset.delTask)); }; });
   $all('[data-edit-task]', host).forEach(function (b) { b.onclick = function () { safe('打开任务', function () { return openTaskForm(Number(b.dataset.editTask), bootTasks); }); }; });
+  if (state.taskView === 'matrix') renderTaskMatrix(list);
+}
+
+function renderTaskMatrix(list) {
+  var host = $('#zq-task-matrix');
+  if (!host) return;
+  var defs = [
+    { q: 1, title: '重要且紧急', sub: '立即聚焦处理' },
+    { q: 2, title: '重要不紧急', sub: '高价值排期推进' },
+    { q: 3, title: '紧急不重要', sub: '快速委派或批处理' },
+    { q: 4, title: '不重要不紧急', sub: '精简或延后' }
+  ];
+  var thisYear = today().slice(0, 4);
+  host.innerHTML = defs.map(function (d) {
+    var items = (list || []).filter(function (t) { return Number(t.quadrant || 2) === d.q; });
+    var cards = items.length ? items.map(function (t) {
+      return '<article class="zq-matrix-card' + (t.status === 2 ? ' is-done' : '') + '" draggable="true" data-drag-task="' + t.id + '">'
+        + '<button type="button" class="zq-matrix-title" data-edit-task="' + t.id + '">' + esc(t.title) + '</button>'
+        + '<div class="zq-matrix-meta"><span class="zq-num">' + esc(shortWhen(t.deadline, thisYear)) + '</span>'
+        + '<button type="button" class="zq-task-status" data-cycle-task="' + t.id + '">' + esc(sLabel(t.status)) + '</button></div></article>';
+    }).join('') : '<div class="zq-matrix-empty">拖入任务到「' + d.title + '」</div>';
+    return '<section class="zq-matrix-col" data-drop-quad="' + d.q + '" data-q="' + d.q + '">'
+      + '<header class="zq-matrix-head"><div><strong class="zq-matrix-name">' + d.title + '</strong><span>' + d.sub + '</span></div>'
+      + '<span class="zq-badge zq-num">' + items.length + '</span></header>'
+      + '<div class="zq-matrix-list">' + cards + '</div></section>';
+  }).join('');
+  $all('[data-drag-task]', host).forEach(function (card) {
+    card.addEventListener('dragstart', function (e) {
+      if (e.dataTransfer) e.dataTransfer.setData('text/plain', card.getAttribute('data-drag-task'));
+      card.classList.add('is-dragging');
+    });
+    card.addEventListener('dragend', function () { card.classList.remove('is-dragging'); });
+  });
+  $all('[data-drop-quad]', host).forEach(function (col) {
+    col.addEventListener('dragover', function (e) { e.preventDefault(); col.classList.add('is-drop-over'); });
+    col.addEventListener('dragleave', function () { col.classList.remove('is-drop-over'); });
+    col.addEventListener('drop', function (e) {
+      e.preventDefault();
+      col.classList.remove('is-drop-over');
+      var id = Number(e.dataTransfer ? e.dataTransfer.getData('text/plain') : 0);
+      var targetQ = Number(col.getAttribute('data-drop-quad'));
+      var task = (state.tasks || []).find(function (x) { return x.id === id; });
+      if (!task || Number(task.quadrant) === targetQ) return;
+      safe('调整象限', async function () {
+        await api.put('/task/' + id, {
+          title: task.title,
+          description: task.description || '',
+          quadrant: targetQ,
+          priority: task.priority,
+          status: task.status,
+          startTime: task.startTime || null,
+          durationMinutes: task.durationMinutes || null,
+          deadline: task.deadline || null,
+          reminderTime: task.reminderTime || null,
+          taskType: task.taskType || null,
+          difficulty: task.difficulty || null,
+          version: task.version
+        });
+        toast('已移至「' + qLabel(targetQ) + '」');
+        await bootTasks();
+      });
+    });
+  });
+  $all('[data-cycle-task]', host).forEach(function (b) { b.onclick = function () { cycleTask(Number(b.dataset.cycleTask)); }; });
+  $all('[data-edit-task]', host).forEach(function (b) { b.onclick = function () { safe('打开任务', function () { return openTaskForm(Number(b.dataset.editTask), bootTasks); }); }; });
+}
+
+function openIcsImportModal() {
+  openModal({
+    title: '导入外部日历（.ics 草稿预览）',
+    width: '560px',
+    bodyHtml: '<div class="zq-share-box"><p class="zq-share-note">粘贴或导入 Apple / Google / Outlook / 飞书导出的 .ics 内容，先解析成草稿预览，确认后逐条写入任务。</p>'
+      + '<textarea id="zq-ics-input" class="zq-input zq-ics-ta" rows="6" placeholder="BEGIN:VCALENDAR..."></textarea>'
+      + '<div class="zq-share-acts"><button type="button" class="zq-btn" id="zq-ics-parse">解析日历日程</button></div>'
+      + '<div id="zq-ics-out" class="zq-remote-list" hidden></div></div>',
+    onMount: function (body) {
+      var ta = body.querySelector('#zq-ics-input'), out = body.querySelector('#zq-ics-out');
+      body.querySelector('#zq-ics-parse').onclick = function () {
+        var text = (ta.value || '').trim();
+        if (!text) return toast('请先粘贴 .ics 内容', 'error');
+        safe('解析日历', async function () {
+          var res = await api.post('/calendar/import-preview', { ics: text });
+          var items = (res && res.drafts) || [];
+          out.hidden = false;
+          if (!items.length) { out.innerHTML = empty('未解析出日程条目'); return; }
+          out.innerHTML = items.map(function (it, idx) {
+            return '<div class="zq-remote-draft"><div><strong>' + esc(it.title) + '</strong><span>' + esc(it.startTime || '') + '</span></div>'
+              + '<button type="button" class="zq-btn zq-btn-xs" data-ics-add="' + idx + '">采纳为任务</button></div>';
+          }).join('');
+          $all('[data-ics-add]', out).forEach(function (btn) {
+            btn.onclick = function () {
+              var item = items[Number(btn.getAttribute('data-ics-add'))];
+              safe('创建任务', async function () {
+                await api.post('/task', { title: item.title, description: item.description || '', quadrant: item.quadrant || 2, priority: 1 });
+                btn.disabled = true;
+                btn.textContent = '已加入';
+                await bootTasks();
+              });
+            };
+          });
+        });
+      };
+    }
+  });
 }
 
 async function deleteTask(id) {

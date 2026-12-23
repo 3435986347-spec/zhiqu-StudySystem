@@ -55,7 +55,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     Limit limitFor(String method, String path) {
-        if (path.equals("/api/auth/login") || path.equals("/api/auth/register")) {
+        if (path.equals("/api/auth/login") || path.equals("/api/auth/register")
+                || path.startsWith("/api/auth/password-reset/")) {
             return new Limit("auth", 12, 60_000);
         }
         if (path.equals("/api/feedback")) {

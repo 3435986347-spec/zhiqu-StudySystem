@@ -20,6 +20,15 @@ async function bootSharedPlans() {
   // 没有小标题的下拉：第一项就说清是什么（「全部分类」，不是「全部」）
   if (cat) { cat.innerHTML = '<option value="">全部分类</option>' + planCategoryOptions(''); cat.onchange = reloadPlans; }
   if (sort) sort.onchange = reloadPlans;
+  $all('[data-plan-quick]').forEach(function (btn) {
+    btn.onclick = function () {
+      var target = btn.getAttribute('data-plan-quick') || '';
+      if (cat && Array.prototype.some.call(cat.options, function (o) { return o.value === target; })) cat.value = target;
+      else if (cat) cat.value = '';
+      $all('[data-plan-quick]').forEach(function (x) { x.setAttribute('aria-pressed', x === btn ? 'true' : 'false'); });
+      reloadPlans();
+    };
+  });
   var submitBtn = $('#zq-plan-submit');
   if (submitBtn) submitBtn.onclick = submitPlanTemplate;
   await reloadPlans();

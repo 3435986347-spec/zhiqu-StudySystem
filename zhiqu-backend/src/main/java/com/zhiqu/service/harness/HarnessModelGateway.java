@@ -119,6 +119,12 @@ public class HarnessModelGateway {
     /** 同上：思考参数不收的（第一百零八轮）、回放思考被拒的（历史改过、签名失效，再带也是 400） */
     private final Set<String> noReasoning = ConcurrentHashMap.newKeySet();
     private final Set<String> noReplay = ConcurrentHashMap.newKeySet();
+    private com.zhiqu.service.billing.UsageMeteringAndBillingService billingService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBillingService(com.zhiqu.service.billing.UsageMeteringAndBillingService billingService) {
+        this.billingService = billingService;
+    }
     /** 请求没说档位时用的（app.ai.harness-reasoning，默认 off：第十二、五十四轮关思考的理由是真的，量过再改） */
     private final String defaultReasoning;
 
@@ -278,6 +284,9 @@ public class HarnessModelGateway {
         List<Map<String, Object>> tools = validTools(body.get("tools"));
         Long modelId = body.get("modelId") instanceof Number n ? n.longValue() : null;
         AiModelConfig config = aiService.resolveModel(userId, modelId);
+        if (billingService != null) {
+            billingService.assertSystemModelQuotaAllowed(userId, config);
+        }
         String type = provider.normalizeProviderType(config.getProviderType());
         if (!tools.isEmpty() && !provider.supportsToolCalling(config)) {
             throw new BusinessException("模型「" + label(config) + "」不支持工具调用，命令行读写文件、跑命令都靠它。"
@@ -400,6 +409,14 @@ public class HarnessModelGateway {
         Integer cachedTokens = estimated || acc.cachedTokens() == null ? null : Math.min(Math.max(acc.cachedTokens(), 0), promptTokens);
         if (metered) {
             recordUsage(userId, config, promptTokens, completionTokens, cachedTokens, estimated, acc.finishReason());
+        }
+        if (billingService != null) {
+            try {
+                billingService.recordUsage(userId, metered ? "CLI_HARNESS" : "WEB_CODE", config,
+                        promptTokens, completionTokens, cachedTokens, estimated, null);
+            } catch (Exception e) {
+                log.warn("统一用量账本写入失败（不影响返回）：{}", e.toString());
+            }
         }
 
         Map<String, Object> usage = new LinkedHashMap<>();

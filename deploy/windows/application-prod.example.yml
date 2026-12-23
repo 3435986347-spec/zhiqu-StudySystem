@@ -109,6 +109,31 @@ app:
       max-content-chars: 3500
       # 必须保持 true：禁止 AI 抓取内网地址，防 SSRF
       block-private-network: true
+    chat-run:
+      core-pool-size: 8
+      max-pool-size: 32
+      queue-capacity: 128
+    archive:
+      enabled: false
+      retention-days: 90
+      batch-size: 200
+  billing:
+    free-monthly-system-tokens: 200000
+    free-daily-system-tokens: 50000
+    pro-monthly-system-tokens: 5000000
+    pro-daily-system-tokens: 500000
+    enforce-system-quota: true
+  auth:
+    challenge-enabled: false
+    reset-ttl-minutes: 15
+    oauth:
+      github-client-id: ${ZHIQU_OAUTH_GITHUB_CLIENT_ID:}
+      feishu-app-id: ${ZHIQU_OAUTH_FEISHU_APP_ID:}
+  push:
+    vapid-public-key: ${ZHIQU_PUSH_VAPID_PUBLIC_KEY:}
+    vapid-subject: mailto:support@zhiqustudy.com
+  scheduling:
+    pool-size: 4
   # 这里曾有一个 app.push.vapid-public-key（Web Push 公钥）。已移除：
   # 系统没有浏览器推送。提醒只走 PUSHPLUS / WECOM / QQ 三个渠道
   # （见 service/notification/），没有任何代码订阅推送、也没有任何代码发送推送。
@@ -138,6 +163,15 @@ app:
     # 升级期双删窗口：打开时每次删除同时清理 LEGACY 与 UNIT 两种格式的向量。
     # Phase 1B 上线后打开、确认旧代次已 PURGED 再关掉。
     dual-delete-window: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics,info
+  endpoint:
+    health:
+      show-details: when_authorized
 
 logging:
   file:

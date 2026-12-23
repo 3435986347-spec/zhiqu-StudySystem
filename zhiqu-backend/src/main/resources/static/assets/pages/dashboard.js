@@ -6,10 +6,10 @@
 // hm（时:分）第四十八轮才从壳里给过来：原来模块里直接调、壳却没给 —— 例行计划没填时间时一调就 ReferenceError，整个看板画不出来（PageModulesTest）
 // pomo（番茄钟的钟）第四十九轮起在壳里：换一页、开两个标签页、以后的迷你窗都是同一个钟，这里只画卡片、把按钮交过去
 let api, esc, $, $all, empty, safe, toast, state, today, weekRange, zoneNote, normalizeTask, qKey, qLabel, pLabel, sLabel, fmtDate, hm,
-  openTaskForm, updatePomoCount, pomo, miniBridge;
+  openTaskForm, updatePomoCount, pomo, miniBridge, openModal, icon;
 export function bind(sh) {
   ({ api, esc, $, $all, empty, safe, toast, state, today, weekRange, zoneNote, normalizeTask, qKey, qLabel, pLabel, sLabel, fmtDate, hm,
-    openTaskForm, updatePomoCount, pomo, miniBridge } = sh);
+    openTaskForm, updatePomoCount, pomo, miniBridge, openModal, icon } = sh);
 }
 
 export const boots = { 'dashboard.html': (sh) => { bind(sh); return bootDashboard(); } };
@@ -68,8 +68,40 @@ async function bootDashboard() {
   var add = $('header .zq-btn');
   // 原来只跳到任务页，还要再点一次「新建任务」（2026-10-03 走主流程）；建好之后刷新的是看板
   if (add) add.onclick = function () { openTaskForm(null, bootDashboard); };
+  var calBtn = $('#zq-cal-sync');
+  if (calBtn) calBtn.onclick = openCalendarSyncModal;
   await pomo;
   if (window.zqApi) window.zqApi.afterRecord = function () { bootDashboard(); };
+}
+
+function openCalendarSyncModal() {
+  openModal({
+    title: '外部日历同步（.ics）',
+    width: '520px',
+    bodyHtml: '<div class="zq-share-box">'
+      + '<p class="zq-share-note">生成专属只读 .ics 订阅链接，可直接添加到 Apple 日历、Google Calendar、Outlook 或飞书日历。</p>'
+      + '<div class="zq-share-acts">'
+      + '<button type="button" class="zq-btn" id="zq-cal-gen">' + icon('calendar') + '生成 / 轮换订阅链接</button>'
+      + '<a class="zq-btn-ghost" href="/api/calendar/export.ics" download="zhiqu-calendar.ics">' + icon('download') + '下载 .ics 文件</a>'
+      + '</div><div id="zq-cal-res" class="zq-share-res" hidden></div></div>',
+    onMount: function (body) {
+      var gen = body.querySelector('#zq-cal-gen'), resEl = body.querySelector('#zq-cal-res');
+      gen.onclick = function () {
+        safe('生成日历订阅链接', async function () {
+          var data = await api.post('/calendar/feed-token', {});
+          var url = location.origin + (data.feedUrl || '');
+          resEl.innerHTML = '<div class="zq-share-link"><code class="zq-mono">' + esc(url) + '</code>'
+            + '<button type="button" class="zq-btn-ghost zq-btn-xs" id="zq-cal-copy">' + icon('copy') + '复制</button></div>';
+          resEl.hidden = false;
+          resEl.querySelector('#zq-cal-copy').onclick = function () {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(url).then(function () { toast('订阅链接已复制'); });
+            } else { toast(url); }
+          };
+        });
+      };
+    }
+  });
 }
 async function populatePomoTasks() {
   var sel = $('#zq-pomo-task'); if (!sel) return;

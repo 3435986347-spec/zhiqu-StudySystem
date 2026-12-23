@@ -1973,6 +1973,76 @@ html.zq-desktop [data-zq-download]{display:none !important;}
 .zq-ctx-note:empty{display:none;}
 @media (prefers-reduced-motion:reduce){.zq-ctx-panel{animation:none;}}
 
+/* ── 商业化 UI 重绘样式（登录价值锚点、额度预警、套餐用量、模型预设、Wiki 更多下拉与分享、四象限拖拽矩阵、移动端底栏） ── */
+.zq-auth-pitch{display:flex;align-items:center;gap:8px;padding:10px 12px;margin-bottom:14px;border:1px solid var(--zq-border-soft);border-radius:var(--zq-rm);background:var(--zq-card-soft);color:var(--zq-text2);font-size:var(--zq-fs-xs);line-height:1.5;}
+.zq-auth-pitch .zq-icon{width:15px;height:15px;flex:none;color:var(--zq-text);}
+.zq-auth-row{display:flex;align-items:center;justify-content:space-between;gap:12px;}
+.zq-auth-link{border:none;background:transparent;padding:0;color:var(--zq-text2);font:var(--zq-fw-regular) var(--zq-fs-xs)/1.5 var(--zq-fontBody);cursor:pointer;}
+.zq-auth-link:hover{color:var(--zq-text);text-decoration:underline;}
+.zq-auth-hint{margin:0;color:var(--zq-text2);font-size:var(--zq-fs-xs);line-height:1.6;}
+.zq-oauth-row{display:flex;flex-direction:column;gap:8px;margin-bottom:12px;}
+.zq-oauth-btn{justify-content:center;width:100%;}
+.zq-dl-matrix{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:10px 0 14px;}
+.zq-dl-matrix>div{padding:10px 12px;border:1px solid var(--zq-border-soft);border-radius:var(--zq-rm);background:var(--zq-card-soft);}
+.zq-dl-matrix strong{display:block;margin-bottom:4px;font-size:var(--zq-fs-sm);font-weight:var(--zq-fw-medium);color:var(--zq-text);}
+.zq-dl-matrix span{display:block;font-size:var(--zq-fs-xs);color:var(--zq-text2);line-height:1.5;}
+.zq-quota-banner{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 14px;margin-bottom:8px;border:1px solid var(--zq-border);border-radius:var(--zq-rm);background:var(--zq-card-soft);font-size:var(--zq-fs-xs);color:var(--zq-text);}
+.zq-quota-banner .zq-icon{width:15px;height:15px;flex:none;color:var(--zq-text);}
+.zq-quota-text{flex:1;min-width:180px;}
+.zq-bill-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px;}
+.zq-bill-channels{display:flex;flex-direction:column;gap:6px;margin:14px 0 18px;}
+.zq-bill-ch{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border:1px solid var(--zq-border-soft);border-radius:var(--zq-rm);font-size:var(--zq-fs-xs);color:var(--zq-text2);}
+.zq-bill-plans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:8px;}
+.zq-bill-plan{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--zq-border-soft);border-radius:var(--zq-rm);background:var(--zq-card);}
+.zq-bill-plan.is-current{border-color:var(--zq-primary);background:var(--zq-card-soft);}
+.zq-bill-plan-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:var(--zq-fs-sm);}
+.zq-bill-plan-head strong{font-weight:var(--zq-fw-medium);}
+.zq-bill-plan ul{margin:0;padding-left:16px;flex:1;color:var(--zq-text2);font-size:var(--zq-fs-xs);line-height:1.6;}
+.zq-model-presets{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;}
+.zq-more-menu{position:relative;}
+.zq-more-menu>summary{list-style:none;cursor:pointer;}
+.zq-more-menu>summary::-webkit-details-marker{display:none;}
+.zq-more-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:40;min-width:160px;padding:6px;border:1px solid var(--zq-border);border-radius:var(--zq-rm);background:var(--zq-card);box-shadow:var(--zq-sh2);display:flex;flex-direction:column;gap:2px;}
+.zq-more-pop button{justify-content:flex-start;width:100%;}
+.zq-share-box{display:flex;flex-direction:column;gap:14px;}
+.zq-share-note{margin:0;color:var(--zq-text2);font-size:var(--zq-fs-sm);line-height:1.6;}
+.zq-share-acts{display:flex;flex-wrap:wrap;gap:10px;}
+.zq-share-res{padding:10px 12px;border:1px solid var(--zq-border);border-radius:var(--zq-rm);background:var(--zq-card-soft);}
+.zq-share-link{display:flex;align-items:center;gap:10px;justify-content:space-between;}
+.zq-share-link code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--zq-fs-xs);}
+.zq-share-sub{margin:6px 0 8px;font-size:var(--zq-fs-sm);font-weight:var(--zq-fw-medium);color:var(--zq-text2);}
+.zq-share-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-bottom:1px solid var(--zq-border-soft);font-size:var(--zq-fs-xs);}
+.zq-share-row a{color:var(--zq-text);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;}
+.zq-remote-box{display:flex;flex-direction:column;gap:12px;}
+.zq-remote-list{display:flex;flex-direction:column;gap:8px;max-height:240px;overflow:auto;}
+.zq-remote-item{display:flex;flex-direction:column;gap:2px;text-align:left;padding:10px 12px;border:1px solid var(--zq-border-soft);border-radius:var(--zq-rm);background:var(--zq-card);cursor:pointer;color:var(--zq-text);}
+.zq-remote-item:hover{background:var(--zq-card-soft);border-color:var(--zq-border);}
+.zq-remote-item strong{font-size:var(--zq-fs-sm);font-weight:var(--zq-fw-medium);}
+.zq-remote-item span{font-size:var(--zq-fs-xs);color:var(--zq-text3);}
+.zq-remote-detail{display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--zq-border-soft);}
+.zq-remote-draft{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid var(--zq-border-soft);border-radius:var(--zq-rm);background:var(--zq-card-soft);font-size:var(--zq-fs-xs);}
+.zq-remote-draft strong{display:block;font-size:var(--zq-fs-sm);font-weight:var(--zq-fw-medium);}
+.zq-remote-draft span{color:var(--zq-text3);}
+.zq-plan-featured{display:flex;flex-wrap:wrap;gap:8px;}
+.zq-view-seg{display:inline-flex;border:1px solid var(--zq-border);border-radius:var(--zq-rm);overflow:hidden;background:var(--zq-card);}
+.zq-view-seg button{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border:none;background:transparent;color:var(--zq-text2);font:var(--zq-fw-regular) var(--zq-fs-xs)/1 var(--zq-fontBody);cursor:pointer;}
+.zq-view-seg button[aria-pressed="true"]{background:var(--zq-tint);color:var(--zq-text);font-weight:var(--zq-fw-medium);}
+.zq-matrix-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;}
+.zq-matrix-col{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--zq-border);border-radius:var(--zq-rl);background:var(--zq-card);min-height:220px;transition:border-color .15s ease,background .15s ease;}
+.zq-matrix-col.is-drop-over{border-color:var(--zq-primary);background:var(--zq-card-soft);}
+.zq-matrix-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--zq-border-soft);}
+.zq-matrix-name{display:block;font-size:var(--zq-fs-base);font-weight:var(--zq-fw-medium);}
+.zq-matrix-head span{font-size:var(--zq-fs-xs);color:var(--zq-text3);}
+.zq-matrix-list{display:flex;flex-direction:column;gap:8px;flex:1;}
+.zq-matrix-card{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--zq-border-soft);border-radius:var(--zq-rm);background:var(--zq-bg);cursor:grab;}
+.zq-matrix-card.is-dragging{opacity:.55;}
+.zq-matrix-card.is-done{opacity:.65;}
+.zq-matrix-title{border:none;background:transparent;padding:0;text-align:left;color:var(--zq-text);font:var(--zq-fw-medium) var(--zq-fs-sm)/1.45 var(--zq-fontBody);cursor:pointer;}
+.zq-matrix-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:var(--zq-fs-xs);color:var(--zq-text3);}
+.zq-matrix-empty{padding:24px 12px;text-align:center;color:var(--zq-text3);font-size:var(--zq-fs-xs);border:1px dashed var(--zq-border-soft);border-radius:var(--zq-rm);}
+.zq-ics-ta{min-height:130px;font-family:var(--zq-fontM);font-size:var(--zq-fs-xs);}
+.zq-mobile-bar{display:none;}
+
 @media (max-width: 760px){
   /* 后台四页（第七十七轮）：六个数两个一排、两栏变一栏；账号一行叠成几行（不横着滚）；共享计划一列 */
   .zq-admin-metrics{grid-template-columns:repeat(2,minmax(0,1fr));}
@@ -1990,7 +2060,11 @@ html.zq-desktop [data-zq-download]{display:none !important;}
 
   /* 模型菜单（第二百九十九轮）：手机上两块面板并排会有一块跑出屏幕 —— 档位那一块改成菜单里的一段 */
   .zq-effort-flyout{position:static;width:auto;margin:4px 0 0;padding:4px 0 2px 12px;border-left:2px solid var(--zq-border-soft);border-radius:0;box-shadow:none;}
-  .zq-main,.zq-main.is-side-collapsed{margin-left:56px;padding:18px 12px 64px;}
+  .zq-side.is-collapsed{display:none;}
+  .zq-main,.zq-main.is-side-collapsed{margin-left:0;padding:16px 12px calc(76px + env(safe-area-inset-bottom));}
+  .zq-mobile-bar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:55;padding:6px 6px calc(6px + env(safe-area-inset-bottom));background:var(--zq-card);border-top:1px solid var(--zq-border-soft);}
+  .zq-mobile-bar a,.zq-mobile-bar button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:none;background:transparent;padding:4px 2px;color:var(--zq-text3);text-decoration:none;font:var(--zq-fw-regular) var(--zq-fs-2xs)/1.2 var(--zq-fontBody);cursor:pointer;}
+  .zq-mobile-bar a[aria-current="page"]{color:var(--zq-text);font-weight:var(--zq-fw-medium);}
   .zq-side:not(.is-collapsed){box-shadow:0 0 0 100vmax rgba(0,0,0,.35);}
   /* 原来这里有两条按内联 style 认网格的规则（[style*="grid-template-columns"] 压成一栏、[style*="repeat(4"]… 两个一排）：
      第八十一轮看板的最后两处内联网格挪进了类（.zq-stat-grid + zq-phone-2col、.zq-dash-cols + zq-phone-1col），它们没人用了，删掉 */

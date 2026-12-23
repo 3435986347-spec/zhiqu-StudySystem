@@ -60,11 +60,10 @@ test('项目里的 settings.json 不能替用户开写权限；--mode auto 才�
   assert.equal((await zhiqu(['写', '--mode', 'nonsense'], { url: c.url })).code, 2);
 });
 
-test('系统沙箱：默认只读时 shell 写不了工作区；auto 写得了', { skip: sandboxSkip }, async (t) => {
+test('系统沙箱：默认只读（plan）不再给 shell、写不了工作区；auto 写得了', { skip: sandboxSkip }, async (t) => {
   const a = await server(t, [{ calls: [{ name: 'shell', args: { command: 'echo x > a.txt; echo ran' } }] }, { text: '好' }]);
   const ro = await zhiqu(['跑'], { url: a.url });
   assert.equal(fs.existsSync(path.join(ro.root, 'a.txt')), false, '只读档写进工作区了');
-  assert.match(a.seen[1].messages.at(-1).content, /ran/);
   const b = await server(t, [{ calls: [{ name: 'shell', args: { command: 'echo x > a.txt' } }] }, { text: '好' }]);
   const rw = await zhiqu(['跑', '--mode', 'auto'], { url: b.url });
   assert.equal(fs.readFileSync(path.join(rw.root, 'a.txt'), 'utf8'), 'x\n');

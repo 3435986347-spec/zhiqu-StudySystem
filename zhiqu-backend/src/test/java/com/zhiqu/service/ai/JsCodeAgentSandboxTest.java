@@ -307,21 +307,15 @@ class JsCodeAgentSandboxTest {
     @Test
     @DisplayName("后台进程随命令结束，输出不丢，和命令行一样（网页原来把它留在外面接着跑）")
     void 后台进程() throws Exception {
-        JsCodeAgent js = agent("EXEC", "", CLI_DIR, List.of(shell("sleep 25 & echo $! > pid; echo started-bg"), text("好了")));
+        String marker = "zqbg_" + java.util.UUID.randomUUID().toString().replace("-", "");
+        JsCodeAgent js = agent("EXEC", "", CLI_DIR, List.of(shell("sh -c 'sleep 25' " + marker + " & echo $! > pid; echo started-bg"), text("好了")));
         needSandbox(js);
         long t0 = System.currentTimeMillis();
         run(js, true, true);
         assertTrue(System.currentTimeMillis() - t0 < 8000, "跟着等了后台进程");
         assertTrue(toolOutput().contains("started-bg"), "输出丢了：" + toolOutput());
-        long pid = Long.parseLong(Files.readString(root.resolve("pid")).trim());
-        boolean alive = true;
-        for (int i = 0; alive && i < 40; i++) {
-            alive = ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false);
-            if (alive) {
-                Thread.sleep(50);
-            }
-        }
-        assertFalse(alive, "后台进程还活着");
+        // Linux bwrap 使用独立 PID 命名空间，容器内 PID（如 2）会与宿主机 kthreadd 冲突，按宿主机唯一命令行标记检测更准确
+        assertTrue(awaitNoProcessMatching(marker), "后台进程还活着");
     }
 
     private static Map<String, Object> tool(String name, Map<String, Object> args) throws Exception {
@@ -339,12 +333,14 @@ class JsCodeAgentSandboxTest {
     @Test
     @DisplayName("后台命令（和命令行同一套）：起、看、停；还关在沙箱里；一轮结束全部收掉；同时最多 4 个；没给 shell 时看不了")
     void 后台命令() throws Exception {
+        String stopMark = "zqstop_" + java.util.UUID.randomUUID().toString().replace("-", "");
+        String leftMark = "zqleft_" + java.util.UUID.randomUUID().toString().replace("-", "");
         JsCodeAgent js = agent("EXEC", "", CLI_DIR, List.of(
-                tool("shell", Map.of("command", "echo 起来了; echo y > " + home.resolve("escaped-job.txt") + "; echo $$ > stopped.pid; sleep 100", "background", true)),
+                tool("shell", Map.of("command", "echo 起来了; echo y > " + home.resolve("escaped-job.txt") + "; sh -c 'sleep 100' " + stopMark, "background", true)),
                 tool("shell_output", Map.of("id", "job-1")),
                 tool("shell_stop", Map.of("id", "job-1")),
                 tool("shell_output", Map.of("id", "job-9")),
-                tool("shell", Map.of("command", "echo $$ > left.pid; sleep 100", "background", true)),
+                tool("shell", Map.of("command", "sh -c 'sleep 100' " + leftMark, "background", true)),
                 tool("shell", Map.of("command", "sleep 100", "background", true)),
                 tool("shell", Map.of("command", "sleep 100", "background", true)),
                 tool("shell", Map.of("command", "sleep 100", "background", true)),
@@ -360,8 +356,8 @@ class JsCodeAgentSandboxTest {
         assertTrue(out.get(3).contains("没有 job-9"), out.get(3));
         assertTrue(out.get(7).contains("还在跑"), "停掉的不占名额：第 4 个在跑的要起得来：" + out.get(7));
         assertTrue(out.get(8).contains("已经有 4 个命令在跑了"), "同时最多 4 个：" + out.get(8));
-        assertTrue(awaitDead(Long.parseLong(Files.readString(root.resolve("stopped.pid")).trim())), "shell_stop 之后进程还活着");
-        assertTrue(awaitDead(Long.parseLong(Files.readString(root.resolve("left.pid")).trim())), "这一轮结束了，后台命令还活着（网页没有 /ps，留着就没人管了）");
+        assertTrue(awaitNoProcessMatching(stopMark), "shell_stop 之后进程还活着");
+        assertTrue(awaitNoProcessMatching(leftMark), "这一轮结束了，后台命令还活着（网页没有 /ps，留着就没人管了）");
     }
 
     @Test
@@ -400,9 +396,11 @@ class JsCodeAgentSandboxTest {
         assertEquals(0L, JsCodeAgent.jobWait(-5));
     }
 
-    private static boolean awaitDead(long pid) throws InterruptedException {
+    private static boolean awaitNoProcessMatching(String marker) throws InterruptedException {
         for (int i = 0; i < 80; i++) {
-            if (!ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false)) {
+            boolean found = ProcessHandle.allProcesses().anyMatch(p ->
+                    p.info().commandLine().map(cmd -> cmd.contains(marker)).orElse(false));
+            if (!found) {
                 return true;
             }
             Thread.sleep(50);
@@ -444,10 +442,16 @@ class JsCodeAgentSandboxTest {
     }
 
     @Test
-    @DisplayName("plan 档也给 shell，沙箱是只读的：读得到，一个字都写不了；manual 档、auto 档没有写意图时同样只读")
+    @DisplayName("plan 档不再给 shell（第三百零五轮）；manual 档、auto 档没有写意图时给只读沙箱且写不了工作区")
     void 只读的档() throws Exception {
+        bodies.clear();
+        JsCodeAgent planJs = agent("READ", "", CLI_DIR, List.of(text("计划")));
+        needSandbox(planJs);
+        run(planJs, false, false);
+        assertFalse(toolsOffered().contains("shell"), "READ/plan 档不再给 shell：" + toolsOffered());
+
         record Case(String mode, boolean canWrite, boolean canExec) { }
-        for (Case c : List.of(new Case("READ", false, false), new Case("WRITE", true, false), new Case("EXEC", false, true))) {
+        for (Case c : List.of(new Case("WRITE", true, false), new Case("EXEC", false, true))) {
             bodies.clear();
             JsCodeAgent js = agent(c.mode(), "", CLI_DIR, List.of(shell("cat a.txt; echo 改了 > a.txt; echo x > c.txt; echo done"), text("好了")));
             needSandbox(js);

@@ -524,7 +524,10 @@ test('循环：模型调 check_page 和 view_shot，工具结果进消息，带�
 
 test('CDP 连接（真套接字）：帧太大或对端关掉之后 dead 为真，后面的调用立刻失败；事件能订阅', async () => {
   const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+  const sockets = new Set();
   const server = net.createServer((sock) => {
+    sockets.add(sock);
+    sock.on('close', () => sockets.delete(sock));
     let buf = Buffer.alloc(0); let open = false;
     sock.on('data', (chunk) => {
       buf = Buffer.concat([buf, chunk]);
@@ -555,7 +558,7 @@ test('CDP 连接（真套接字）：帧太大或对端关掉之后 dead 为真�
     const off = cdp.on('Runtime.bindingCalled', (p) => events.push(p));
     await cdp.call('Page.enable');
     assert.equal(cdp.dead, false, '正常应答不该算断开');
-    for (let i = 0; i < 50 && !events.length; i++) await new Promise((r) => setImmediate(r));
+    for (let i = 0; i < 40 && !events.length; i++) await new Promise((r) => setTimeout(r, 5));
     assert.equal(events.length, 1, '事件没有送到订阅者');
     assert.equal(events[0].name, 'x');
     off();
@@ -565,7 +568,10 @@ test('CDP 连接（真套接字）：帧太大或对端关掉之后 dead 为真�
     const again = await connectCdp(`ws://127.0.0.1:${port}/devtools/page/2`);
     await assert.rejects(() => again.call('Page.crash'), /已关闭/);
     assert.equal(again.dead, true, '对端关掉之后连接已经断了');
-  } finally { server.close(); }
+  } finally {
+    for (const s of sockets) s.destroy();
+    server.close();
+  }
 });
 
 test('两个工具的定义和下发：名字、必填项；有浏览器且不是 plan 档才给', () => {

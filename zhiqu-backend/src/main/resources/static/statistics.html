@@ -6,18 +6,21 @@
   <title>专注统计 - 知趣·象限 AI 办公助手</title>
   <script>(function(){try{var h=document.documentElement,t=localStorage.getItem('zq.theme'),d=t==='dark'||(t!=='light'&&!!window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);h.setAttribute('data-zq-mode',d?'dark':'light');h.setAttribute('data-zq-accent',localStorage.getItem('zq.accent')==='gold'?'gold':'mono');}catch(e){}})();</script>
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="icon" type="image/png" href="assets/icons/icon-192.png?v=20261214-r307" sizes="192x192">
-  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=20261214-r307">
-  <link rel="manifest" href="manifest.json?v=20261214-r307">
+  <link rel="icon" type="image/png" href="assets/icons/icon-192.png?v=20261223-r310" sizes="192x192">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=20261223-r310">
+  <link rel="manifest" href="manifest.json?v=20261223-r310">
   <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0B0B0C" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="assets/zhiqu-ui.css?v=20261214-r307">
+  <link rel="stylesheet" href="assets/zhiqu-ui.css?v=20261223-r310">
 </head>
 <body>
   <div class="zq-app">
     <nav id="zq-side"></nav>
     <main class="zq-main">
       <div class="zq-page-stack">
-        <header class="zq-page-head"><div><h1 class="zq-h1">专注统计</h1><span class="zq-page-sub">专注时长来自番茄钟的记录，任务数来自任务页。</span></div></header>
+        <header class="zq-page-head">
+          <div><h1 class="zq-h1">专注统计</h1><span class="zq-page-sub">专注时长来自番茄钟的记录，任务数来自任务页。</span></div>
+          <div class="zq-page-actions"><button type="button" id="zq-stat-share" class="zq-btn-ghost"><span data-zq-icon="share-2"></span>分享周复盘</button></div>
+        </header>
 
         <section class="zq-grid zq-stat-grid zq-phone-2col">
           <article class="zq-stat"><strong class="zq-stat-num">—</strong><span class="zq-stat-label">连续专注天数</span></article>
@@ -47,7 +50,7 @@
     </main>
   </div>
 
-  <script src="assets/zhiqu-ui.js?v=20261214-r307"></script>
-  <script src="assets/zhiqu-api.js?v=20261214-r307"></script>
+  <script src="assets/zhiqu-ui.js?v=20261223-r310"></script>
+  <script src="assets/zhiqu-api.js?v=20261223-r310"></script>
 </body>
 </html>

@@ -1,15 +1,30 @@
 #!/usr/bin/env bash
-# 每晚一份：数据库、上传的文件、配置（配置里有主密钥：没有它，库里的密文解不开）。留 7 天，只有 root 读得了。
-# 这份备份和数据在同一台机器上，机器没了它也没了：要真的安全，再把 backups/ 同步到别处。
+# 每晚一份容灾备份：数据库 + 上传资料 + Pinglet 统计归档，与包含主密钥的 config 目录严格分包。
+# 为什么分包：config/application-prod.yml 含 app.crypto.master-key，把主密钥与数据库密文打进同一归档、
+# 或仅存在同一台机器上，均存在单点丢失与密钥同泄风险。
+#
+# 可选异地同步与加密（由 /etc/default/zhiqu-backup 或环境变量传入，密钥不进命令行）：
+#   BACKUP_OFFSITE_TARGET=rclone:zhiqu-dr/backups  或  s3://my-bucket/zhiqu-backups
+#   BACKUP_KEY_OFFSITE_TARGET=...                  （建议将 config 加密包同步到与数据桶隔离的密钥库）
+#   BACKUP_PASSPHRASE_FILE=/root/.zhiqu-backup.pass（存在时，异地上传前使用 AES-256-CBC PBKDF2 加密）
 set -euo pipefail
 BASE=${BASE:-/home/ubuntu/zhiqu-StudySystem}
 DEST=$BASE/backups
 STAMP=$(date +%F)
 umask 077
 mkdir -p "$DEST"
+
+if [ -f /etc/default/zhiqu-backup ]; then
+  # shellcheck disable=SC1091
+  source /etc/default/zhiqu-backup
+fi
+
+# 1. 数据库备份（纯数据，不含主密钥）
 mysqldump --single-transaction --routines --no-tablespaces zhiqu_db | gzip > "$DEST/.db-$STAMP.tmp"
 mv "$DEST/.db-$STAMP.tmp" "$DEST/zhiqu_db-$STAMP.sql.gz"
-FILES=(-C "$BASE" data/uploads config)
+
+# 2. 用户上传与 Pinglet 快照（数据层）
+DATA_FILES=(-C "$BASE" data/uploads)
 SNAPSHOT=''
 trap 'if [ -n "$SNAPSHOT" ]; then rm -rf "$SNAPSHOT"; fi' EXIT
 if [ -d "$BASE/data/pinglet" ]; then
@@ -44,9 +59,47 @@ for entry in source.iterdir():
     finally:
         os.close(fd)
 PY
-  FILES+=(-C "$SNAPSHOT" data/pinglet)
+  DATA_FILES+=(-C "$SNAPSHOT" data/pinglet)
 fi
-tar -czf "$DEST/.files-$STAMP.tmp" "${FILES[@]}"
-mv "$DEST/.files-$STAMP.tmp" "$DEST/files-$STAMP.tar.gz"
+tar -czf "$DEST/.data-$STAMP.tmp" "${DATA_FILES[@]}"
+mv "$DEST/.data-$STAMP.tmp" "$DEST/data-$STAMP.tar.gz"
+
+# 3. 配置文件（含主密钥）独立打包，不与业务数据混在同一归档
+tar -czf "$DEST/.config-$STAMP.tmp" -C "$BASE" config
+mv "$DEST/.config-$STAMP.tmp" "$DEST/config-$STAMP.tar.gz"
+
+# 4. 生成 SHA-256 校验清单（便于异地拉取后与恢复演练核对完整性）
+(cd "$DEST" && sha256sum "zhiqu_db-$STAMP.sql.gz" "data-$STAMP.tar.gz" "config-$STAMP.tar.gz" > "SHA256SUMS-$STAMP.txt")
+
+upload_file() {
+  local src="$1"
+  local target="$2"
+  local payload="$src"
+  local enc_tmp=""
+  if [ -n "${BACKUP_PASSPHRASE_FILE:-}" ] && [ -f "$BACKUP_PASSPHRASE_FILE" ]; then
+    enc_tmp="${src}.enc"
+    openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$src" -out "$enc_tmp" -pass "file:$BACKUP_PASSPHRASE_FILE"
+    payload="$enc_tmp"
+  fi
+  if [[ "$target" == s3://* ]]; then
+    aws s3 cp "$payload" "${target%/}/$(basename "$payload")" --only-show-errors
+  else
+    rclone copy "$payload" "$target"
+  fi
+  if [ -n "$enc_tmp" ]; then
+    rm -f "$enc_tmp"
+  fi
+}
+
+# 5. 可选异地同步（数据与主密钥分桶/分目标）
+if [ -n "${BACKUP_OFFSITE_TARGET:-}" ]; then
+  upload_file "$DEST/zhiqu_db-$STAMP.sql.gz" "$BACKUP_OFFSITE_TARGET"
+  upload_file "$DEST/data-$STAMP.tar.gz" "$BACKUP_OFFSITE_TARGET"
+  upload_file "$DEST/SHA256SUMS-$STAMP.txt" "$BACKUP_OFFSITE_TARGET"
+fi
+if [ -n "${BACKUP_KEY_OFFSITE_TARGET:-}" ]; then
+  upload_file "$DEST/config-$STAMP.tar.gz" "$BACKUP_KEY_OFFSITE_TARGET"
+fi
+
 find "$DEST" -maxdepth 1 -type f -mtime +7 -delete
 echo "backup ok: $STAMP"

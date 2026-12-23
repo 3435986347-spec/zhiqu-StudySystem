@@ -13,6 +13,7 @@
 /** 设置的分栏：[地址里的名字, 显示的名字]。 */
 export const SETTINGS_TABS = [
   ['profile', '个人资料'],
+  ['billing', '套餐与用量'],
   ['models', 'AI 模型'],
   ['reminders', '提醒'],
   ['cli', '命令行'],
@@ -142,10 +143,24 @@ const PANES = {
     + '<div class="zq-set-grid zq-phone-1col">'
     + FIELD('用户名', '<input id="zq-set-username" class="zq-input" readonly>')
     + FIELD('昵称', '<input id="zq-set-nickname" class="zq-input">')
-    + FIELD('单位 / 学校', '<input id="zq-set-school" class="zq-input">')
-    + FIELD('部门 / 职位', '<input id="zq-set-major" class="zq-input">')
+    + FIELD('组织 / 公司', '<input id="zq-set-school" class="zq-input" placeholder="例如 产品部 / 研发中心">')
+    + FIELD('部门 / 职位', '<input id="zq-set-major" class="zq-input" placeholder="例如 产品经理 / 架构师">')
     + FIELD('邮箱', '<input id="zq-set-email" class="zq-input" type="email">', true)
     + '</div><div class="zq-set-actions"><button id="zq-set-save" class="zq-btn">保存资料</button></div>',
+
+  billing: () => ''
+    + '<div class="zq-bill-head"><div><h3 class="zq-set-h3">当前套餐与系统试用额度</h3>'
+    + '<p class="zq-set-callout">自带 API Key（BYOK）始终不消耗平台系统额度；以下统计覆盖网页、桌面与 CLI 三端。</p></div>'
+    + '<span id="zq-bill-tier" class="zq-badge">FREE</span></div>'
+    + '<section class="zq-grid zq-stat-grid zq-phone-2col">'
+    + '<article class="zq-stat"><span class="zq-stat-label">今日剩余试用</span><strong id="zq-bill-day-left" class="zq-stat-num">—</strong></article>'
+    + '<article class="zq-stat"><span class="zq-stat-label">本月剩余额度</span><strong id="zq-bill-mon-left" class="zq-stat-num">—</strong></article>'
+    + '<article class="zq-stat"><span class="zq-stat-label">30 日缓存命中率</span><strong id="zq-bill-cache" class="zq-stat-num">—</strong></article>'
+    + '<article class="zq-stat"><span class="zq-stat-label">30 日估算成本</span><strong id="zq-bill-cost" class="zq-stat-num">—</strong></article>'
+    + '</section>'
+    + '<div id="zq-bill-channels" class="zq-bill-channels"></div>'
+    + '<h3 class="zq-set-h3">套餐方案</h3>'
+    + '<div id="zq-bill-plans" class="zq-bill-plans zq-phone-1col"></div>',
 
   models: () => ''
     + '<p class="zq-set-callout">API Key 加密存储；监管后台不会显示你的完整 Key、知识库正文或任务正文。</p>'
@@ -159,6 +174,12 @@ const PANES = {
     + '<div id="zq-model-form" class="zq-set-form">'
     // 表单在新建还是在改哪一个，写在标题上（原来只弹一下提示，表单本身看不出来）
     + '<h3 id="zq-model-form-title" class="zq-set-h3">添加模型</h3>'
+    + '<div class="zq-model-presets" aria-label="快捷模型预设">'
+    + '<button type="button" class="zq-chip" data-preset="deepseek">DeepSeek</button>'
+    + '<button type="button" class="zq-chip" data-preset="anthropic">Anthropic Claude</button>'
+    + '<button type="button" class="zq-chip" data-preset="openai">OpenAI GPT-4o</button>'
+    + '<button type="button" class="zq-chip" data-preset="ollama">本地 Ollama</button>'
+    + '</div>'
     + FIELD('显示名称', '<input id="zq-model-display" class="zq-input" placeholder="例如 Claude Sonnet / DeepSeek / 本地 Ollama">')
     + '<div class="zq-set-grid zq-phone-1col">'
     + FIELD('Provider', '<select id="zq-model-provider" class="zq-select">' + MODEL_PROVIDERS.map((p) => '<option value="' + p[0] + '">' + p[1] + '</option>').join('') + '</select>')
@@ -177,10 +198,12 @@ const PANES = {
     // 渠道配置。原来这里写死着一行「渠道：PushPlus · 已绑定」，而用户没有任何途径填凭据（见 bindReminders 的注释）
     + '<div class="zq-set-channel">'
     + '<div class="zq-set-inline"><label class="zq-label" for="zq-rm-channel">推送渠道</label>'
-    + '<select id="zq-rm-channel" class="zq-select"><option value="PUSHPLUS">PushPlus</option><option value="WECOM">企业微信机器人</option><option value="QQ">QQ 机器人</option></select></div>'
+    + '<select id="zq-rm-channel" class="zq-select"><option value="PUSHPLUS">PushPlus</option><option value="WECOM">企业微信机器人</option><option value="FEISHU">飞书机器人</option><option value="DINGTALK">钉钉机器人</option><option value="QQ">QQ 机器人</option></select></div>'
     // 只显示选中的那个渠道的字段：用 hidden（第七十五轮之前内联着 display，只能 JS 改 style.display）
     + '<div data-rm-group="PUSHPLUS" class="zq-set-group"><input id="zq-rm-pushplus" class="zq-input" type="password" autocomplete="off" placeholder="PushPlus token" aria-label="PushPlus token"></div>'
     + '<div data-rm-group="WECOM" class="zq-set-group" hidden><input id="zq-rm-webhook" class="zq-input" type="password" autocomplete="off" placeholder="企业微信机器人 Webhook 地址" aria-label="企业微信机器人 Webhook 地址"></div>'
+    + '<div data-rm-group="FEISHU" class="zq-set-group" hidden><input id="zq-rm-feishu" class="zq-input" type="password" autocomplete="off" placeholder="飞书机器人 Webhook 地址" aria-label="飞书机器人 Webhook 地址"></div>'
+    + '<div data-rm-group="DINGTALK" class="zq-set-group" hidden><input id="zq-rm-dingtalk" class="zq-input" type="password" autocomplete="off" placeholder="钉钉机器人 Webhook 地址" aria-label="钉钉机器人 Webhook 地址"></div>'
     + '<div data-rm-group="QQ" class="zq-set-group" hidden><input id="zq-rm-qq-appid" class="zq-input" autocomplete="off" placeholder="QQ 机器人 AppID" aria-label="QQ 机器人 AppID">'
     + '<input id="zq-rm-qq-secret" class="zq-input" type="password" autocomplete="off" placeholder="AppSecret" aria-label="QQ 机器人 AppSecret">'
     + '<input id="zq-rm-qq-group" class="zq-input" autocomplete="off" placeholder="群 openid" aria-label="QQ 群 openid"></div>'
@@ -285,6 +308,25 @@ function bindModels(sh, root) {
 
   var els = { display: $('#zq-model-display'), modelName: $('#zq-model-name'), apiUrl: $('#zq-model-url'), apiKey: $('#zq-model-key'),
     provider: $('#zq-model-provider'), contextWindow: $('#zq-model-context'), title: $('#zq-model-form-title'), save: $('#zq-model-save'), cancel: $('#zq-model-cancel') };
+  var MODEL_PRESETS = {
+    deepseek: { display: 'DeepSeek', provider: 'OPENAI_COMPATIBLE', modelName: 'deepseek-chat', apiUrl: 'https://api.deepseek.com/v1/chat/completions', contextWindow: '128000' },
+    anthropic: { display: 'Claude Sonnet', provider: 'ANTHROPIC', modelName: 'claude-3-5-sonnet-latest', apiUrl: 'https://api.anthropic.com/v1/messages', contextWindow: '200000' },
+    openai: { display: 'GPT-4o mini', provider: 'OPENAI_COMPATIBLE', modelName: 'gpt-4o-mini', apiUrl: 'https://api.openai.com/v1/chat/completions', contextWindow: '128000' },
+    ollama: { display: '本地 Ollama', provider: 'OLLAMA', modelName: 'qwen2.5:14b', apiUrl: 'http://localhost:11434/v1/chat/completions', contextWindow: '32000' }
+  };
+  $all('[data-preset]').forEach(function (btn) {
+    btn.onclick = function () {
+      var p = MODEL_PRESETS[btn.dataset.preset];
+      if (!p) return;
+      els.display.value = p.display;
+      els.provider.value = p.provider;
+      els.modelName.value = p.modelName;
+      els.apiUrl.value = p.apiUrl;
+      els.contextWindow.value = p.contextWindow;
+      els.apiKey.focus();
+      sh.toast('已回填 ' + p.display + ' 推荐配置，填入 API Key 即可保存');
+    };
+  });
   var editingModelId = null;
   var models = [];
   async function loadModels() {
@@ -522,7 +564,46 @@ function bindSecurity(sh, root) {
   };
 }
 
-var BINDERS = { profile: bindProfile, models: bindModels, reminders: bindReminders, cli: bindCli, security: bindSecurity };
+function bindBilling(sh, root) {
+  var $ = (s) => root.querySelector(s);
+  var fmtTok = function (n) {
+    var v = Number(n) || 0;
+    return v >= 10000 ? (v / 10000).toFixed(1) + '万' : String(v);
+  };
+  sh.safe('套餐与用量', async function () {
+    var res = await Promise.all([sh.api.get('/billing/summary'), sh.api.get('/billing/plans')]);
+    var sum = res[0] || {}, plans = Array.isArray(res[1]) ? res[1] : [];
+    var tierEl = $('#zq-bill-tier');
+    if (tierEl) tierEl.textContent = sum.planTier || 'FREE';
+    $('#zq-bill-day-left').textContent = fmtTok(sum.dailySystemRemaining);
+    $('#zq-bill-mon-left').textContent = fmtTok(sum.monthlySystemRemaining);
+    $('#zq-bill-cache').textContent = (sum.cacheHitRate || 0) + '%';
+    $('#zq-bill-cost').textContent = '¥' + Number(sum.last30DaysEstimatedCostCny || 0).toFixed(2);
+    var chHost = $('#zq-bill-channels');
+    var channels = Array.isArray(sum.byChannel) ? sum.byChannel : [];
+    if (chHost) {
+      chHost.innerHTML = channels.length
+        ? channels.map(function (c) {
+          return '<div class="zq-bill-ch"><span>' + sh.esc(c.channel || 'WEB_CHAT') + '（' + sh.esc(c.ownerType || 'USER') + '）</span>'
+            + '<span class="zq-num">' + sh.esc(c.calls || 0) + ' 次 · 输入 ' + fmtTok(c.promptTokens) + ' · 输出 ' + fmtTok(c.completionTokens) + '</span></div>';
+        }).join('')
+        : '<p class="zq-set-hint">近 30 天暂无调用记录。</p>';
+    }
+    var planHost = $('#zq-bill-plans');
+    if (planHost) {
+      planHost.innerHTML = plans.map(function (p) {
+        var cur = String(p.tier || '').toUpperCase() === String(sum.planTier || 'FREE').toUpperCase();
+        var items = (Array.isArray(p.highlights) ? p.highlights : []).map(function (x) { return '<li>' + sh.esc(x) + '</li>'; }).join('');
+        return '<article class="zq-bill-plan' + (cur ? ' is-current' : '') + '">'
+          + '<div class="zq-bill-plan-head"><strong>' + sh.esc(p.name || p.tier) + '</strong><span class="zq-num">¥' + sh.esc(p.monthlyPriceCny || 0) + '/月</span></div>'
+          + '<ul>' + items + '</ul>'
+          + '<span class="zq-badge">' + (cur ? '当前方案' : '月额度 ' + fmtTok(p.monthlySystemTokens)) + '</span></article>';
+      }).join('');
+    }
+  });
+}
+
+var BINDERS = { profile: bindProfile, billing: bindBilling, models: bindModels, reminders: bindReminders, cli: bindCli, security: bindSecurity };
 
 // ── 弹窗 ────────────────────────────────────────────────────
 

@@ -92,7 +92,10 @@ class ContextBudgetTest {
         assertFalse(svc.contains("CHAT_HISTORY_LIMIT"), "又出现了写死的历史条数 —— 20 这个数的唯一定义在 ContextBudget.DEFAULT");
         assertTrue(svc.contains("if (body.containsKey(\"contextWindowTokens\"))"),
                 "保存模型时不是「请求体里有这个键才改」—— 旧客户端不发它，会把已填的窗口清掉");
-        assertTrue(svc.contains("row.put(\"contextWindowTokens\", model.getContextWindowTokens())"),
+        String meta = SourceText.stripComments(Files.readString(
+                Path.of("src/main/java/com/zhiqu/service/ai/AiModelMetadataSupport.java"), StandardCharsets.UTF_8));
+        assertTrue(svc.contains("row.put(\"contextWindowTokens\", model.getContextWindowTokens())")
+                        || meta.contains("row.put(\"contextWindowTokens\", model.getContextWindowTokens())"),
                 "模型信息里没带窗口 —— 界面回填不了，harness 也没法按它压缩长对话");
     }
 

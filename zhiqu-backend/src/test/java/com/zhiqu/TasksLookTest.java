@@ -40,7 +40,13 @@ class TasksLookTest {
         String main = html.substring(html.indexOf("<main class=\"zq-main\""));
         assertFalse(main.contains(">查询<"), "还有「查询」按钮 —— 条件改了就该查");
         assertFalse(main.contains("var(--zq-ok)"), "还有手调颜色的按钮（原来「新建任务」是绿色描边，绿色在这里没有意思）");
-        assertTrue(main.contains("<div class=\"zq-page-actions\"><button type=\"button\" class=\"zq-btn\" id=\"zq-task-new\">"), "「新建任务」不是页头的主按钮");
+        String head = main.substring(main.indexOf("<header class=\"zq-page-head\">"), main.indexOf("</header>"));
+        String actions = head.substring(head.indexOf("<div class=\"zq-page-actions\">"));
+        assertTrue(actions.contains("<button type=\"button\" class=\"zq-btn\" id=\"zq-task-new\">"), "「新建任务」不是页头的主按钮");
+        Matcher primaryBtns = Pattern.compile("class=\"zq-btn\"").matcher(actions);
+        int primaryCount = 0;
+        while (primaryBtns.find()) primaryCount++;
+        assertEquals(1, primaryCount, "页头操作区应只有「新建任务」一个主按钮");
         assertTrue(main.contains("<input type=\"search\" id=\"zq-task-q\""), "没有搜索框");
         Matcher seg = Pattern.compile("data-status=\"(\\d?)\"").matcher(main);
         StringBuilder statuses = new StringBuilder();
