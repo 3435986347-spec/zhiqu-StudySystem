@@ -52,6 +52,12 @@ public class AdminController {
     private final AccessTokenService accessTokenService;
     private final com.zhiqu.service.ai.ProviderCircuitBreaker providerCircuitBreaker;
     private final com.zhiqu.service.desktop.DesktopDownloads desktopDownloads;
+    private com.zhiqu.service.billing.UsageMeteringAndBillingService billingService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBillingService(com.zhiqu.service.billing.UsageMeteringAndBillingService billingService) {
+        this.billingService = billingService;
+    }
 
     public AdminController(AdminGuard adminGuard,
                            TrafficMonitorService trafficMonitorService,
@@ -114,6 +120,29 @@ public class AdminController {
         data.put("providerCircuits", providerCircuitBreaker == null ? Map.of() : providerCircuitBreaker.snapshot());
         data.put("desktopParity", desktopDownloads == null ? Map.of() : desktopDownloads.parityReport());
         return Result.success(data);
+    }
+
+    @PutMapping("/users/{id}/entitlement")
+    public Result<Map<String, Object>> updateUserEntitlement(@PathVariable Long id,
+                                                             @RequestBody Map<String, Object> body) {
+        requireAdmin();
+        if (billingService == null) {
+            throw new BusinessException("计费配额服务未就绪");
+        }
+        String planTier = body.get("planTier") == null ? null : String.valueOf(body.get("planTier"));
+        Long monthlyQuota = body.get("monthlySystemTokenQuota") instanceof Number n ? n.longValue() : null;
+        Long dailyQuota = body.get("dailySystemTokenQuota") instanceof Number n ? n.longValue() : null;
+        Long bonusTokens = body.get("bonusSystemTokens") instanceof Number n ? n.longValue() : null;
+        String status = body.get("status") == null ? null : String.valueOf(body.get("status"));
+        var updated = billingService.adminUpdateEntitlement(id, planTier, monthlyQuota, dailyQuota, bonusTokens, status);
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("userId", updated.getUserId());
+        res.put("planTier", updated.getPlanTier());
+        res.put("monthlySystemTokenQuota", updated.getMonthlySystemTokenQuota());
+        res.put("dailySystemTokenQuota", updated.getDailySystemTokenQuota());
+        res.put("bonusSystemTokens", updated.getBonusSystemTokens());
+        res.put("status", updated.getStatus());
+        return Result.success(res);
     }
 
     @GetMapping("/overview")

@@ -3005,9 +3005,20 @@ public class AiServiceImpl implements AiService {
         return result;
     }
 
+    private com.zhiqu.service.billing.UsageMeteringAndBillingService billingService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBillingService(com.zhiqu.service.billing.UsageMeteringAndBillingService billingService) {
+        this.billingService = billingService;
+    }
+
     @Override
     public AiModelConfig resolveModel(Long userId, Long modelConfigId) {
-        return requireModel(userId, modelConfigId);
+        AiModelConfig model = requireModel(userId, modelConfigId);
+        if (billingService != null) {
+            billingService.assertSystemModelQuotaAllowed(userId, model);
+        }
+        return model;
     }
 
     /** 单条存档消息的上限：命令行的回答偶尔很长，但一条消息几十万字只会拖慢网页。 */

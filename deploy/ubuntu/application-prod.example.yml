@@ -117,6 +117,12 @@ app:
       enabled: false
       retention-days: 90
       batch-size: 200
+  billing:
+    free-monthly-system-tokens: 200000
+    free-daily-system-tokens: 50000
+    pro-monthly-system-tokens: 5000000
+    pro-daily-system-tokens: 500000
+    enforce-system-quota: true
   # 服务器上的代码功能（第一百一十六、一百一十七轮）。不碰服务器的磁盘：模型写进这段对话的临时空间，存库，页面上预览、下载。
   # hosted-shell-enabled 先留 false：在这台机器上跑过 verify-hosted-shell.sh 全过了才打开（它会自己改这一行）。
   workspace:

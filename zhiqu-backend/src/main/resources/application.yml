@@ -108,6 +108,12 @@ app:
       enabled: false
       retention-days: 90
       batch-size: 200
+  billing:
+    free-monthly-system-tokens: 200000
+    free-daily-system-tokens: 50000
+    pro-monthly-system-tokens: 5000000
+    pro-daily-system-tokens: 500000
+    enforce-system-quota: true
   rag:
     enabled: ${ZHIQU_RAG_ENABLED:true}
     base-url: ${ZHIQU_RAG_BASE_URL:http://127.0.0.1:8001}

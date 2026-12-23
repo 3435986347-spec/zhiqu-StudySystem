@@ -117,6 +117,12 @@ app:
       enabled: false
       retention-days: 90
       batch-size: 200
+  billing:
+    free-monthly-system-tokens: 200000
+    free-daily-system-tokens: 50000
+    pro-monthly-system-tokens: 5000000
+    pro-daily-system-tokens: 500000
+    enforce-system-quota: true
   # 这里曾有一个 app.push.vapid-public-key（Web Push 公钥）。已移除：
   # 系统没有浏览器推送。提醒只走 PUSHPLUS / WECOM / QQ 三个渠道
   # （见 service/notification/），没有任何代码订阅推送、也没有任何代码发送推送。
