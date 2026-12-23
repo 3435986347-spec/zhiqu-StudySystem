@@ -50,6 +50,8 @@ public class AdminController {
     private final com.zhiqu.rag.RagIndexJobService ragIndexJobService;
     private final RuntimeFlagService runtimeFlagService;
     private final AccessTokenService accessTokenService;
+    private final com.zhiqu.service.ai.ProviderCircuitBreaker providerCircuitBreaker;
+    private final com.zhiqu.service.desktop.DesktopDownloads desktopDownloads;
 
     public AdminController(AdminGuard adminGuard,
                            TrafficMonitorService trafficMonitorService,
@@ -63,6 +65,26 @@ public class AdminController {
                            com.zhiqu.rag.RagIndexJobService ragIndexJobService,
                            RuntimeFlagService runtimeFlagService,
                            AccessTokenService accessTokenService) {
+        this(adminGuard, trafficMonitorService, userMapper, feedbackMapper, runtimeIssueMapper,
+                sharedPlanService, eventService, passwordEncoder, ragAdminService, ragIndexJobService,
+                runtimeFlagService, accessTokenService, null, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AdminController(AdminGuard adminGuard,
+                           TrafficMonitorService trafficMonitorService,
+                           SysUserMapper userMapper,
+                           UserFeedbackMapper feedbackMapper,
+                           RuntimeIssueMapper runtimeIssueMapper,
+                           SharedPlanService sharedPlanService,
+                           SharedPlanEventService eventService,
+                           PasswordEncoder passwordEncoder,
+                           RagAdminService ragAdminService,
+                           com.zhiqu.rag.RagIndexJobService ragIndexJobService,
+                           RuntimeFlagService runtimeFlagService,
+                           AccessTokenService accessTokenService,
+                           com.zhiqu.service.ai.ProviderCircuitBreaker providerCircuitBreaker,
+                           com.zhiqu.service.desktop.DesktopDownloads desktopDownloads) {
         this.adminGuard = adminGuard;
         this.trafficMonitorService = trafficMonitorService;
         this.userMapper = userMapper;
@@ -75,6 +97,23 @@ public class AdminController {
         this.ragIndexJobService = ragIndexJobService;
         this.runtimeFlagService = runtimeFlagService;
         this.accessTokenService = accessTokenService;
+        this.providerCircuitBreaker = providerCircuitBreaker;
+        this.desktopDownloads = desktopDownloads;
+    }
+
+    @GetMapping("/observability")
+    public Result<Map<String, Object>> observability() {
+        requireAdmin();
+        Runtime rt = Runtime.getRuntime();
+        Map<String, Object> jvm = new LinkedHashMap<>();
+        jvm.put("usedHeapMb", (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024));
+        jvm.put("maxHeapMb", rt.maxMemory() / (1024 * 1024));
+        jvm.put("availableProcessors", rt.availableProcessors());
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("jvm", jvm);
+        data.put("providerCircuits", providerCircuitBreaker == null ? Map.of() : providerCircuitBreaker.snapshot());
+        data.put("desktopParity", desktopDownloads == null ? Map.of() : desktopDownloads.parityReport());
+        return Result.success(data);
     }
 
     @GetMapping("/overview")

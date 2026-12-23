@@ -139,6 +139,15 @@ app:
     # Phase 1B 上线后打开、确认旧代次已 PURGED 再关掉。
     dual-delete-window: false
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics,info
+  endpoint:
+    health:
+      show-details: when_authorized
+
 logging:
   file:
     name: C:/zhiqu/logs/zhiqu-backend.log
