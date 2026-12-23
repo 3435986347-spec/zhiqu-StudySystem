@@ -33,6 +33,10 @@ import { ArtifactTools, DesktopTools, DraftTools } from '../tools/drafts.js';
 import { NETWORK_MODES } from '../tools/sandbox.js';
 import { Ui } from '../ui.js';
 import { Inbox } from '../steer.js';
+import { SubAgents, agentLimits } from '../subagents.js';
+import { McpManager } from '../mcp.js';
+
+export const PROTOCOL_VERSION = '1.0';
 
 /** 一行一个 JSON 的两头。send 写给后端；pending 等后端回音 */
 export function createBridge({ input, output }) {
@@ -326,6 +330,22 @@ export async function runHosted(bridge, run, { detectBox = detectSandbox } = {})
   };
   ctx.skills = hostSkills(run, { desktop: Boolean(desktop), userHome: userDir() });
   ctx.skillsText = skillsBlock(ctx.skills);
+  // 桌面本机代码助手对齐 CLI 高阶能力：开放受控子 Agent（并行探索/干活）与可信项目的 MCP 客户端。
+  // 服务器托管空间或纯算上下文占用模式不启动外部进程，保持最小攻击面。
+  const enableDesktopExtras = Boolean(desktop && !run.artifact && run.command !== 'context');
+  if (enableDesktopExtras && run.enableSubagents !== false) {
+    const limits = agentLimits(loadUserConfig().agents);
+    if (limits.enabled) {
+      ctx.agents = new SubAgents({ runTurn, limits });
+    }
+  }
+  const desktopMcpUserDir = typeof run.home === 'string' && run.home ? path.join(run.home, '.zhiqu') : userDir();
+  const desktopMcp = enableDesktopExtras && run.enableMcp !== false
+    ? new McpManager({ root: local.root, userDir: desktopMcpUserDir })
+    : null;
+  if (desktopMcp) {
+    ctx.mcp = desktopMcp;
+  }
   // 远程工具（第九十五轮）：一直给的那几个 + 真的跑过一次命令之后才给的（create_wiki_patch：判过题才许记薄弱点）。工具表每一轮重建，所以随时变
   // 桌面版（第一百二十九轮）没有后端替它挑：开工前问服务器要（和命令行同一份清单，执行的也是那一份），只读档只留读的
   if (!desktop) {
@@ -437,6 +457,9 @@ export async function runHosted(bridge, run, { detectBox = detectSandbox } = {})
       // 开工时带上用户的长期记忆（第一百四十八轮；记忆第 7 步命令行有、桌面宿主原来没有）：和命令行同一个接口、同一段写法（memory.js 的 userMemoryBlock）。
       // 拿不到就没有这一段，不挡开工 —— 包括 403：服务器还没部署新的桌面令牌白名单时就是 403，不能当成令牌失效把这一轮停掉
       ctx.userMemory = await api.get('/api/harness/memory/brief', { signal: controller.signal, timeoutMs: 15_000 }).catch(() => null);
+      if (desktopMcp) {
+        await desktopMcp.start().catch((e) => { ui.note(`（MCP 启动失败，本轮跳过：${e.message}）`); });
+      }
     }
     if (needsFolder) reviewed = `/${command} 要先选一个项目文件夹，现在是生成到产物，没有项目可看。`;
     else if (command === 'review') {
@@ -456,7 +479,9 @@ export async function runHosted(bridge, run, { detectBox = detectSandbox } = {})
     if (typeof bridge.onStop === 'function') bridge.onStop(null);
     if (typeof bridge.onSay === 'function') bridge.onSay(null);
     if (lock && lock.release) lock.release();
-    // 后台命令随这一轮收掉（桌面版：这个进程交完结果就退，留下的就没人管了；后端那一份由后端收）
+    // 后台命令、子 Agent 与 MCP 子进程随这一轮一并收掉，绝不留孤儿进程
+    if (ctx.agents) await ctx.agents.stopAll('host-end').catch(() => {});
+    if (desktopMcp) desktopMcp.close();
     if (desktop && local.jobs) local.jobs.stopAll();
   }
   if (contextOnly) {
