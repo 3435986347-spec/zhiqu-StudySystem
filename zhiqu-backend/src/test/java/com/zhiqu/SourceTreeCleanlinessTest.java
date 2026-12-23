@@ -45,6 +45,9 @@ class SourceTreeCleanlinessTest {
 
     /** 「名字 空格 数字.扩展名」—— iCloud 冲突副本的固定命名。 */
     private static final Pattern CONFLICT_COPY = Pattern.compile(".+ \\d+\\.[A-Za-z0-9]+$");
+    /** 非源码分析/工具缓存目录：严禁误提交进 src/（曾有 44MB graphify-out 缓存落入 src/main/）。 */
+    private static final java.util.Set<String> FORBIDDEN_DIRS = java.util.Set.of(
+            "graphify-out", ".pytest_cache", "__pycache__", "node_modules");
 
     @Test
     void 源码树里不得有iCloud冲突副本() throws IOException {
@@ -66,5 +69,23 @@ class SourceTreeCleanlinessTest {
                         + "它会被原样打进 JAR，以带空格的地址对外提供一份过期的前端外壳，"
                         + "HTML 副本还会带着旧的缓存令牌。直接删掉它们："
                         + "find . -name '* [0-9].*' -not -path './.git/*' -delete");
+    }
+
+    @Test
+    void 源码树里不得混入分析缓存或依赖目录() throws IOException {
+        List<String> forbidden = new ArrayList<>();
+        int dirs = 0;
+        try (Stream<Path> all = Files.walk(SRC)) {
+            for (Path dir : all.filter(Files::isDirectory).sorted().toList()) {
+                dirs++;
+                String name = dir.getFileName().toString();
+                if (FORBIDDEN_DIRS.contains(name)) {
+                    forbidden.add(dir.toString());
+                }
+            }
+        }
+        assertTrue(dirs >= 20, "只扫到 " + dirs + " 个目录 —— 遍历多半坏了");
+        assertEquals(List.of(), forbidden,
+                "src/ 下混入了不应入库的分析缓存或依赖目录（如 graphify-out），会膨胀仓库并污染打包产物");
     }
 }

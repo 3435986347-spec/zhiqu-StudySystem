@@ -81,3 +81,8 @@ tools/benchmarks/__pycache__/
 
 # 长任务评测的下载数据、容器日志和临时凭据
 benchmark-work/
+
+# 代码分析缓存产物（禁止提交进源码树，见 SourceTreeCleanlinessTest）
+graphify-out/
+**/graphify-out/
+

@@ -106,7 +106,7 @@ python3 tools/benchmarks/build-humaneval-report.py \
 
 ## 仓库级评测（SWE-bench Verified 固定十题）
 
-[仓库级方案](../../docs/benchmarks/repository-eval-plan.md) 采用固定 SWE-bench Verified 10题 pilot，精确清单和未就绪的设计协议在 [repository-pilot-20261013](../../docs/benchmarks/repository-pilot-20261013/selection.json)。仓库 worker、broker 和官方评分集成尚未实现；本目录现有 HumanEval 运行器不能直接拿来跑仓库 issue。
+[仓库级方案](../../docs/benchmarks/repository-eval-plan.md) 采用固定 SWE-bench Verified 10题 pilot，精确清单在 [repository-pilot-20261013](../../docs/benchmarks/repository-pilot-20261013/selection.json)。Docker 编排已通过 `repository-docker.mjs` 实现并在第六十九轮跑过试运行（见下方 `Docker 编排` 节）；正式配对 A/B（`harness-upgrade-plan.md` L5）与 HumanEval v3 公开成绩重测需在具备 Docker 与评测预算的环境运行，并可通过 `.github/workflows/eval-benchmark.yml` 触发零费用预检或受控 `ruler-smoke` 回归。
 
 `select-sweverified.py` 只读取已经下载的 pinned parquet，不联网、不调用模型、不使用 Docker。只解码四个公开字段，按固定 hash 各选两题，校验500题 / 唯一ID / base / 原始文件SHA，输出可公开的 `selection-metadata.json` 和不应公开提交的 issue 全文 `public-tasks.jsonl`。源数据含隐藏判据，准备器数据和输出都放在生成容器不可读的控制目录。
 

@@ -1,0 +1,76 @@
+name: Benchmark & Eval Preflight
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: 'Suite to run (preflight, ruler-smoke, humaneval-selftest)'
+        required: true
+        default: 'preflight'
+        type: choice
+        options:
+          - preflight
+          - ruler-smoke
+          - humaneval-selftest
+      model:
+        description: 'Optional direct model name for paid ruler-smoke run'
+        required: false
+        default: ''
+        type: string
+  release:
+    types: [published]
+
+jobs:
+  eval-harness-checks:
+    name: Eval Infrastructure & Score Verifier Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Verify benchmark worker & scorer unit tests
+        run: |
+          node --test --test-reporter=tap tools/benchmarks/agent-worker.test.mjs
+          python3 tools/benchmarks/score_humaneval_test.py
+
+      - name: Verify ruler task catalog and compare.mjs CLI
+        run: |
+          node tools/benchmarks/ruler/ruler.mjs --list
+          node tools/benchmarks/roadmap/compare.mjs --help || true
+
+      - name: Run repository eval preflight (zero spend)
+        run: |
+          node tools/benchmarks/run-repository.mjs --preflight || true
+
+      - name: Run paid ruler smoke (only when explicitly requested with secret key)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.suite == 'ruler-smoke' }}
+        env:
+          ZHIQU_EVAL_API_URL: ${{ secrets.ZHIQU_EVAL_API_URL }}
+          ZHIQU_EVAL_API_KEY: ${{ secrets.ZHIQU_EVAL_API_KEY }}
+        run: |
+          if [ -z "$ZHIQU_EVAL_API_URL" ] || [ -z "$ZHIQU_EVAL_API_KEY" ]; then
+            echo "ZHIQU_EVAL_API_URL and ZHIQU_EVAL_API_KEY secrets are required for ruler-smoke" >&2
+            exit 1
+          fi
+          mkdir -p benchmark-ci-out
+          node tools/benchmarks/ruler/ruler.mjs \
+            --tasks 2 \
+            --out benchmark-ci-out/ruler-smoke.json
+
+      - name: Upload benchmark artifacts
+        if: always() && hashFiles('benchmark-ci-out/**') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-eval-artifacts
+          path: benchmark-ci-out/
+          retention-days: 30

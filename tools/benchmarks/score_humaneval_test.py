@@ -28,7 +28,10 @@ VERDICT = {"task_id": PROBLEM["task_id"], "passed": True, "result": "passed", "s
 
 class ScorerBoundaryTest(unittest.TestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory(prefix="zq-score-test-", dir="/private/tmp")
+        self.directory = tempfile.TemporaryDirectory(
+            prefix="zq-score-test-",
+            dir="/private/tmp" if sys.platform == "darwin" else None,
+        )
         self.addCleanup(self.directory.cleanup)
         self.repo = Path(self.directory.name)
         self.checker = scorer.Checker(self.repo, 3.0, "parent")
