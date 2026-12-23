@@ -1,8 +1,10 @@
 package com.zhiqu.controller;
 
+import com.zhiqu.common.BusinessException;
 import com.zhiqu.common.Result;
 import com.zhiqu.security.SecurityUtils;
 import com.zhiqu.service.share.ShareSnapshotService;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -74,11 +76,27 @@ public class ShareController {
     }
 
     private ResponseEntity<String> renderPublicShareHtml(String token, String passcode) {
-        Map<String, Object> view = shareService.viewPublic(token, passcode);
+        Map<String, Object> view;
+        String errorNotice = null;
+        HttpStatus status = HttpStatus.OK;
+        try {
+            view = shareService.viewPublic(token, passcode);
+        } catch (BusinessException ex) {
+            if (passcode != null && ex.getMessage() != null && ex.getMessage().contains("口令")) {
+                view = shareService.viewPublic(token, null);
+                errorNotice = ex.getMessage();
+                status = HttpStatus.FORBIDDEN;
+            } else {
+                throw ex;
+            }
+        }
         String title = HtmlUtils.htmlEscape(String.valueOf(view.getOrDefault("title", "知趣分享")));
         boolean locked = Boolean.TRUE.equals(view.get("passcodeRequired"));
+        String errHtml = errorNotice == null ? ""
+                : "<p class=\"zq-share-err\" role=\"alert\">" + HtmlUtils.htmlEscape(errorNotice) + "</p>";
         String bodyHtml = locked
                 ? "<form method=\"post\" class=\"zq-share-gate\"><label for=\"zq-sh-code\">该内容受口令保护，请输入访问口令：</label>"
+                + errHtml
                 + "<div class=\"zq-share-gate-row\"><input id=\"zq-sh-code\" name=\"passcode\" type=\"password\" class=\"zq-input\" required autofocus>"
                 + "<button type=\"submit\" class=\"zq-btn\">解锁查看</button></div></form>"
                 : "<article class=\"zq-md\">" + renderSafeMarkdown(String.valueOf(view.getOrDefault("contentMarkdown", ""))) + "</article>";
@@ -95,13 +113,14 @@ public class ShareController {
                 + ".zq-pub-meta{color:var(--zq-text3);font-size:var(--zq-fs-xs);}"
                 + ".zq-share-gate{display:flex;flex-direction:column;gap:12px;}"
                 + ".zq-share-gate-row{display:flex;gap:10px;max-width:380px;}"
+                + ".zq-share-err{margin:0;color:var(--zq-danger);font-size:var(--zq-fs-sm);}"
                 + ".zq-pub-foot{margin-top:24px;text-align:center;color:var(--zq-text3);font-size:var(--zq-fs-xs);}"
                 + ".zq-pub-foot a{color:var(--zq-text2);text-decoration:none;}</style>"
                 + "</head><body><main class=\"zq-pub-shell\"><section class=\"zq-pub-card\">"
                 + "<header class=\"zq-pub-head\"><h1>" + title + "</h1><div class=\"zq-pub-meta\">只读内容快照 · 知趣·象限 AI 办公助手</div></header>"
                 + bodyHtml
                 + "</section><footer class=\"zq-pub-foot\"><a href=\"/\">由 知趣·象限 AI 办公助手 生成 · 免费开始使用</a></footer></main></body></html>";
-        return ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body(html);
+        return ResponseEntity.status(status).contentType(MediaType.TEXT_HTML).body(html);
     }
 
     private static String renderSafeMarkdown(String md) {

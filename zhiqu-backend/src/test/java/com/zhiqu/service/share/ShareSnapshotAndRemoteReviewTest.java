@@ -79,10 +79,17 @@ class ShareSnapshotAndRemoteReviewTest {
         assertTrue(String.valueOf(unlocked.get("contentMarkdown")).contains("重点目标"));
         verify(jdbc).update(eq("UPDATE share_snapshot SET view_count = view_count + 1 WHERE id = ?"), eq(77L));
 
-        // 服务端 HTML 含 OpenGraph 标签
+        // 服务端 HTML 含 OpenGraph 标签；错口令返回 403 提示页而非 JSON，且不泄露正文
         ShareController controller = new ShareController(service);
-        ResponseEntity<String> html = controller.viewPublicHtml(token, "8899");
-        assertTrue(html.getBody().contains("og:title") && html.getBody().contains("知趣·象限 AI 办公助手"));
+        ResponseEntity<String> wrong = controller.unlockPublicHtml(token, "0000");
+        assertEquals(403, wrong.getStatusCode().value());
+        assertTrue(wrong.getBody().contains("口令") && !wrong.getBody().contains("重点目标"));
+
+        ResponseEntity<String> html = controller.unlockPublicHtml(token, "8899");
+        assertEquals(200, html.getStatusCode().value());
+        assertTrue(html.getBody().contains("og:title")
+                && html.getBody().contains("知趣·象限 AI 办公助手")
+                && html.getBody().contains("<h1>重点目标</h1>"));
 
         // 撤销后不可访问
         dbRow.put("revoked_at", clock.now());
