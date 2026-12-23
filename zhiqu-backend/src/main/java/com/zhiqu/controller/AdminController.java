@@ -53,10 +53,16 @@ public class AdminController {
     private final com.zhiqu.service.ai.ProviderCircuitBreaker providerCircuitBreaker;
     private final com.zhiqu.service.desktop.DesktopDownloads desktopDownloads;
     private com.zhiqu.service.billing.UsageMeteringAndBillingService billingService;
+    private com.zhiqu.service.analytics.ProductFunnelService funnelService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setBillingService(com.zhiqu.service.billing.UsageMeteringAndBillingService billingService) {
         this.billingService = billingService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setFunnelService(com.zhiqu.service.analytics.ProductFunnelService funnelService) {
+        this.funnelService = funnelService;
     }
 
     public AdminController(AdminGuard adminGuard,
@@ -120,6 +126,15 @@ public class AdminController {
         data.put("providerCircuits", providerCircuitBreaker == null ? Map.of() : providerCircuitBreaker.snapshot());
         data.put("desktopParity", desktopDownloads == null ? Map.of() : desktopDownloads.parityReport());
         return Result.success(data);
+    }
+
+    @GetMapping("/funnel")
+    public Result<Map<String, Object>> funnel(@RequestParam(defaultValue = "30") int days) {
+        requireAdmin();
+        if (funnelService == null) {
+            return Result.success(Map.of("days", days, "uniqueActorsByStage", Map.of()));
+        }
+        return Result.success(funnelService.report(days));
     }
 
     @PutMapping("/users/{id}/entitlement")

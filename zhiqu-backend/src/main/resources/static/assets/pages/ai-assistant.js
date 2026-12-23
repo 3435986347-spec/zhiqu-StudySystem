@@ -61,9 +61,12 @@ async function bootAiAssistant() {
   var newNbBtn = $('#zq-new-notebook');
   if (newNbBtn) newNbBtn.onclick = function () { startFreshChat(); };
   bindTitleEdit();
-  // 从别的页带着一句话过来（?ask=…，看板上的「让 AI 排一下今天」，第二十七轮）：填进输入框、不直接发 —— 和空白时的示例一个规矩。
+  // 从别的页带着一句话过来（?ask=…，看板上的「让 AI 排一下今天」或落地页首问）：填进输入框、不直接发 —— 和空白时的示例一个规矩。
   // 放在最后：上面载入 Notebook 时会换回这个 Notebook 存着的草稿，先填就被盖掉了。
   var ask = new URLSearchParams(location.search).get('ask');
+  if (!ask) {
+    try { ask = sessionStorage.getItem('zq.pendingAsk'); if (ask) sessionStorage.removeItem('zq.pendingAsk'); } catch (e) { ask = ''; }
+  }
   if (ask && draft) {
     draft.value = ask.slice(0, 500);
     draft.dispatchEvent(new Event('input', { bubbles: true }));

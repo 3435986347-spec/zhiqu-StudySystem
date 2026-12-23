@@ -114,6 +114,12 @@ app:
     pro-monthly-system-tokens: 5000000
     pro-daily-system-tokens: 500000
     enforce-system-quota: true
+  auth:
+    challenge-enabled: false
+    reset-ttl-minutes: 15
+    oauth:
+      github-client-id: ${ZHIQU_OAUTH_GITHUB_CLIENT_ID:}
+      feishu-app-id: ${ZHIQU_OAUTH_FEISHU_APP_ID:}
   rag:
     enabled: ${ZHIQU_RAG_ENABLED:true}
     base-url: ${ZHIQU_RAG_BASE_URL:http://127.0.0.1:8001}

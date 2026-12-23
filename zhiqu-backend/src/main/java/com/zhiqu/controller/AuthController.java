@@ -24,12 +24,18 @@ public class AuthController {
     private final JwtUtils jwtUtils;
     private final AuthCookies cookies;
     private final BusinessClock clock;
+    private com.zhiqu.service.auth.AuthLifecycleService lifecycleService;
 
     public AuthController(AuthService authService, JwtUtils jwtUtils, AuthCookies cookies, BusinessClock clock) {
         this.authService = authService;
         this.jwtUtils = jwtUtils;
         this.cookies = cookies;
         this.clock = clock;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setLifecycleService(com.zhiqu.service.auth.AuthLifecycleService lifecycleService) {
+        this.lifecycleService = lifecycleService;
     }
 
     @PostMapping("/register")
@@ -60,6 +66,42 @@ public class AuthController {
         Map<String, Object> data = new LinkedHashMap<>(authService.info(SecurityUtils.getCurrentUserId()));
         data.put("clock", clockInfo());
         return Result.success(data);
+    }
+
+    @PostMapping("/password-reset/request")
+    public Result<Map<String, Object>> requestPasswordReset(@RequestBody Map<String, Object> body) {
+        String account = body.get("account") == null ? "" : String.valueOf(body.get("account"));
+        return Result.success(requireLifecycle().requestPasswordReset(account));
+    }
+
+    @PostMapping("/password-reset/confirm")
+    public Result<Map<String, Object>> confirmPasswordReset(@RequestBody Map<String, Object> body) {
+        String token = body.get("token") == null ? "" : String.valueOf(body.get("token"));
+        String newPassword = body.get("newPassword") == null ? "" : String.valueOf(body.get("newPassword"));
+        return Result.success(requireLifecycle().confirmPasswordReset(token, newPassword));
+    }
+
+    @GetMapping("/oauth/providers")
+    public Result<java.util.List<Map<String, Object>>> oauthProviders() {
+        return Result.success(requireLifecycle().enabledOAuthProviders());
+    }
+
+    @GetMapping("/oauth/{provider}/authorize")
+    public Result<Map<String, Object>> oauthAuthorize(@PathVariable String provider,
+                                                      @RequestParam String redirectUri) {
+        return Result.success(requireLifecycle().createOAuthAuthorizeUrl(provider, redirectUri));
+    }
+
+    @GetMapping("/challenge")
+    public Result<Map<String, Object>> challenge() {
+        return Result.success(requireLifecycle().issueChallenge());
+    }
+
+    private com.zhiqu.service.auth.AuthLifecycleService requireLifecycle() {
+        if (lifecycleService == null) {
+            throw new com.zhiqu.common.BusinessException("账号增强服务未就绪");
+        }
+        return lifecycleService;
     }
 
     /**

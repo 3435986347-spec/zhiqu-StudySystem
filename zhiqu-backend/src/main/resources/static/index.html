@@ -524,10 +524,16 @@
         } else { select(); done('已选中'); }
       };
     })();
-    /* 结尾那个输入框：还没登录，回车等于点「开始」（登录弹窗由 zhiqu-api.js 接管） */
+    /* 结尾那个输入框：记下首问并切到登录/注册（登录后进入 AI 助手自动带入输入框） */
     (function(){
       var f=document.getElementById('zq-ask-form'); if(!f) return;
-      f.addEventListener('submit', function(e){ e.preventDefault(); var b=f.querySelector('[data-auth]'); if(b) b.click(); });
+      f.addEventListener('submit', function(e){
+        e.preventDefault();
+        var input=document.getElementById('zq-ask-input');
+        var q=input && input.value ? input.value.trim().slice(0, 500) : '';
+        if(q){ try{ sessionStorage.setItem('zq.pendingAsk', q); }catch(err){} }
+        var b=f.querySelector('[data-auth]'); if(b) b.click();
+      });
     })();
   </script>
   <script src="assets/zhiqu-ui.js?v=20261214-r307"></script>

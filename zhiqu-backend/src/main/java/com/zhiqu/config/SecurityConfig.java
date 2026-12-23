@@ -33,6 +33,7 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                         .requestMatchers(
                                 "/api/auth/**",
+                                "/api/analytics/event",
                                 // 设备码登录：命令行此时还没有任何凭据；deviceCode 本身就是凭据
                                 "/api/harness/device/start",
                                 "/api/harness/device/poll",
