@@ -36,6 +36,8 @@ async function bootAiAssistant() {
   if (stopBtn) stopBtn.onclick = function () { stopDesktopTurn(); };
   bindDecisionPanel();
   bindFilesToggle();
+  var remoteBtn = $('#zq-remote-review-btn');
+  if (remoteBtn) remoteBtn.onclick = openRemoteReviewModal;
   if (draft) {
     if (inDesktop()) draft.placeholder = '输入 / 查看命令';
     state.chatDraft = keepDraft(draft, chatDraftKey, growDraft);
@@ -79,6 +81,56 @@ async function bootAiAssistant() {
   }
 }
 
+
+function openRemoteReviewModal() {
+  openModal({
+    title: '跨设备只读项目审阅',
+    width: '640px',
+    bodyHtml: '<div class="zq-remote-box"><p class="zq-share-note">查看你在桌面端打开的本机项目进度与待审批草稿（只读，不触碰本机磁盘）。</p><div id="zq-remote-list" class="zq-remote-list">正在加载…</div><div id="zq-remote-detail" class="zq-remote-detail" hidden></div></div>',
+    onMount: function (body) {
+      var listEl = body.querySelector('#zq-remote-list'), detailEl = body.querySelector('#zq-remote-detail');
+      api.get('/ai/remote-review/notebooks').then(function (rows) {
+        var list = Array.isArray(rows) ? rows : [];
+        if (!list.length) {
+          listEl.innerHTML = empty('暂无跨设备桌面项目记录');
+          return;
+        }
+        listEl.innerHTML = list.map(function (nb) {
+          return '<button type="button" class="zq-remote-item" data-remote-nb="' + esc(nb.id) + '">'
+            + '<strong>' + esc(nb.title || '未命名项目') + '</strong>'
+            + '<span class="zq-mono">' + esc(nb.folderPath || '') + '</span></button>';
+        }).join('');
+        $all('[data-remote-nb]', listEl).forEach(function (btn) {
+          btn.onclick = function () {
+            var id = btn.getAttribute('data-remote-nb');
+            detailEl.hidden = false;
+            detailEl.textContent = '正在加载草稿…';
+            api.get('/ai/remote-review/notebooks/' + encodeURIComponent(id)).then(function (data) {
+              var draftsList = (data && data.pendingDrafts) || [];
+              if (!draftsList.length) {
+                detailEl.innerHTML = '<p class="zq-share-note">该项目当前没有待审批的草稿。</p>';
+                return;
+              }
+              detailEl.innerHTML = draftsList.map(function (d) {
+                return '<div class="zq-remote-draft"><div><strong>' + esc(d.title || '待确认草稿') + '</strong><span>' + esc(d.artifactType || 'DRAFT') + '</span></div>'
+                  + '<button type="button" class="zq-btn zq-btn-xs" data-remote-confirm="' + esc(d.id) + '">一键确认落地</button></div>';
+              }).join('');
+              $all('[data-remote-confirm]', detailEl).forEach(function (cb) {
+                cb.onclick = function () {
+                  safe('确认草稿', async function () {
+                    await api.post('/ai/artifacts/' + encodeURIComponent(cb.getAttribute('data-remote-confirm')) + '/confirm', {});
+                    toast('草稿已确认落地');
+                    btn.click();
+                  });
+                };
+              });
+            }).catch(function (e) { detailEl.textContent = (e && e.message) || '加载失败'; });
+          };
+        });
+      }).catch(function (e) { listEl.textContent = (e && e.message) || '加载失败'; });
+    }
+  });
+}
 
 function chooseAiFiles(cb) {
   // 没有 Notebook 也让选：上传时 ensureAiNotebook 会替用户建一个（2026-10-03 走主流程：原来这里只说「请先新建」）

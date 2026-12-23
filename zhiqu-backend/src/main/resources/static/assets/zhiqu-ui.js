@@ -146,7 +146,17 @@
     'file-plus': '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M9 15h6"/><path d="M12 18v-6"/>',
     'brain': '<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M12 5v13"/>',
     // 参考计划的点赞（第五十七轮；原来是两个心形字符）
-    'heart': '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>'
+    'heart': '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+    // 商业化与多视图图标：只读分享、会员权益、四象限矩阵、列表、快捷预设、跨端审阅、安全锁、外链
+    'share-2': '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>',
+    'crown': '<path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"/><path d="M5 21h14"/>',
+    'layout-grid': '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
+    'list': '<line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/>',
+    'key': '<path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/>',
+    'zap': '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+    'lock': '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    'external-link': '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+    'smartphone': '<rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/>'
   };
   function icon(name){
     var body = ICONS[name];
@@ -262,6 +272,37 @@
         try { sessionStorage.setItem('zq.navScroll', String(nav.scrollTop)); } catch (e) {}
       });
     }
+    buildMobileBar(host);
+  }
+
+  function buildMobileBar(sideHost) {
+    var app = document.querySelector('.zq-app');
+    if (!app || document.getElementById('zq-mobile-bar')) return;
+    var cur = curFile();
+    var primary = [
+      ['ai-assistant.html', 'AI 助手', 'sparkles'],
+      ['dashboard.html', '看板', 'layout-dashboard'],
+      ['tasks.html', '任务', 'list-checks'],
+      ['knowledge-wiki.html', 'Wiki', 'book-open']
+    ];
+    var bar = document.createElement('nav');
+    bar.id = 'zq-mobile-bar';
+    bar.className = 'zq-mobile-bar';
+    bar.setAttribute('aria-label', '底部导航');
+    bar.innerHTML = primary.map(function (it) {
+      return '<a href="' + it[0] + '"' + (it[0] === cur ? ' aria-current="page"' : '') + '>'
+        + '<span class="zq-ic">' + icon(it[2]) + '</span><span>' + it[1] + '</span></a>';
+    }).join('')
+      + '<button type="button" data-zq-mobile-more aria-label="展开更多菜单"><span class="zq-ic">' + icon('more-horizontal') + '</span><span>更多</span></button>';
+    app.appendChild(bar);
+    var moreBtn = bar.querySelector('[data-zq-mobile-more]');
+    if (moreBtn) {
+      moreBtn.onclick = function (e) {
+        e.stopPropagation();
+        var open = sideHost && sideHost.classList.contains('is-collapsed');
+        applySideCollapsed(!open);
+      };
+    }
   }
 
   // ── 主题切换弹层 ──
@@ -308,7 +349,8 @@
     // 头像菜单的顶上一行（openUserMenu）从这里读
     box.dataset.name = name;
     box.dataset.account = u.account || '';
-    box.innerHTML = '<div class="zq-avatar">' + avatar + '</div><div class="zq-user-text"><div class="zq-user-name">' + escHtml(name) + '</div><div class="zq-user-role">' + escHtml(u.admin ? '管理员' : '普通用户') + '</div></div>';
+    var tier = u.planTier ? ' · ' + String(u.planTier).toUpperCase() : '';
+    box.innerHTML = '<div class="zq-avatar">' + avatar + '</div><div class="zq-user-text"><div class="zq-user-name">' + escHtml(name) + '</div><div class="zq-user-role">' + escHtml((u.admin ? '管理员' : '普通用户') + tier) + '</div></div>';
   }
   function rememberUser(u){
     var t = currentToken();
@@ -343,7 +385,9 @@
     var cur=curFile();
     menu=document.createElement('div'); menu.className='zq-user-menu'; menu.setAttribute('role','menu'); menu.setAttribute('aria-label','账号菜单');
     var h='<div class="zq-user-menu-head"><strong>'+escHtml(btn.dataset.name||'')+'</strong><span>'+escHtml(btn.dataset.account||'')+'</span></div>'
-      + menuLink('#settings/profile','settings','设置') + menuLink('#achievements','award','成就')
+      + menuLink('#settings/profile','settings','设置')
+      + menuLink('#settings/billing','crown','套餐与用量')
+      + menuLink('#achievements','award','成就')
       + menuLink(NAV.data[0][0], NAV.data[0][2], NAV.data[0][1], cur===NAV.data[0][0])
       + '<button type="button" role="menuitem" data-zq-theme><span class="zq-ic">'+icon('contrast')+'</span><span>界面风格</span><span class="zq-user-menu-note">'+nameOf(THEMES,readTheme())+' · '+nameOf(ACCENTS,readAccent())+'</span></button>'
       // 下载桌面版（第八十二轮）：已经在桌面应用里就不给

@@ -19,7 +19,7 @@ if (!verifyPath) throw new Error('缺第二个参数：服务器给命令行的 
 
   // 分栏
   const tabs = m.SETTINGS_TABS.map((t) => t[0]);
-  judge('五栏：个人资料、AI 模型、提醒、命令行、账号与安全', JSON.stringify(tabs) === JSON.stringify(['profile', 'models', 'reminders', 'cli', 'security']), tabs);
+  judge('六栏：个人资料、套餐与用量、AI 模型、提醒、命令行、账号与安全', JSON.stringify(tabs) === JSON.stringify(['profile', 'billing', 'models', 'reminders', 'cli', 'security']), tabs);
   for (const t of tabs) judge('#settings/' + t + ' 打开那一栏', p('#settings/' + t).kind === 'settings' && p('#settings/' + t).tab === t, p('#settings/' + t));
   judge('#settings 没写哪一栏 → 第一栏', p('#settings').tab === 'profile', p('#settings'));
   judge('认不出的栏 → 第一栏（不是什么都不开）', p('#settings/nope').tab === 'profile', p('#settings/nope'));
@@ -78,8 +78,8 @@ if (!verifyPath) throw new Error('缺第二个参数：服务器给命令行的 
   judge('开关关上：aria-checked="false"', sw.attrs['aria-checked'] === 'false', sw.attrs);
 
   // 分栏的键盘：← ↑ 上一栏、→ ↓ 下一栏、到头绕回、Home / End，别的键不管
-  judge('→ / ↓ 下一栏', m.tabAfterKey('ArrowRight', 'profile') === 'models' && m.tabAfterKey('ArrowDown', 'models') === 'reminders');
-  judge('← / ↑ 上一栏', m.tabAfterKey('ArrowLeft', 'models') === 'profile' && m.tabAfterKey('ArrowUp', 'reminders') === 'models');
+  judge('→ / ↓ 下一栏', m.tabAfterKey('ArrowRight', 'profile') === 'billing' && m.tabAfterKey('ArrowDown', 'models') === 'reminders');
+  judge('← / ↑ 上一栏', m.tabAfterKey('ArrowLeft', 'billing') === 'profile' && m.tabAfterKey('ArrowUp', 'reminders') === 'models');
   judge('到头绕回去', m.tabAfterKey('ArrowRight', 'security') === 'profile' && m.tabAfterKey('ArrowLeft', 'profile') === 'security',
     [m.tabAfterKey('ArrowRight', 'security'), m.tabAfterKey('ArrowLeft', 'profile')]);
   judge('Home / End', m.tabAfterKey('Home', 'cli') === 'profile' && m.tabAfterKey('End', 'models') === 'security');

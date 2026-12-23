@@ -12,7 +12,7 @@ export function bind(sh) {
 
 export const boots = { 'knowledge-wiki.html': (sh) => { bind(sh); return bootKnowledge(); } };
 
-var WIKI_TYPE_MAP = { 目标: 'GOAL', 计划: 'PROJECT', 偏好: 'PREFERENCE', 薄弱点: 'WEAKNESS', 资料: 'RESOURCE', 对话摘要: 'MEMORY', index: 'INDEX', 规则: 'SCHEMA', log: 'LOG' };
+var WIKI_TYPE_MAP = { 目标: 'GOAL', 计划: 'PROJECT', 偏好: 'PREFERENCE', 薄弱点: 'WEAKNESS', 复盘要点: 'WEAKNESS', 资料: 'RESOURCE', 对话摘要: 'MEMORY', index: 'INDEX', 目录索引: 'INDEX', 规则: 'SCHEMA', log: 'LOG', 日志: 'LOG' };
 async function bootKnowledge() {
   state.wikiPages = flattenKnowledge((await api.get('/knowledge/document-tree')) || []);
   state.wikiCur = state.wikiPages[0] || null;
@@ -20,14 +20,16 @@ async function bootKnowledge() {
   var header = $('.zq-main header') || $('header');
   (header ? $all('button', header) : []).forEach(function (b) {
     var t = b.textContent;
+    var closeMore = function () { var d = b.closest && b.closest('details'); if (d) d.open = false; };
     if (/新建知识页/.test(t)) b.onclick = createWikiPage;
-    else if (/导入来源/.test(t)) b.onclick = importWikiSource;
-    else if (/导入知识库/.test(t)) b.onclick = importWikiVault;
-    else if (b.id === 'zq-wiki-attachments') b.onclick = showWikiAttachments;
-    else if (/来源记录/.test(t)) b.onclick = function () { return showWikiSources(); };
-    else if (/健康检查/.test(t)) b.onclick = runWikiLint;
-    else if (/图谱/.test(t)) b.onclick = showWikiGraph;
-    else if (/导出/.test(t)) b.onclick = exportWikiMarkdown;
+    else if (b.id === 'zq-wiki-share') b.onclick = openWikiShareModal;
+    else if (/导入来源/.test(t)) b.onclick = function () { closeMore(); importWikiSource(); };
+    else if (/导入知识库/.test(t)) b.onclick = function () { closeMore(); importWikiVault(); };
+    else if (b.id === 'zq-wiki-attachments') b.onclick = function () { closeMore(); showWikiAttachments(); };
+    else if (/来源记录/.test(t)) b.onclick = function () { closeMore(); return showWikiSources(); };
+    else if (/健康检查/.test(t)) b.onclick = function () { closeMore(); runWikiLint(); };
+    else if (/图谱/.test(t)) b.onclick = function () { closeMore(); showWikiGraph(); };
+    else if (/导出/.test(t)) b.onclick = function () { closeMore(); exportWikiMarkdown(); };
     else if (/待合入变更/.test(t)) { b.id = 'zq-patch-btn'; b.textContent = '待合入变更'; b.onclick = showWikiPatchSets; }
   });
   refreshWikiPatchBadge();
@@ -49,6 +51,77 @@ async function bootKnowledge() {
   }
   if (state.wikiCur) paintWikiDoc(state.wikiCur);
   else paintWikiTabs();
+}
+
+function openWikiShareModal() {
+  var cur = state.wikiCur;
+  if (!cur) return toast('请先打开一篇知识页再分享', 'error');
+  var title = cur.title || '未命名知识页';
+  var content = cur.content || ($('#zq-doc') ? $('#zq-doc').innerText : '') || '';
+  if (!content.trim()) return toast('当前知识页正文为空，暂时无法分享', 'error');
+  openModal({
+    title: '分享只读快照：' + title,
+    width: '560px',
+    bodyHtml: '<div class="zq-share-box">'
+      + '<p class="zq-share-note">生成与主库隔离的只读快照链接，可设访问口令与有效期，随时撤销。</p>'
+      + '<div class="zq-set-grid zq-phone-1col">'
+      + '<div class="zq-field"><label class="zq-label" for="zq-sh-pass">访问口令（可选）</label><input id="zq-sh-pass" class="zq-input" placeholder="留空则任何人凭链接只读"></div>'
+      + '<div class="zq-field"><label class="zq-label" for="zq-sh-days">有效期（天）</label><select id="zq-sh-days" class="zq-select"><option value="7">7 天</option><option value="30">30 天</option><option value="90">90 天</option><option value="0">长期有效</option></select></div>'
+      + '</div>'
+      + '<div class="zq-share-acts"><button type="button" class="zq-btn" id="zq-sh-create">' + icon('share-2') + '生成只读链接</button></div>'
+      + '<div id="zq-sh-result" class="zq-share-res" hidden></div>'
+      + '<div id="zq-sh-mine" class="zq-share-mine"></div>'
+      + '</div>',
+    onMount: function (body) {
+      var resEl = body.querySelector('#zq-sh-result'), mineEl = body.querySelector('#zq-sh-mine');
+      function loadMine() {
+        api.get('/shares').then(function (rows) {
+          var list = (Array.isArray(rows) ? rows : []).filter(function (r) { return !r.revokedAt; }).slice(0, 6);
+          if (!list.length) { mineEl.innerHTML = ''; return; }
+          mineEl.innerHTML = '<h4 class="zq-share-sub">我已创建的分享</h4>' + list.map(function (r) {
+            var full = location.origin + '/s/' + encodeURIComponent(r.token);
+            return '<div class="zq-share-row"><a href="' + esc(full) + '" target="_blank" rel="noopener noreferrer">' + esc(r.title) + '</a>'
+              + '<span class="zq-num">' + esc(r.viewCount || 0) + ' 次浏览</span>'
+              + '<button type="button" class="zq-btn-ghost zq-btn-xs" data-sh-revoke="' + esc(r.token) + '">撤销</button></div>';
+          }).join('');
+          $all('[data-sh-revoke]', mineEl).forEach(function (btn) {
+            btn.onclick = function () {
+              safe('撤销分享', async function () {
+                await api.del('/shares/' + encodeURIComponent(btn.getAttribute('data-sh-revoke')));
+                toast('已撤销该分享链接');
+                loadMine();
+              });
+            };
+          });
+        }).catch(function () {});
+      }
+      loadMine();
+      body.querySelector('#zq-sh-create').onclick = function () {
+        var pass = (body.querySelector('#zq-sh-pass').value || '').trim();
+        var days = Number(body.querySelector('#zq-sh-days').value || 0);
+        safe('生成只读分享', async function () {
+          var created = await api.post('/shares', {
+            resourceType: 'WIKI_PAGE',
+            resourceId: cur.id || null,
+            title: title,
+            contentMarkdown: content,
+            passcode: pass || null,
+            expiresInDays: days > 0 ? days : null
+          });
+          var url = location.origin + (created.shareUrl || ('/s/' + created.token));
+          resEl.innerHTML = '<div class="zq-share-link"><code class="zq-mono">' + esc(url) + '</code>'
+            + '<button type="button" class="zq-btn-ghost zq-btn-xs" id="zq-sh-copy">' + icon('copy') + '复制</button></div>';
+          resEl.hidden = false;
+          resEl.querySelector('#zq-sh-copy').onclick = function () {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(url).then(function () { toast('链接已复制'); });
+            } else { toast(url); }
+          };
+          loadMine();
+        });
+      };
+    }
+  });
 }
 /**
  * 顶上那排查看类按钮（附件、来源记录、待合入变更、健康检查、图谱）和来源详情：点下去当帧就开弹窗、写「正在加载…」，

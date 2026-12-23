@@ -6,11 +6,11 @@
   <title>知趣·象限 · AI 办公助手</title>
   <script>(function(){try{var h=document.documentElement,t=localStorage.getItem('zq.theme'),d=t==='dark'||(t!=='light'&&!!window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);h.setAttribute('data-zq-mode',d?'dark':'light');h.setAttribute('data-zq-accent',localStorage.getItem('zq.accent')==='gold'?'gold':'mono');}catch(e){}})();</script>
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="icon" type="image/png" href="assets/icons/icon-192.png?v=20261223-r308" sizes="192x192">
-  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=20261223-r308">
-  <link rel="manifest" href="manifest.json?v=20261223-r308">
+  <link rel="icon" type="image/png" href="assets/icons/icon-192.png?v=20261223-r309" sizes="192x192">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=20261223-r309">
+  <link rel="manifest" href="manifest.json?v=20261223-r309">
   <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0B0B0C" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="assets/zhiqu-ui.css?v=20261223-r308">
+  <link rel="stylesheet" href="assets/zhiqu-ui.css?v=20261223-r309">
   <style>
     /* 落地页的版式照 Claude 首页（用户 2026-12-06）：顶栏 → 首屏（大标题 + 周围一圈小截图卡片）→ 三栏编号 →
        「让知趣替你干活」场景页签 → 一整天时间线 → 「换一种方式工作」→ 角色 / 任务那一句 → 命令行区 → 常见问题 → 结尾提问 → 页脚。
@@ -40,15 +40,46 @@
     .zq-hcard-shot img{display:block;width:100%;height:100%;object-fit:cover;object-position:top left;}
     .zq-hcard figcaption{color:var(--zq-text3);font-size:var(--zq-fs-xs);line-height:1.4;}
     html[data-zq-mode="dark"] .zq-shot-light,html:not([data-zq-mode="dark"]) .zq-shot-dark{display:none;}
-    /* 宽屏才把卡片散到两侧：位置按视口算（离屏幕边 24 / 104 像素），不会随容器宽度跑到屏幕外 */
+    /* 宽屏才把卡片散到两侧：允许悬停抬升与点击放大预览，让访客看清真实界面细节 */
+    .zq-hcard{cursor:pointer;transition:transform .2s ease;}
+    .zq-hcard:hover{transform:translateY(-3px);}
+    .zq-hcard-shot{transition:border-color .2s ease,box-shadow .2s ease;}
+    .zq-hcard:hover .zq-hcard-shot{border-color:var(--zq-tint-strong);}
     @media (min-width:1240px){
       .zq-hero-cards{position:absolute;inset:0;display:block;margin:0;pointer-events:none;}
-      .zq-hcard{position:absolute;width:186px;}
+      .zq-hcard{position:absolute;width:186px;pointer-events:auto;}
       .zq-hcard-1{left:calc(50% - 50vw + 24px);top:64px;}
       .zq-hcard-2{left:calc(50% - 50vw + 104px);top:268px;}
       .zq-hcard-3{right:calc(50% - 50vw + 24px);top:96px;}
       .zq-hcard-4{right:calc(50% - 50vw + 104px);top:300px;}
     }
+    .zq-shot-zoom{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,0,.68);backdrop-filter:blur(4px);}
+    .zq-shot-zoom[hidden]{display:none;}
+    .zq-shot-zoom-in{position:relative;max-width:min(1040px,96vw);width:100%;border:1px solid var(--zq-border);border-radius:var(--zq-rl);background:var(--zq-card);padding:14px;box-shadow:var(--zq-sh2);}
+    .zq-shot-zoom-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;font-size:var(--zq-fs-sm);color:var(--zq-text2);}
+    .zq-shot-zoom-in img{display:block;width:100%;height:auto;border-radius:var(--zq-rm);border:1px solid var(--zq-border-soft);}
+    .zq-trust-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;padding:24px 0;}
+    .zq-trust-item{display:flex;align-items:flex-start;gap:10px;padding:14px 16px;border:1px solid var(--zq-border-soft);border-radius:var(--zq-rm);background:var(--zq-card);}
+    .zq-trust-item .zq-icon{width:16px;height:16px;flex:none;margin-top:2px;color:var(--zq-text2);}
+    .zq-trust-item strong{display:block;font-size:var(--zq-fs-sm);font-weight:var(--zq-fw-medium);margin-bottom:2px;}
+    .zq-trust-item span{display:block;font-size:var(--zq-fs-xs);color:var(--zq-text2);line-height:1.5;}
+    .zq-pricing-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:stretch;}
+    .zq-price-card{display:flex;flex-direction:column;gap:16px;padding:28px 24px;border:1px solid var(--zq-border);border-radius:var(--zq-rl);background:var(--zq-card);}
+    .zq-price-card.is-featured{border-color:var(--zq-primary);box-shadow:var(--zq-sh2);}
+    .zq-price-head{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+    .zq-price-head h3{margin:0;font-size:var(--zq-fs-lg);font-weight:var(--zq-fw-medium);}
+    .zq-price-tag{padding:2px 8px;border-radius:999px;background:var(--zq-tint);color:var(--zq-text);font-size:var(--zq-fs-2xs);}
+    .zq-price-val{display:flex;align-items:baseline;gap:4px;}
+    .zq-price-val strong{font-size:var(--zq-fs-2xl);font-weight:var(--zq-fw-medium);font-variant-numeric:tabular-nums;}
+    .zq-price-val span{color:var(--zq-text3);font-size:var(--zq-fs-xs);}
+    .zq-price-desc{margin:0;color:var(--zq-text2);font-size:var(--zq-fs-sm);line-height:1.6;}
+    .zq-price-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px;flex:1;font-size:var(--zq-fs-sm);color:var(--zq-text2);}
+    .zq-price-list li{display:flex;align-items:flex-start;gap:8px;line-height:1.55;}
+    .zq-price-list .zq-icon{width:15px;height:15px;flex:none;margin-top:3px;color:var(--zq-text);}
+    .zq-pick button{width:100%;text-align:left;padding:8px 12px;border:1px solid var(--zq-border-soft);border-radius:var(--zq-rm);background:transparent;color:var(--zq-text2);font:var(--zq-fw-regular) var(--zq-fs-sm)/1.5 var(--zq-fontBody);cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease;}
+    .zq-pick button:hover{color:var(--zq-text);background:var(--zq-card-soft);}
+    .zq-pick button.on{border-color:var(--zq-tint-strong);background:var(--zq-tint);color:var(--zq-text);font-weight:var(--zq-fw-medium);}
+    .zq-pick-try{margin-top:16px;}
 
     /* ── 三栏编号（01 / 02 / 03） ── */
     .zq-sec{padding:72px 0;border-top:1px solid var(--zq-border-soft);}
@@ -157,7 +188,8 @@
       .zq-hero{padding:64px 0 48px;}
       .zq-hero h1{font-size:38px;}
       .zq-hero-cards{grid-template-columns:repeat(2,minmax(0,1fr));}
-      .zq-cols,.zq-pick{grid-template-columns:minmax(0,1fr);}
+      .zq-cols,.zq-pick,.zq-pricing-grid{grid-template-columns:minmax(0,1fr);}
+      .zq-trust-strip{grid-template-columns:repeat(2,minmax(0,1fr));}
       .zq-day{grid-template-columns:minmax(0,1fr);gap:28px;}
       .zq-code{grid-template-columns:minmax(0,1fr);padding:28px;gap:28px;}
       .zq-code-feat{grid-template-columns:repeat(2,minmax(0,1fr));}
@@ -191,6 +223,7 @@
         <a href="#zq-steps">产品</a>
         <a href="#zq-roles">能做什么</a>
         <a href="#zhiqu-code">命令行</a>
+        <a href="#zq-pricing">定价</a>
         <a href="#zq-faq">常见问题</a>
       </nav>
       <div class="zq-home-actions">
@@ -212,29 +245,29 @@
         <div class="zq-hero-cards">
           <figure class="zq-hcard zq-hcard-1">
             <span class="zq-hcard-shot">
-              <img class="zq-shot-light" src="assets/shots/ai-assistant-light.webp?v=20261223-r308" alt="AI 助手：整理今天工作的先后顺序" width="2048" height="1280" loading="lazy" decoding="async">
-              <img class="zq-shot-dark" src="assets/shots/ai-assistant-dark.webp?v=20261223-r308" alt="AI 助手：整理今天工作的先后顺序" width="2048" height="1280" loading="lazy" decoding="async">
+              <img class="zq-shot-light" src="assets/shots/ai-assistant-light.webp?v=20261223-r309" alt="AI 助手：整理今天工作的先后顺序" width="2048" height="1280" loading="lazy" decoding="async">
+              <img class="zq-shot-dark" src="assets/shots/ai-assistant-dark.webp?v=20261223-r309" alt="AI 助手：整理今天工作的先后顺序" width="2048" height="1280" loading="lazy" decoding="async">
             </span>
             <figcaption>AI 助手</figcaption>
           </figure>
           <figure class="zq-hcard zq-hcard-2">
             <span class="zq-hcard-shot">
-              <img class="zq-shot-light" src="assets/shots/dashboard-light.webp?v=20261223-r308" alt="看板：今日待办、本周日历、番茄钟和临近截止的事" width="2048" height="1280" loading="lazy" decoding="async">
-              <img class="zq-shot-dark" src="assets/shots/dashboard-dark.webp?v=20261223-r308" alt="看板：今日待办、本周日历、番茄钟和临近截止的事" width="2048" height="1280" loading="lazy" decoding="async">
+              <img class="zq-shot-light" src="assets/shots/dashboard-light.webp?v=20261223-r309" alt="看板：今日待办、本周日历、番茄钟和临近截止的事" width="2048" height="1280" loading="lazy" decoding="async">
+              <img class="zq-shot-dark" src="assets/shots/dashboard-dark.webp?v=20261223-r309" alt="看板：今日待办、本周日历、番茄钟和临近截止的事" width="2048" height="1280" loading="lazy" decoding="async">
             </span>
             <figcaption>看板</figcaption>
           </figure>
           <figure class="zq-hcard zq-hcard-3">
             <span class="zq-hcard-shot">
-              <img class="zq-shot-light" src="assets/shots/tasks-light.webp?v=20261223-r308" alt="任务列表：按四象限标注的任务、截止时间与状态" width="2048" height="1280" loading="lazy" decoding="async">
-              <img class="zq-shot-dark" src="assets/shots/tasks-dark.webp?v=20261223-r308" alt="任务列表：按四象限标注的任务、截止时间与状态" width="2048" height="1280" loading="lazy" decoding="async">
+              <img class="zq-shot-light" src="assets/shots/tasks-light.webp?v=20261223-r309" alt="任务列表：按四象限标注的任务、截止时间与状态" width="2048" height="1280" loading="lazy" decoding="async">
+              <img class="zq-shot-dark" src="assets/shots/tasks-dark.webp?v=20261223-r309" alt="任务列表：按四象限标注的任务、截止时间与状态" width="2048" height="1280" loading="lazy" decoding="async">
             </span>
             <figcaption>任务</figcaption>
           </figure>
           <figure class="zq-hcard zq-hcard-4">
             <span class="zq-hcard-shot">
-              <img class="zq-shot-light" src="assets/shots/knowledge-wiki-light.webp?v=20261223-r308" alt="知识 Wiki：正文编辑、目录与附件预览" width="2048" height="1280" loading="lazy" decoding="async">
-              <img class="zq-shot-dark" src="assets/shots/knowledge-wiki-dark.webp?v=20261223-r308" alt="知识 Wiki：正文编辑、目录与附件预览" width="2048" height="1280" loading="lazy" decoding="async">
+              <img class="zq-shot-light" src="assets/shots/knowledge-wiki-light.webp?v=20261223-r309" alt="知识 Wiki：正文编辑、目录与附件预览" width="2048" height="1280" loading="lazy" decoding="async">
+              <img class="zq-shot-dark" src="assets/shots/knowledge-wiki-dark.webp?v=20261223-r309" alt="知识 Wiki：正文编辑、目录与附件预览" width="2048" height="1280" loading="lazy" decoding="async">
             </span>
             <figcaption>知识 Wiki</figcaption>
           </figure>
@@ -242,6 +275,12 @@
       </section>
 
       <section class="zq-sec" id="zq-steps">
+        <div class="zq-trust-strip" aria-label="安全与架构保障">
+          <div class="zq-trust-item"><span data-zq-icon="lock"></span><div><strong>端到端密文落库</strong><span>任务、Wiki 与模型 Key 全程 AES-GCM 加密</span></div></div>
+          <div class="zq-trust-item"><span data-zq-icon="clipboard-check"></span><div><strong>草稿先审后写</strong><span>AI 计划、Wiki 与记忆改动经你确认才生效</span></div></div>
+          <div class="zq-trust-item"><span data-zq-icon="shield"></span><div><strong>系统级代码沙箱</strong><span>命令行与桌面助手写范围受限，不碰家目录</span></div></div>
+          <div class="zq-trust-item"><span data-zq-icon="zap"></span><div><strong>免费试用 + BYOK</strong><span>注册即用系统试用额度，支持直连自有与内网模型</span></div></div>
+        </div>
         <div class="zq-cols">
           <div class="zq-col">
             <span class="zq-num">01</span>
@@ -347,32 +386,35 @@
       </section>
 
       <section class="zq-sec zq-sentence">
-        <h2 class="zq-display">我是做<em>市场</em>的，要做<em>季度汇报</em>。</h2>
+        <h2 class="zq-display">我是做<em id="zq-pick-role-em">市场</em>的，要做<em id="zq-pick-task-em">季度汇报</em>。</h2>
         <div class="zq-pick">
           <div>
             <h3>角色</h3>
-            <ul>
-              <li class="on">市场</li>
-              <li>销售</li>
-              <li>财务</li>
-              <li>人力</li>
-              <li>法务</li>
-              <li>产品</li>
+            <ul id="zq-pick-roles">
+              <li><button type="button" class="on" data-role="市场">市场</button></li>
+              <li><button type="button" data-role="销售">销售</button></li>
+              <li><button type="button" data-role="财务">财务</button></li>
+              <li><button type="button" data-role="人力">人力</button></li>
+              <li><button type="button" data-role="法务">法务</button></li>
+              <li><button type="button" data-role="产品">产品</button></li>
             </ul>
           </div>
           <div class="zq-pick-card">
-            <strong>季度汇报</strong>
-            <span>把这周做的事、还没结的事和关键数据整理成一份大纲；图表清单单独列出来。</span>
+            <strong id="zq-pick-title">市场 · 季度汇报</strong>
+            <span id="zq-pick-desc">把这周做的事、还没结的事和关键数据整理成一份大纲；图表清单单独列出来。</span>
+            <div class="zq-pick-try">
+              <button type="button" class="zq-btn" id="zq-pick-try-btn" data-auth="register">用这个场景试试</button>
+            </div>
           </div>
           <div>
             <h3>事情</h3>
-            <ul>
-              <li class="on">季度汇报</li>
-              <li>客户邮件</li>
-              <li>会议纪要</li>
-              <li>周报</li>
-              <li>复盘</li>
-              <li>目标草案</li>
+            <ul id="zq-pick-tasks">
+              <li><button type="button" class="on" data-task="季度汇报">季度汇报</button></li>
+              <li><button type="button" data-task="客户邮件">客户邮件</button></li>
+              <li><button type="button" data-task="会议纪要">会议纪要</button></li>
+              <li><button type="button" data-task="周报">周报</button></li>
+              <li><button type="button" data-task="复盘">复盘</button></li>
+              <li><button type="button" data-task="目标草案">目标草案</button></li>
             </ul>
           </div>
         </div>
@@ -422,6 +464,48 @@
             <div><h3><span data-zq-icon="users"></span>子 agent</h3><p>并行分头查：只读的探索、写活的同主 agent 一档。</p></div>
             <div><h3><span data-zq-icon="file-code"></span>自己的模型</h3><p>也能直连你自己的模型，配了就不连服务器、不用登录。</p></div>
           </div>
+        </div>
+      </section>
+
+      <section class="zq-sec" id="zq-pricing">
+        <div class="zq-sec-head">
+          <h2 class="zq-display">透明的方案，按需开启</h2>
+          <p>注册即可零配置体验；绑上自己的 API Key 或内网模型，所有本地与办公核心能力始终可用。</p>
+        </div>
+        <div class="zq-pricing-grid">
+          <article class="zq-price-card">
+            <div class="zq-price-head"><h3>个人免费版</h3><span class="zq-price-tag">零门槛起步</span></div>
+            <div class="zq-price-val"><strong>¥0</strong><span>/ 永久可用</span></div>
+            <p class="zq-price-desc">适合个人日常任务管理、知识沉淀与自带模型（BYOK）办公。</p>
+            <ul class="zq-price-list">
+              <li><span data-zq-icon="check"></span><span>每月 20 万系统模型免费试用额度</span></li>
+              <li><span data-zq-icon="check"></span><span>无限绑定自有 API Key（OpenAI / Claude / DeepSeek / Ollama）</span></li>
+              <li><span data-zq-icon="check"></span><span>四象限任务、看板、知识 Wiki 与桌面原生应用</span></li>
+            </ul>
+            <button type="button" class="zq-btn-ghost" data-auth="register">免费注册</button>
+          </article>
+          <article class="zq-price-card is-featured">
+            <div class="zq-price-head"><h3>专业办公版</h3><span class="zq-price-tag">最受欢迎</span></div>
+            <div class="zq-price-val"><strong>¥39</strong><span>/ 月</span></div>
+            <p class="zq-price-desc">高频知识工作者、研发与独立创作者的全天候 AI 办公底座。</p>
+            <ul class="zq-price-list">
+              <li><span data-zq-icon="check"></span><span>每月 500 万高速系统模型额度（缓存命中享折算优惠）</span></li>
+              <li><span data-zq-icon="check"></span><span>网页 / 桌面 / CLI 三端统一用量账本与跨设备审阅</span></li>
+              <li><span data-zq-icon="check"></span><span>日历 .ics 同步、飞书/钉钉/Web Push 提醒与只读分享链接</span></li>
+            </ul>
+            <button type="button" class="zq-btn" data-auth="register">开始专业试用</button>
+          </article>
+          <article class="zq-price-card">
+            <div class="zq-price-head"><h3>团队与私有部署</h3><span class="zq-price-tag">企业合规</span></div>
+            <div class="zq-price-val"><strong>¥199</strong><span>/ 月起</span></div>
+            <p class="zq-price-desc">面向中小团队与需要内网自托管、数据完全不出域的组织。</p>
+            <ul class="zq-price-list">
+              <li><span data-zq-icon="check"></span><span>2,500 万月度额度池与账号级配额治理</span></li>
+              <li><span data-zq-icon="check"></span><span>远程 HTTP MCP 与内部模型网关接入</span></li>
+              <li><span data-zq-icon="check"></span><span>主密钥分离加密异地容灾与专属 SLA 支持</span></li>
+            </ul>
+            <a class="zq-btn-ghost" href="#zq-faq">了解部署与合规</a>
+          </article>
         </div>
       </section>
 
@@ -535,8 +619,74 @@
         var b=f.querySelector('[data-auth]'); if(b) b.click();
       });
     })();
+    /* 角色 × 事情交互演示（商业转化闭环：点击任意角色或任务动态切换说明，并支持一键带着提示词进入注册） */
+    (function(){
+      var rolesWrap=document.getElementById('zq-pick-roles'), tasksWrap=document.getElementById('zq-pick-tasks');
+      if(!rolesWrap || !tasksWrap) return;
+      var curRole='市场', curTask='季度汇报';
+      var roleEm=document.getElementById('zq-pick-role-em'), taskEm=document.getElementById('zq-pick-task-em');
+      var titleEl=document.getElementById('zq-pick-title'), descEl=document.getElementById('zq-pick-desc'), tryBtn=document.getElementById('zq-pick-try-btn');
+      var TASK_COPY={
+        '季度汇报':'把这周做完的事、未闭环风险和核心指标整理成结构化大纲，图表清单单独列出来。',
+        '客户邮件':'根据沟通背景起草专业跟进邮件，沉淀成可复用模板存入知识 Wiki，下次直接改数即发。',
+        '会议纪要':'从零散笔记中提取决策结论与行动项，自动拆成四象限任务草稿并挂上截止提醒。',
+        '周报':'汇总本周完成的任务、专注时长与关键文档变更，一键生成条理清晰的周报草稿。',
+        '复盘':'围绕目标与实际偏差梳理根因、保留经验并提炼下阶段行动清单，记入长期记忆。',
+        '目标草案':'把高层目标逐层拆解为季度里程碑与每周例行动作，生成待确认的排期草稿。'
+      };
+      function paint(){
+        if(roleEm) roleEm.textContent=curRole;
+        if(taskEm) taskEm.textContent=curTask;
+        if(titleEl) titleEl.textContent=curRole + ' · ' + curTask;
+        if(descEl) descEl.textContent=TASK_COPY[curTask] || '';
+      }
+      rolesWrap.addEventListener('click', function(e){
+        var b=e.target.closest('button[data-role]'); if(!b) return;
+        curRole=b.getAttribute('data-role');
+        rolesWrap.querySelectorAll('button').forEach(function(x){ x.classList.toggle('on', x===b); });
+        paint();
+      });
+      tasksWrap.addEventListener('click', function(e){
+        var b=e.target.closest('button[data-task]'); if(!b) return;
+        curTask=b.getAttribute('data-task');
+        tasksWrap.querySelectorAll('button').forEach(function(x){ x.classList.toggle('on', x===b); });
+        paint();
+      });
+      if(tryBtn){
+        tryBtn.addEventListener('click', function(){
+          try{ sessionStorage.setItem('zq.pendingAsk', '我是做' + curRole + '的，帮我起草一份' + curTask + '，先拆成可执行的步骤和任务草稿。'); }catch(err){}
+        });
+      }
+    })();
+    /* 首屏四张小截图点击放大查看真实高分辨率界面 */
+    (function(){
+      var cards=document.querySelectorAll('.zq-hcard'); if(!cards.length) return;
+      var mask=document.createElement('div');
+      mask.className='zq-shot-zoom'; mask.hidden=true;
+      mask.innerHTML='<div class="zq-shot-zoom-in"><div class="zq-shot-zoom-head"><span id="zq-shot-zoom-cap"></span><button type="button" class="zq-btn-ghost" id="zq-shot-zoom-close" aria-label="关闭预览">关闭</button></div><img id="zq-shot-zoom-img" alt=""></div>';
+      document.body.appendChild(mask);
+      var imgEl=mask.querySelector('#zq-shot-zoom-img'), capEl=mask.querySelector('#zq-shot-zoom-cap');
+      function close(){ mask.hidden=true; }
+      mask.querySelector('#zq-shot-zoom-close').onclick=close;
+      mask.onclick=function(e){ if(e.target===mask) close(); };
+      document.addEventListener('keydown', function(e){ if(e.key==='Escape' && !mask.hidden) close(); });
+      cards.forEach(function(card){
+        card.setAttribute('tabindex', '0'); card.setAttribute('role', 'button');
+        function open(){
+          var dark=document.documentElement.getAttribute('data-zq-mode')==='dark';
+          var img=card.querySelector(dark ? '.zq-shot-dark' : '.zq-shot-light');
+          var cap=card.querySelector('figcaption');
+          if(!img) return;
+          imgEl.src=img.src; imgEl.alt=img.alt;
+          capEl.textContent=(cap ? cap.textContent + ' — ' : '') + (img.alt || '');
+          mask.hidden=false;
+        }
+        card.addEventListener('click', open);
+        card.addEventListener('keydown', function(e){ if(e.key==='Enter' || e.key===' '){ e.preventDefault(); open(); } });
+      });
+    })();
   </script>
-  <script src="assets/zhiqu-ui.js?v=20261223-r308"></script>
-  <script src="assets/zhiqu-api.js?v=20261223-r308"></script>
+  <script src="assets/zhiqu-ui.js?v=20261223-r309"></script>
+  <script src="assets/zhiqu-api.js?v=20261223-r309"></script>
 </body>
 </html>

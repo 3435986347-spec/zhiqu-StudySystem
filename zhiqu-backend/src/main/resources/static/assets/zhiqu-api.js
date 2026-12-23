@@ -938,38 +938,130 @@
     if (!box || !u || !window.ZQUI || !window.ZQUI.paintUser) return;
     // 画法在 zhiqu-ui.js（下一页打开时先用这次记下的画上，不用等 /auth/info）
     window.ZQUI.paintUser(box, { name: u.nickname || u.username || '知趣用户', account: u.username || '', avatar: u.avatar || '', admin: r === 'ADMIN' });
+    refreshBillingStatus(u, r === 'ADMIN');
+  }
+
+  var billingFetchDone = false;
+  function refreshBillingStatus(u, isAdmin) {
+    if (billingFetchDone || !token()) return;
+    billingFetchDone = true;
+    api.get('/billing/summary').then(function (sum) {
+      if (!sum) return;
+      state.billing = sum;
+      var box = $('.zq-user');
+      if (box && window.ZQUI && window.ZQUI.paintUser) {
+        window.ZQUI.paintUser(box, {
+          name: u.nickname || u.username || '知趣用户',
+          account: u.username || '',
+          avatar: u.avatar || '',
+          admin: !!isAdmin,
+          planTier: sum.planTier || 'FREE'
+        });
+      }
+      var banner = $('#zq-quota-banner');
+      if (!banner) return;
+      var cap = Number(sum.monthlySystemQuota || 0), left = Number(sum.monthlySystemRemaining || 0);
+      var dayCap = Number(sum.dailySystemQuota || 0), dayLeft = Number(sum.dailySystemRemaining || 0);
+      var lowDay = dayCap > 0 && (dayLeft / dayCap) <= 0.2;
+      var lowMon = cap > 0 && (left / cap) <= 0.2;
+      if (!lowDay && !lowMon) { banner.hidden = true; return; }
+      var exhausted = dayLeft <= 0 || left <= 0;
+      banner.innerHTML = icon('crown')
+        + '<span class="zq-quota-text">' + (exhausted ? '当前系统模型试用额度已用尽。' : '系统模型试用额度余量不足（今日剩 ' + dayLeft + ' / 本月剩 ' + left + ' tokens）。') + '</span>'
+        + '<a class="zq-btn-ghost zq-btn-xs" href="#settings/models">配置自带 Key</a>'
+        + '<a class="zq-btn zq-btn-xs" href="#settings/billing">查看套餐与用量</a>';
+      banner.hidden = false;
+    }).catch(function () {});
   }
 
   var AUTH_FORM_HTML =
     // 样子在样式表（.zq-auth-*，第八十一轮）：选中的页签看 aria-selected，两张表用 hidden 切
-    '<div class="zq-auth-tabs" role="tablist">'
+    '<div class="zq-auth-pitch">' + icon('zap') + '<span>注册即享免费试用额度 · 网页 / 桌面 / 命令行三端数据同步</span></div>'
+    + '<div class="zq-auth-tabs" role="tablist">'
     + '<button type="button" class="zq-auth-tab" role="tab" aria-selected="true" data-authtab="login">登录</button>'
     + '<button type="button" class="zq-auth-tab" role="tab" aria-selected="false" data-authtab="register">注册</button>'
     + '</div>'
+    + '<div id="zq-oauth-row" class="zq-oauth-row" hidden></div>'
     + '<form id="form-login" class="zq-auth-form" onsubmit="return false;">'
     + '<div class="zq-field"><label class="zq-label">用户名</label><input class="zq-input" placeholder="请输入用户名"></div>'
     + '<div class="zq-field"><label class="zq-label">密码</label><input class="zq-input" type="password" placeholder="请输入密码"></div>'
-    + '<label class="zq-auth-remember"><input type="checkbox"><span>记住登录状态</span></label>'
+    + '<div class="zq-auth-row"><label class="zq-auth-remember"><input type="checkbox"><span>记住登录状态</span></label>'
+    + '<button type="button" class="zq-auth-link" data-auth-forgot>忘记密码？</button></div>'
     + '<button class="zq-btn">登 录</button>'
     + '</form>'
     + '<form id="form-reg" class="zq-auth-form" hidden onsubmit="return false;">'
     + '<div class="zq-field"><label class="zq-label">用户名</label><input class="zq-input" placeholder="请输入用户名"></div>'
     + '<div class="zq-field"><label class="zq-label">密码</label><input class="zq-input" type="password" placeholder="至少 6 位密码"></div>'
     + '<div class="zq-field"><label class="zq-label">确认密码</label><input class="zq-input" type="password" placeholder="再次输入密码"></div>'
-    + '<button class="zq-btn">注 册</button>'
+    + '<button class="zq-btn">免费注册并进入工作台</button>'
+    + '</form>'
+    + '<form id="form-reset" class="zq-auth-form" hidden onsubmit="return false;">'
+    + '<p class="zq-auth-hint">输入用户名或绑定邮箱申请一次性重置凭证；拿到凭证后可直接填写新密码完成重置。</p>'
+    + '<div class="zq-field"><label class="zq-label">用户名或邮箱</label><input id="zq-reset-account" class="zq-input" placeholder="用户名或已绑定邮箱"></div>'
+    + '<button type="button" class="zq-btn-ghost" id="zq-reset-req">申请重置凭证</button>'
+    + '<div class="zq-field"><label class="zq-label">重置凭证</label><input id="zq-reset-token" class="zq-input" placeholder="填入收到的重置凭证"></div>'
+    + '<div class="zq-field"><label class="zq-label">新密码</label><input id="zq-reset-pwd" class="zq-input" type="password" placeholder="至少 6 位新密码"></div>'
+    + '<div class="zq-auth-row"><button type="button" class="zq-auth-link" data-auth-back>返回登录</button><button type="submit" class="zq-btn">确认重置密码</button></div>'
     + '</form>';
   function switchAuthTab(root, tab) {
+    var isReset = tab === 'reset';
     var lg = tab !== 'register';
-    var fl = $('#form-login', root), fr = $('#form-reg', root);
+    var fl = $('#form-login', root), fr = $('#form-reg', root), fz = $('#form-reset', root);
     if (fl) fl.hidden = !lg;
     if (fr) fr.hidden = lg;
+    if (isReset) { if (fl) fl.hidden = true; if (fr) fr.hidden = true; }
+    if (fz) fz.hidden = !isReset;
     $all('[data-authtab]', root).forEach(function (t) {
-      t.setAttribute('aria-selected', t.getAttribute('data-authtab') === (lg ? 'login' : 'register') ? 'true' : 'false');
+      t.setAttribute('aria-selected', !isReset && t.getAttribute('data-authtab') === (lg ? 'login' : 'register') ? 'true' : 'false');
     });
   }
   function wireAuthForms(root) {
-    var login = $('#form-login', root), reg = $('#form-reg', root);
+    var login = $('#form-login', root), reg = $('#form-reg', root), reset = $('#form-reset', root);
     $all('[data-authtab]', root).forEach(function (t) { t.onclick = function () { switchAuthTab(root, t.getAttribute('data-authtab')); }; });
+    var forgot = $('[data-auth-forgot]', root), back = $('[data-auth-back]', root);
+    if (forgot) forgot.onclick = function () { switchAuthTab(root, 'reset'); };
+    if (back) back.onclick = function () { switchAuthTab(root, 'login'); };
+    var oauthHost = $('#zq-oauth-row', root);
+    if (oauthHost) {
+      api.get('/auth/oauth/providers').then(function (list) {
+        if (!Array.isArray(list) || !list.length) return;
+        oauthHost.innerHTML = list.map(function (p) {
+          return '<button type="button" class="zq-btn-ghost zq-oauth-btn" data-oauth="' + esc(p.id) + '">' + icon('external-link') + '使用 ' + esc(p.name) + ' 登录</button>';
+        }).join('');
+        oauthHost.hidden = false;
+        $all('[data-oauth]', oauthHost).forEach(function (b) {
+          b.onclick = function () {
+            var id = b.getAttribute('data-oauth');
+            safe('第三方登录', async function () {
+              var res = await api.get('/auth/oauth/' + encodeURIComponent(id) + '/authorize?redirectUri=' + encodeURIComponent(location.origin + '/index.html'));
+              if (res && res.authorizeUrl) location.href = res.authorizeUrl;
+            });
+          };
+        });
+      }).catch(function () {});
+    }
+    if (reset) {
+      var reqBtn = $('#zq-reset-req', reset);
+      if (reqBtn) reqBtn.onclick = function () {
+        var acc = ($('#zq-reset-account', reset) || {}).value || '';
+        if (!acc.trim()) return toast('请填写用户名或邮箱', 'error');
+        safe('申请密码重置', async function () {
+          var r = await api.post('/auth/password-reset/request', { account: acc.trim() });
+          toast((r && r.message) || '重置申请已受理');
+        });
+      };
+      reset.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var tk = ($('#zq-reset-token', reset) || {}).value || '';
+        var pw = ($('#zq-reset-pwd', reset) || {}).value || '';
+        if (!tk.trim() || !pw) return toast('请填写重置凭证和新密码', 'error');
+        safe('重置密码', async function () {
+          await api.post('/auth/password-reset/confirm', { token: tk.trim(), newPassword: pw });
+          toast('密码已重置，请用新密码登录');
+          switchAuthTab(root, 'login');
+        });
+      });
+    }
     if (login) login.addEventListener('submit', function (e) {
       e.preventDefault();
       var ins = $all('input', login);
@@ -1058,7 +1150,12 @@
   function desktopDownloadHtml(listing, os, arch) {
     listing = listing || {};
     var order = os === 'windows' ? ['windows', 'macos'] : ['macos', 'windows'];
-    var h = '<div class="zq-dl"><p class="zq-dl-lead">桌面版和网页版功能一样，多了系统通知和缩到桌面上的迷你番茄钟。</p>';
+    var h = '<div class="zq-dl"><p class="zq-dl-lead">桌面版和网页版功能一样，多了系统通知和缩到桌面上的迷你番茄钟。</p>'
+      + '<div class="zq-dl-matrix zq-phone-1col">'
+      + '<div><strong>网页版</strong><span>随时打开即用 · 跨设备纯聊天与 Wiki 同步</span></div>'
+      + '<div><strong>桌面原生版</strong><span>本机代码/文件助手 · 系统沙箱 · 迷你番茄钟 · 原生通知</span></div>'
+      + '<div><strong>zhiqu CLI</strong><span>终端编码 Agent · 子 Agent 并行 · MCP 工具生态</span></div>'
+      + '</div>';
     if (os === 'other') h += '<p class="zq-dl-note">这台设备不是 Mac 也不是 Windows 电脑：桌面版只有这两种，手机、平板直接用网页版就好。</p>';
     order.forEach(function (key) {
       var p = DESKTOP_PLATFORMS[key], it = listing[key], mine = os === key;

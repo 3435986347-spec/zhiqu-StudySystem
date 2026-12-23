@@ -2,9 +2,9 @@
 // paintTrend 和 bind 另外导出给测试直接 import（latest-check.js：来回切「日 / 周 / 月」时乱序回来的响应；statistics-check.js：柱子和图例的画法）。
 // 第五十七轮（界面打磨第 8 步）：按下的样子是 aria-pressed（原来 JS 改 style.background）；柱子、图例的样子在样式表。
 
-let api, esc, $, $all, empty, latestOnly;
+let api, esc, $, $all, empty, latestOnly, openModal, safe, toast, icon;
 export function bind(sh) {
-  ({ api, esc, $, $all, empty, latestOnly } = sh);
+  ({ api, esc, $, $all, empty, latestOnly, openModal, safe, toast, icon } = sh);
 }
 
 export const boots = { 'statistics.html': (sh) => { bind(sh); return bootStatistics(); } };
@@ -27,6 +27,39 @@ async function bootStatistics() {
   await trend;
   highlightStatTab('day');
   renderQuadrantDonut(stat.quadrantDistribution || {});
+  var shareBtn = $('#zq-stat-share');
+  if (shareBtn) {
+    shareBtn.onclick = function () {
+      var days = stat.consecutiveDays || 0;
+      var mins = stat.totalMinutes || stat.totalStudyMinutes || 0;
+      var done = stat.completedTaskCount || 0, total = stat.totalTaskCount || 0;
+      var dist = stat.quadrantDistribution || {};
+      var md = '# 专注与四象限效率周复盘\n\n'
+        + '- 连续专注天数：**' + days + ' 天**\n'
+        + '- 累计专注时长：**' + mins + ' 分钟**\n'
+        + '- 任务完成进度：**' + done + ' / ' + total + '**\n\n'
+        + '## 四象限分布\n\n'
+        + QUADRANT_NAMES.map(function (n, idx) { return '- ' + n + '：' + (dist[idx + 1] || 0) + ' 项'; }).join('\n');
+      safe('生成复盘分享', async function () {
+        var created = await api.post('/shares', { resourceType: 'PLAN', title: '我的知趣效率周复盘', contentMarkdown: md, expiresInDays: 14 });
+        var url = location.origin + (created.shareUrl || ('/s/' + created.token));
+        openModal({
+          title: '效率周复盘分享链接已生成',
+          width: '500px',
+          bodyHtml: '<div class="zq-share-box"><p class="zq-share-note">该只读复盘快照有效期 14 天，可直接发给团队成员或用于个人复盘留档。</p>'
+            + '<div class="zq-share-link"><code class="zq-mono">' + esc(url) + '</code>'
+            + '<button type="button" class="zq-btn zq-btn-xs" id="zq-st-copy">' + icon('copy') + '复制链接</button></div></div>',
+          onMount: function (body) {
+            body.querySelector('#zq-st-copy').onclick = function () {
+              if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(url).then(function () { toast('周复盘链接已复制'); });
+              } else { toast(url); }
+            };
+          }
+        });
+      });
+    };
+  }
 }
 function highlightStatTab(k) {
   $all('#zq-tabs button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.k === k)); });

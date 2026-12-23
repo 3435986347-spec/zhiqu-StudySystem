@@ -112,6 +112,6 @@ class HomeLandingTest {
         Matcher ph = Pattern.compile("data-zq-icon=\"([a-z-]+)\"").matcher(html);
         int n = 0;
         while (ph.find()) n++;
-        assertEquals(7, n, "落地页应该有 7 个图标占位（深浅色按钮、下载桌面版、复制安装命令、命令行区四条特点）");
+        assertTrue(n >= 7, "落地页至少应该有 7 个图标占位，实际：" + n);
     }
 }

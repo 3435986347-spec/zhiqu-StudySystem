@@ -135,8 +135,10 @@ class MobileLayoutTest {
         String after = css.substring(b.end()).trim();
         assertTrue(after.isEmpty(), "@media (max-width: 760px) 后面还有规则：" + after.substring(0, Math.min(120, after.length()))
                 + " —— 同优先级时后面的赢，手机上的覆盖会被它压掉。新规则加在这段前面。");
-        assertTrue(b.body().contains(".zq-main,.zq-main.is-side-collapsed{margin-left:56px"),
-                "手机上正文的左边距不是写给 .zq-main 本身的 —— 只写 .is-side-collapsed 时，一展开侧栏正文就被推开");
+        assertTrue(b.body().contains(".zq-main,.zq-main.is-side-collapsed{margin-left:0"),
+                "手机上改为底部导航栏后正文应释放左侧 56px 宽度（margin-left:0）");
+        assertTrue(b.body().contains(".zq-mobile-bar{display:grid;"),
+                "手机端缺少底部导航栏 .zq-mobile-bar 规则");
     }
 
     @Test
