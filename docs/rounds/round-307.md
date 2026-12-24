@@ -65,3 +65,13 @@ not your Go subscription...」；随后说「能不能增加供应商切换里�
   `deepseek-v4.1-flash` 的 context=1000000 / efforts=low,high,max / vision=true；之前实测过无 session 头 400 MissingSessionID。
   真机要用用户自己的 key 点「获取模型」「测试连通」。
 - 没部署、没重打桌面（网页与后端改动要部署后才到线上）。
+
+## 部署（2026-12-24）
+
+- `ZHIQU_SSH="-i $HOME/.ssh/zhiqu_server" ENABLE_PINGLET=0 bash deploy/ubuntu/deploy-from-dev.sh` 成功（npm 检查 zhiqu@1.4.8 通过；
+  mvn clean package → rsync 80MB JAR → 替换并重启）。`zhiqu-backend` / `zhiqu-rag` / `caddy` 都是 active。
+- 线上核对：`/api/harness/meta` 200、`cliLatest` 1.4.8；首页 200；`ai-assistant.html` 的令牌是 `20261223-r311`，
+  `service-worker.js` 是 `zhiqu-shell-v20261223-r311`，`assets/settings.js` 里有 `OPENCODE`；
+  服务器 `/app/zhiqu-backend.jar` 的 sha256 和本地 `target/zhiqu-backend-0.0.1-SNAPSHOT.jar` 一致（`4f77e220…`）；
+  服务器 `/deploy/zhiqu-cli/package.json` 是 1.4.8。服务 16:22:15 起来（18.4 秒）。
+- 没发 npm（1.4.8 已在 npm 上，内容与本地一致）；没重打桌面应用；网页刷新即用。
