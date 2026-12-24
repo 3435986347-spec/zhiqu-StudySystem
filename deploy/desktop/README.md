@@ -60,7 +60,7 @@ NODE_BIN=/绝对路径/node-v22.23.2-darwin-arm64/bin/node bash deploy/desktop/p
 
 ```powershell
 cd deploy\desktop
-.\package-windows-native.ps1            # 版本默认 1.0.0；发版时写当前版本
+.\package-windows-native.ps1            # 版本默认 2.1.0；发版时写当前版本
 ```
 
 产物：`build\desktop-windows-native\知趣象限-<版本>-win-x64.exe`，一个文件，双击即运行。
@@ -73,7 +73,7 @@ Node 官方 ZIP 首次从 nodejs.org 下载；离线时 `-NodeZip C:\路径\node
 
 ```powershell
 $env:DOTNET_EXE='C:\development\dotnet\dotnet.exe'
-.\package-windows-native.ps1 1.7.1
+.\package-windows-native.ps1 2.1.0
 # 已有打包产物后跑真 C# / Node / WebView2 / 更新检查（Maven 要能找到 JDK）：
 mvn -Dtest=WindowsDesktopShellTest test
 ```
