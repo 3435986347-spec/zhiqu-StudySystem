@@ -8,6 +8,7 @@ import com.zhiqu.mapper.HarnessUsageMapper;
 import com.zhiqu.service.AiService;
 import com.zhiqu.service.ai.AnthropicFormat;
 import com.zhiqu.service.ai.ModelProviderClient;
+import com.zhiqu.service.ai.OpenCodeRelay;
 import com.zhiqu.service.ai.ProviderFailure;
 import com.zhiqu.service.ai.OutputLimits;
 import com.zhiqu.service.ai.ToolStreamAccumulator;
@@ -288,6 +289,9 @@ public class HarnessModelGateway {
             billingService.assertSystemModelQuotaAllowed(userId, config);
         }
         String type = provider.normalizeProviderType(config.getProviderType());
+        // OpenCode 要的 x-opencode-session：命令行把自己的会话 id 放在 body.sessionId 里带上来（同一段对话固定一个值）。
+        String sessionId = body.get("sessionId") instanceof String s && !s.isBlank()
+                ? "zhiqu-" + userId + "-" + s.trim() : null;
         if (!tools.isEmpty() && !provider.supportsToolCalling(config)) {
             throw new BusinessException("模型「" + label(config) + "」不支持工具调用，命令行读写文件、跑命令都靠它。"
                     + "请用 /model 换一个 OpenAI 兼容或 Anthropic 的模型");
@@ -331,7 +335,7 @@ public class HarnessModelGateway {
             int limit = limits.get(i);
             try {
                 usedMaxTokens = limit;
-                call(config, type, trimmed.messages(), tools, limit, temperature, cacheMarks, longTtl, effort, replay, acc);
+                call(config, type, trimmed.messages(), tools, limit, temperature, cacheMarks, longTtl, effort, replay, acc, sessionId);
                 if (droppedTtl && !droppedMarks) noLongTtl.add(remembered);   // 退回 5 分钟就成了：这家不认 1 小时
                 if (droppedMarks) noCacheMarks.add(remembered);   // 去掉标记才成功：这个供应商不收，以后不再标
                 last = null;
@@ -442,19 +446,20 @@ public class HarnessModelGateway {
 
     private void call(AiModelConfig config, String type, List<Map<String, Object>> messages,
                       List<Map<String, Object>> tools, int maxTokens, Double temperature, boolean cacheMarks, boolean longTtl,
-                      String effort, boolean replay, ToolStreamAccumulator acc) {
+                      String effort, boolean replay, ToolStreamAccumulator acc, String sessionId) {
         // URL 格式校验：API URL 是用户自己填的。与其它出站请求一样，校验放在真正发请求的这一层
         provider.validateProviderRequestUrl(config.getApiUrl());
         if ("ANTHROPIC".equals(type)) {
             streamAnthropic(config, ReasoningHistory.forAnthropic(messages, config.getModelName(), replay), tools, maxTokens, temperature, cacheMarks, longTtl, effort, acc);
-        } else if ("OPENAI_COMPATIBLE".equals(type) || "VLLM_OPENAI_COMPATIBLE".equals(type) || "OLLAMA".equals(type)) {
+        } else if ("OPENAI_COMPATIBLE".equals(type) || "VLLM_OPENAI_COMPATIBLE".equals(type) || "OLLAMA".equals(type)
+                || OpenCodeRelay.isOpenCode(type)) {
             streamOpenAi(config, ReasoningHistory.forOpenAi(messages, config.getModelName(),
-                    ReasoningHistory.mustEcho(config.getModelName(), effort)), tools, maxTokens, temperature, cacheMarks, longTtl, effort, acc);
+                    ReasoningHistory.mustEcho(config.getModelName(), effort)), tools, maxTokens, temperature, cacheMarks, longTtl, effort, acc, sessionId);
         } else {
             // 其余协议（Gemini、Responses…）只走纯文本：上面已经保证了这里 tools 为空
             adapters.getAdapter(type).stream(
                     new ModelStreamRequest(config, provider.decryptedApiKey(config),
-                            ReasoningHistory.forOpenAi(messages, config.getModelName(), false), "OFF", anthropicVersion),
+                            ReasoningHistory.forOpenAi(messages, config.getModelName(), false), "OFF", anthropicVersion, sessionId),
                     event -> {
                         if ("message.delta".equals(event.type())) acc.onPlainText(event.text());
                     });
@@ -463,7 +468,7 @@ public class HarnessModelGateway {
 
     private void streamOpenAi(AiModelConfig config, List<Map<String, Object>> messages,
                               List<Map<String, Object>> tools, int maxTokens, Double temperature, boolean cacheMarks, boolean longTtl,
-                              String effort, ToolStreamAccumulator acc) {
+                              String effort, ToolStreamAccumulator acc, String sessionId) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", config.getModelName());
         body.put("messages", cacheMarks ? PromptCacheMarks.markOpenAi(messages, longTtl) : messages);
@@ -481,6 +486,7 @@ public class HarnessModelGateway {
             if (apiKey != null && !apiKey.isBlank()) {
                 request.getHeaders().setBearerAuth(apiKey);
             }
+            OpenCodeRelay.applyHeaders(request.getHeaders(), config.getProviderType(), sessionId);
             json.writeValue(request.getBody(), body);
         }, response -> {
             requireComplete(AiStreamAdapterSupport.readSse(response, json, (event, root, end) -> acc.onOpenAiChunk(root)), acc);

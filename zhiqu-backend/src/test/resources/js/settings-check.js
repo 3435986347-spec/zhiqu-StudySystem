@@ -97,6 +97,7 @@ if (!verifyPath) throw new Error('缺第二个参数：服务器给命令行的 
   judge('系统模型：没有编辑和删除，徽章写「系统」，Key 照写', !sys.includes('data-model-edit') && !sys.includes('data-model-del') && sys.includes('>系统</span>') && sys.includes('Key：****1234'), sys);
   judge('名字里的尖括号被转义', m.modelCard(fake, { id: 1, displayName: '<img src=x>', modelName: 'y' }).includes('&lt;img src=x&gt;'));
   judge('认不出的 Provider 照原样写，没有写 —', m.providerName('FOO') === 'FOO' && m.providerName('') === '—' && m.providerName('anthropic') === 'Anthropic Claude');
+  judge('Provider 下拉里有 OpenCode 这一项（显示名和代码同一份表）', m.MODEL_PROVIDERS.some((p) => p[0] === 'OPENCODE' && p[1] === 'OpenCode') && m.providerName('OPENCODE') === 'OpenCode', m.MODEL_PROVIDERS);
 
   // 模型表单在添加还是在改哪一个
   const form = { title: { textContent: '' }, save: { textContent: '' }, cancel: { hidden: false } };

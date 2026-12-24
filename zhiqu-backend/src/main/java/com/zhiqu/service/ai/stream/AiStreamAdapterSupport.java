@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zhiqu.common.BusinessException;
 import com.zhiqu.entity.AiModelConfig;
+import com.zhiqu.service.ai.OpenCodeRelay;
 import com.zhiqu.service.ai.ProviderFailure;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
@@ -277,11 +278,16 @@ public final class AiStreamAdapterSupport {
     }
 
     static HttpHeaders jsonHeaders(String apiKey) {
+        return jsonHeaders(apiKey, null, null);
+    }
+
+    static HttpHeaders jsonHeaders(String apiKey, String providerType, String sessionId) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         if (hasText(apiKey)) {
             headers.setBearerAuth(apiKey);
         }
+        OpenCodeRelay.applyHeaders(headers, providerType, sessionId);
         return headers;
     }
 

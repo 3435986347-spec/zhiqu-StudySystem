@@ -581,4 +581,26 @@ class HarnessModelGatewayTest {
         assertEquals(3, requests.size(), "第二次不该再挨 400");
         assertFalse(requests.get(2).has("temperature"));
     }
+
+    @Test
+    @DisplayName("OpenCode：走 OpenAI 协议并带 x-opencode-session（用命令行带上来的会话 id）；没有 id 也生成一个，不能空着")
+    void openCode() throws Exception {
+        String url = fakeModel(b -> new Object[]{200, sse(OK_CHUNK)});
+        model("OPENCODE", url, null);
+        Map<String, Object> withSession = body(ASK);
+        withSession.put("sessionId", "sess-a");
+        gateway().stream(1L, withSession, sink());
+        assertEquals("done", events.get(events.size() - 1));
+        assertEquals("zhiqu-1-sess-a", headers.get(0).get("x-opencode-session"));
+        assertEquals("zhiqu", headers.get(0).get("x-opencode-client"));
+        assertEquals("zhiqu-ai/1.0", headers.get(0).get("user-agent"));
+
+        events.clear();
+        headers.clear();
+        model("OPENCODE", url, null);
+        gateway().stream(1L, body(ASK), sink());
+        String random = headers.get(0).get("x-opencode-session");
+        assertTrue(random != null && random.startsWith("zhiqu-"), "没有 sessionId 时也要生成一个值：" + random);
+        assertFalse(random.equals("zhiqu-1-sess-a"));
+    }
 }

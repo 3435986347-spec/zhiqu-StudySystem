@@ -70,7 +70,7 @@ class AnswerOutputLimitTest {
     }
 
     private static ModelStreamRequest request(AiModelConfig config, String reasoningMode) {
-        return new ModelStreamRequest(config, "sk", List.of(Map.of("role", "user", "content", "画一只鹈鹕")), reasoningMode, "2023-06-01");
+        return new ModelStreamRequest(config, "sk", List.of(Map.of("role", "user", "content", "画一只鹈鹕")), reasoningMode, "2023-06-01", null);
     }
 
     @Test

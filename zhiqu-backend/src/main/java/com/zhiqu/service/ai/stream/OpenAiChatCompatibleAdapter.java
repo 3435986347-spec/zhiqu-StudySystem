@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zhiqu.common.BusinessException;
 import com.zhiqu.service.ai.OutputLimits;
+import com.zhiqu.service.ai.OpenCodeRelay;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Component;
@@ -33,7 +34,8 @@ public class OpenAiChatCompatibleAdapter implements ModelStreamAdapter {
         String type = providerType == null ? "" : providerType.toUpperCase(Locale.ROOT);
         return "OPENAI_COMPATIBLE".equals(type)
                 || "VLLM_OPENAI_COMPATIBLE".equals(type)
-                || "OLLAMA".equals(type);
+                || "OLLAMA".equals(type)
+                || OpenCodeRelay.isOpenCode(type);
     }
 
     @Override
@@ -59,7 +61,8 @@ public class OpenAiChatCompatibleAdapter implements ModelStreamAdapter {
                             AiStreamAdapterSupport.resolveChatCompletionsUrl(request.config().getApiUrl()),
                             HttpMethod.POST,
                             httpRequest -> {
-                                httpRequest.getHeaders().putAll(AiStreamAdapterSupport.jsonHeaders(request.apiKey()));
+                                httpRequest.getHeaders().putAll(AiStreamAdapterSupport.jsonHeaders(
+                                        request.apiKey(), request.config().getProviderType(), request.sessionId()));
                                 objectMapper.writeValue(httpRequest.getBody(), body);
                             },
                             response -> AiStreamAdapterSupport.readSse(response, objectMapper, (event, root, streamEnd) -> {

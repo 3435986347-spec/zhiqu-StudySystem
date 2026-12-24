@@ -109,6 +109,17 @@ class SettingsLookTest {
         assertTrue(js.contains("els.display.value = m.displayName || m.label || '';"), "编辑时名字框里是 label（「名字（我的）」）");
     }
 
+    @Test
+    @DisplayName("OpenCode 在自己的 Provider 项里：有「获取模型」和目录返回的思考档位，不是塞进 OpenAI 兼容里混着用")
+    void OpenCode有自己的Provider项() throws IOException {
+        String js = settings();
+        assertTrue(js.contains("['OPENCODE', 'OpenCode']"), "Provider 下拉里没有 OpenCode 这一项");
+        assertTrue(js.contains("id=\"zq-opencode-fetch\""), "没有「获取模型」按钮");
+        assertTrue(js.contains("/ai/models/opencode/discover"), "获取模型没接上后端接口");
+        assertTrue(js.contains("reasoningEfforts"), "没把目录里的思考档位带出来");
+        assertTrue(js.contains("zq-model-capabilities"), "选中的模型能力没跟着保存");
+    }
+
     private static int count(String text, String needle) {
         int n = 0;
         for (int i = text.indexOf(needle); i >= 0; i = text.indexOf(needle, i + 1)) n++;

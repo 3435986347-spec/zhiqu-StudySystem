@@ -539,6 +539,8 @@ async function callModelOnce(ctx, tools, signal, { render = true, maxTokens = DE
     messages: messages || [{ role: 'system', content: systemText(ctx) }, ...ctx.messages],
     tools: tools.map((t) => t.schema),
     maxTokens,
+    // OpenCode 的 x-opencode-session：同一段对话用同一个 id（服务器拿它做路由、命中前缀缓存）
+    sessionId: ctx.session && ctx.session.id ? ctx.session.id : undefined,
   };
   // 不说就听服务端的默认。opts.effort：这一次单独定（摘要那一次明说不思考，不跟用户的档位，见 compactNow）
   const reasoning = effort !== undefined ? effort : ctx.effort;

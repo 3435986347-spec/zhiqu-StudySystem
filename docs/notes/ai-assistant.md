@@ -243,3 +243,18 @@ ObjectMapper，0 个轮次状态字段。第五刀那个 `MilestonePlanning` 接
 **边界**：后端重启过的话内存里的 run 就没了，页面回落到读库 —— 那时能拿到的只有已经落库的半截，
 `InterruptedWorkRecovery` 会把它们收成「服务在回答途中重启了」。要跨重启续写，得把事件也写进库，
 那是另一个量级的改动，这一轮没做。
+
+## OpenCode（Go）Provider（第三百零七轮）
+
+- `ai_model_config.provider_type` 多一个值 `OPENCODE`（表单里显示「OpenCode」）。它说的是 OpenAI Chat Completions 的协议，
+  所以走 OpenAI 兼容那一套（`OpenAiChatCompatibleAdapter`、`callOpenAiToolTurn`、`HarnessModelGateway` 的 OpenAI 分支）。
+  默认地址 `https://opencode.ai/inference/go/openai/v1/chat/completions`（Go 套餐），默认模型名 `deepseek-v4.1-flash`。
+- 与普通 OpenAI 兼容**唯一的区别**是请求头：`OpenCodeRelay.applyHeaders` 给每个请求带
+  `x-opencode-session`（不带回 HTTP 400 MissingSessionID）、`x-opencode-client: zhiqu`、`User-Agent: zhiqu-ai/1.0`。
+  会话 id：网页最后回答是 `zhiqu-chat-<conversationId>`；命令行 / 桌面宿主是 `zhiqu-<userId>-<body.sessionId>`
+  （`zhiqu-cli/src/agent.js` 把 `ctx.session.id` 放进模型请求体）；其余调用（探测、标题等）现场用 `zhiqu-<uuid>`。
+- 「获取模型」：`POST /api/ai/models/opencode/discover`（body `{apiKey}`）→ `OpenCodeCatalog.list` →
+  `GET https://opencode.ai/inference/go/v1/models`（带 key 就 Bearer）。只留 `type=chat`，转成
+  `id / name / description / contextWindow / maxOutput / vision / reasoning / reasoningEfforts / tools`。
+  前端选中一个后填模型名称、显示名称（空时）、上下文窗口，并用 `capabilities`（`TEXT,VISION,REASONING`）告诉引擎它能看图 / 会思考。
+  地址固定是官方目录，不拿表单里的 API 地址去拉（少一个 SSRF 口子）。

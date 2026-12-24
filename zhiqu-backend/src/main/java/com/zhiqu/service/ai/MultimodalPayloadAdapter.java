@@ -46,7 +46,8 @@ public final class MultimodalPayloadAdapter {
             return true;
         }
         return switch (providerType.trim().toUpperCase(Locale.ROOT)) {
-            case "OPENAI_COMPATIBLE", "OPENAI_RESPONSES", "ANTHROPIC", "GEMINI", "DEEPSEEK", "SENSENOVA" -> true;
+            case "OPENAI_COMPATIBLE", "OPENAI_RESPONSES", "ANTHROPIC", "GEMINI", "DEEPSEEK", "SENSENOVA",
+                 "OPENCODE" -> true;
             default -> false;
         };
     }

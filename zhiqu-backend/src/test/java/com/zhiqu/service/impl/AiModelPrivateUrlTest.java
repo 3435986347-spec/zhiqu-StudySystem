@@ -75,6 +75,21 @@ class AiModelPrivateUrlTest {
         assertSaved(row, "http://localhost:11434/v1/chat/completions", "OLLAMA");
     }
 
+    @Test
+    @DisplayName("OpenCode 不填地址和模型名：Go 的 chat completions 和 deepseek-v4.1-flash 兜底，工具调用开着")
+    void saveDefaultOpenCodeUrl() {
+        Map<String, Object> row = assertDoesNotThrow(() -> service.saveModel(USER_ID, null, Map.of(
+                "providerType", "OPENCODE",
+                "apiKey", "oc_sk_test",
+                "displayName", "deepseek1214",
+                "isDefault", false)));
+
+        assertSaved(row, "https://opencode.ai/inference/go/openai/v1/chat/completions", "OPENCODE");
+        assertEquals("deepseek-v4.1-flash", row.get("modelName"));
+        assertEquals("deepseek1214", row.get("displayName"));
+        assertEquals(true, row.get("toolCalling"));
+    }
+
     private void assertSaved(Map<String, Object> row, String expectedUrl, String providerType) {
         AiModelConfig model = saved.get();
         assertEquals(expectedUrl, model.getApiUrl());

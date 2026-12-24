@@ -255,7 +255,7 @@ public class ModelProviderClient {
             return "VLLM_OPENAI_COMPATIBLE";
         }
         if (!Set.of("OPENAI_COMPATIBLE", "ANTHROPIC", "OLLAMA", "VLLM_OPENAI_COMPATIBLE",
-                "GEMINI", "SENSENOVA", "OPENAI_RESPONSES").contains(type)) {
+                "GEMINI", "SENSENOVA", "OPENAI_RESPONSES", OpenCodeRelay.PROVIDER_TYPE).contains(type)) {
             return "OPENAI_COMPATIBLE";
         }
         return type;
@@ -268,7 +268,8 @@ public class ModelProviderClient {
     /** 仅 OpenAI /chat/completions 协议且支持 tools 的提供方才启用工具调用（排除 Anthropic / Gemini / Responses 等异构协议）。 */
     public boolean supportsOpenAiToolCalling(AiModelConfig config) {
         String type = normalizeProviderType(config.getProviderType());
-        return "OPENAI_COMPATIBLE".equals(type) || "VLLM_OPENAI_COMPATIBLE".equals(type);
+        return "OPENAI_COMPATIBLE".equals(type) || "VLLM_OPENAI_COMPATIBLE".equals(type)
+                || OpenCodeRelay.isOpenCode(type);
     }
 
     /** 是否支持工具调用（OpenAI 兼容 + Anthropic 原生 tools）。 */
@@ -318,6 +319,7 @@ public class ModelProviderClient {
         if (hasText(apiKey)) {
             headers.setBearerAuth(apiKey);
         }
+        OpenCodeRelay.applyHeaders(headers, config.getProviderType());
         Map<String, Object> body = new HashMap<>();
         body.put("model", config.getModelName());
         body.put("messages", messages);

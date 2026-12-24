@@ -351,3 +351,9 @@ test('缓存命中数（第九十三轮）：网关报了就累加进会话用�
   assert.equal(cacheNote(0, 0), '');
   assert.equal(cacheNote(4000, undefined), '', '服务器老版本的合计里没有 cachedTokens');
 });
+
+test('模型请求带上这段会话的 sessionId（OpenCode 的 x-opencode-session 由服务器拿它发出去）', async () => {
+  const ctx = makeCtx();
+  await runTurn(ctx, '你好');
+  assert.equal(ctx.api.requests[0].sessionId, ctx.session.id);
+});

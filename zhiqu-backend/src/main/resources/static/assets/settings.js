@@ -93,7 +93,7 @@ const FIELD = (label, input, wide) => {
   return '<div class="zq-field' + (wide ? ' is-wide' : '') + '"><label class="zq-label"' + (id ? ' for="' + id[1] + '"' : '') + '>' + label + '</label>' + input + '</div>';
 };
 /** 模型的 Provider：[接口里的代码, 给人看的名字]。表单的下拉和卡片上那一格用同一份（原来卡片上写的是代码 OPENAI_COMPATIBLE） */
-export const MODEL_PROVIDERS = [['OPENAI_COMPATIBLE', 'OpenAI 兼容'], ['ANTHROPIC', 'Anthropic Claude'], ['OLLAMA', 'Ollama 本地模型'], ['VLLM', 'vLLM'], ['GEMINI', 'Google Gemini']];
+export const MODEL_PROVIDERS = [['OPENAI_COMPATIBLE', 'OpenAI 兼容'], ['OPENCODE', 'OpenCode'], ['ANTHROPIC', 'Anthropic Claude'], ['OLLAMA', 'Ollama 本地模型'], ['VLLM', 'vLLM'], ['GEMINI', 'Google Gemini']];
 export function providerName(code) {
   const hit = MODEL_PROVIDERS.find((p) => p[0] === String(code || '').toUpperCase());
   return hit ? hit[1] : (code || '—');
@@ -179,14 +179,17 @@ const PANES = {
     + '<button type="button" class="zq-chip" data-preset="anthropic">Anthropic Claude</button>'
     + '<button type="button" class="zq-chip" data-preset="openai">OpenAI GPT-4o</button>'
     + '<button type="button" class="zq-chip" data-preset="ollama">本地 Ollama</button>'
+    + '<button type="button" class="zq-chip" data-preset="opencode">OpenCode</button>'
     + '</div>'
     + FIELD('显示名称', '<input id="zq-model-display" class="zq-input" placeholder="例如 Claude Sonnet / DeepSeek / 本地 Ollama">')
     + '<div class="zq-set-grid zq-phone-1col">'
     + FIELD('Provider', '<select id="zq-model-provider" class="zq-select">' + MODEL_PROVIDERS.map((p) => '<option value="' + p[0] + '">' + p[1] + '</option>').join('') + '</select>')
     + FIELD('模型名称', '<input id="zq-model-name" class="zq-input" placeholder="gpt-4o-mini / claude-3-5-sonnet">')
     + '</div>'
-    + FIELD('API 接口地址', '<input id="zq-model-url" class="zq-input" placeholder="https://api.openai.com/v1/chat/completions"><span class="zq-set-hint">Anthropic 用 /v1/messages；Ollama 默认 http://localhost:11434/v1/chat/completions。</span>')
+    + FIELD('API 接口地址', '<input id="zq-model-url" class="zq-input" placeholder="https://api.openai.com/v1/chat/completions"><span class="zq-set-hint">Anthropic 用 /v1/messages；Ollama 默认 http://localhost:11434/v1/chat/completions；OpenCode 默认 https://opencode.ai/inference/go/openai/v1/chat/completions（模型名如 deepseek-v4.1-flash）。</span>')
     + FIELD('API Key', '<input id="zq-model-key" class="zq-input" type="password" placeholder="留空则不修改已保存 Key">')
+    + '<div id="zq-opencode-row" class="zq-set-inline" hidden><button id="zq-opencode-fetch" type="button" class="zq-btn-ghost zq-sm">获取模型</button><select id="zq-opencode-models" class="zq-select" aria-label="OpenCode 模型" hidden></select><span id="zq-opencode-hint" class="zq-set-hint"></span></div>'
+    + '<input id="zq-model-capabilities" type="hidden">'
     + FIELD('上下文窗口（token，可选）', '<input id="zq-model-context" class="zq-input" type="number" min="8000" max="1000000" step="1000" placeholder="按模型实际能力填，例如 128000；最多 1000000。留空用保守默认值"><span class="zq-set-hint">填了之后，对话历史、代码和 Wiki 资料都按它放大。填得越大，长对话每一轮带给模型的内容越多 —— 也越耗 token、越慢；超过模型真实上限，请求会被服务商拒绝。</span>')
     + '<div class="zq-set-box"><strong>模型能力由系统测试确认</strong><span>保存后可进行连通性、图像识别（多模态）、深度思考探测，会消耗少量 token。</span></div>'
     + '<div class="zq-set-btns"><button id="zq-model-save" class="zq-btn">保存模型</button><button id="zq-model-cancel" type="button" class="zq-btn-ghost" hidden>取消编辑</button></div>'
@@ -307,12 +310,15 @@ function bindModels(sh, root) {
   };
 
   var els = { display: $('#zq-model-display'), modelName: $('#zq-model-name'), apiUrl: $('#zq-model-url'), apiKey: $('#zq-model-key'),
-    provider: $('#zq-model-provider'), contextWindow: $('#zq-model-context'), title: $('#zq-model-form-title'), save: $('#zq-model-save'), cancel: $('#zq-model-cancel') };
+    provider: $('#zq-model-provider'), contextWindow: $('#zq-model-context'), title: $('#zq-model-form-title'), save: $('#zq-model-save'), cancel: $('#zq-model-cancel'),
+    capabilities: $('#zq-model-capabilities'), openCodeRow: $('#zq-opencode-row'), openCodeFetch: $('#zq-opencode-fetch'),
+    openCodeModels: $('#zq-opencode-models'), openCodeHint: $('#zq-opencode-hint') };
   var MODEL_PRESETS = {
     deepseek: { display: 'DeepSeek', provider: 'OPENAI_COMPATIBLE', modelName: 'deepseek-chat', apiUrl: 'https://api.deepseek.com/v1/chat/completions', contextWindow: '128000' },
     anthropic: { display: 'Claude Sonnet', provider: 'ANTHROPIC', modelName: 'claude-3-5-sonnet-latest', apiUrl: 'https://api.anthropic.com/v1/messages', contextWindow: '200000' },
     openai: { display: 'GPT-4o mini', provider: 'OPENAI_COMPATIBLE', modelName: 'gpt-4o-mini', apiUrl: 'https://api.openai.com/v1/chat/completions', contextWindow: '128000' },
-    ollama: { display: '本地 Ollama', provider: 'OLLAMA', modelName: 'qwen2.5:14b', apiUrl: 'http://localhost:11434/v1/chat/completions', contextWindow: '32000' }
+    ollama: { display: '本地 Ollama', provider: 'OLLAMA', modelName: 'qwen2.5:14b', apiUrl: 'http://localhost:11434/v1/chat/completions', contextWindow: '32000' },
+    opencode: { display: 'DeepSeek V4.1 Flash 1214', provider: 'OPENCODE', modelName: 'deepseek-v4.1-flash', apiUrl: 'https://opencode.ai/inference/go/openai/v1/chat/completions', contextWindow: '1000000', capabilities: 'TEXT,VISION,REASONING' }
   };
   $all('[data-preset]').forEach(function (btn) {
     btn.onclick = function () {
@@ -323,12 +329,72 @@ function bindModels(sh, root) {
       els.modelName.value = p.modelName;
       els.apiUrl.value = p.apiUrl;
       els.contextWindow.value = p.contextWindow;
+      els.capabilities.value = p.capabilities || '';
+      paintOpenCode();
       els.apiKey.focus();
       sh.toast('已回填 ' + p.display + ' 推荐配置，填入 API Key 即可保存');
     };
   });
   var editingModelId = null;
   var models = [];
+  var openCodeModels = [];
+  /** OPENCODE 的默认地址（和 OpenCodeRelay.DEFAULT_API_URL 同一句；后端在地址留空时也用它） */
+  var OPENCODE_DEFAULT_URL = 'https://opencode.ai/inference/go/openai/v1/chat/completions';
+  /** 「获取模型」只在 Provider 选 OpenCode 时出现 */
+  function paintOpenCode() {
+    var on = els.provider.value === 'OPENCODE';
+    els.openCodeRow.hidden = !on;
+    if (on) return;
+    els.openCodeModels.hidden = true;
+    els.openCodeModels.innerHTML = '';
+    els.openCodeHint.textContent = '';
+    openCodeModels = [];
+  }
+  /** 目录里选了一个模型：把名称、上下文窗口和它声明的能力（图片 / 思考）填进表单 */
+  function fillOpenCodeModel(m) {
+    els.modelName.value = m.id || '';
+    if (!els.display.value.trim()) els.display.value = m.name || m.id || '';
+    if (m.contextWindow > 0) els.contextWindow.value = m.contextWindow;
+    var caps = ['TEXT'];
+    if (m.vision) caps.push('VISION');
+    if (m.reasoning) caps.push('REASONING');
+    els.capabilities.value = caps.join(',');
+    var bits = [];
+    if (m.contextWindow > 0) bits.push('上下文 ' + m.contextWindow);
+    if (m.reasoning) bits.push('思考档位 ' + ((m.reasoningEfforts || []).join(' / ') || '支持'));
+    if (m.vision) bits.push('可看图');
+    if (!m.tools) bits.push('不支持工具调用');
+    els.openCodeHint.textContent = bits.join(' · ');
+  }
+  els.provider.onchange = function () {
+    paintOpenCode();
+    var url = els.apiUrl.value.trim();
+    // 从「OpenAI 兼容」改成 OpenCode 时，之前填的按量付费地址（/inference/openai/v1）也换成 Go 的地址
+    if (els.provider.value === 'OPENCODE' && (!url || (url.indexOf('opencode.ai') >= 0 && url.indexOf('/go/') < 0))) {
+      els.apiUrl.value = OPENCODE_DEFAULT_URL;
+    }
+  };
+  els.openCodeFetch.onclick = async function () {
+    var n = sh.notice('正在获取 OpenCode 模型…');
+    try {
+      var r = await sh.api.post('/ai/models/opencode/discover', { apiKey: els.apiKey.value.trim() });
+      openCodeModels = (r && r.models) || [];
+      if (!openCodeModels.length) { n.update('没有拿到模型：检查 API Key 或稍后再试', { error: true }); return; }
+      els.openCodeModels.innerHTML = '<option value="">选一个模型（共 ' + openCodeModels.length + ' 个）…</option>'
+        + openCodeModels.map(function (m, i) {
+          return '<option value="' + i + '">' + sh.esc(m.name || m.id) + ' — ' + sh.esc(m.id) + '</option>';
+        }).join('');
+      els.openCodeModels.hidden = false;
+      n.update('获取到 ' + openCodeModels.length + ' 个模型，选一个填进表单', { done: true });
+    } catch (e) {
+      n.update('获取模型失败：' + (e.message || '未知错误'), { error: true });
+    }
+  };
+  els.openCodeModels.onchange = function () {
+    if (els.openCodeModels.value === '') return;
+    var m = openCodeModels[Number(els.openCodeModels.value)];
+    if (m) fillOpenCodeModel(m);
+  };
   async function loadModels() {
     var host = $('#zq-models');
     var modelData = await sh.api.get('/ai/models');
@@ -342,8 +408,9 @@ function bindModels(sh, root) {
   /** 表单回到「添加模型」：清空、标题和按钮跟着换 */
   function stopEditing() {
     editingModelId = null;
-    ['display', 'modelName', 'apiUrl', 'apiKey', 'contextWindow'].forEach(function (k) { els[k].value = ''; });
+    ['display', 'modelName', 'apiUrl', 'apiKey', 'contextWindow', 'capabilities'].forEach(function (k) { els[k].value = ''; });
     els.provider.value = MODEL_PROVIDERS[0][0];
+    paintOpenCode();
     paintFormMode(els, null);
   }
   function editModel(id) {
@@ -356,6 +423,8 @@ function bindModels(sh, root) {
     els.apiKey.value = '';
     els.contextWindow.value = m.contextWindowTokens || '';
     els.provider.value = MODEL_PROVIDERS.some(function (p) { return p[0] === m.providerType; }) ? m.providerType : MODEL_PROVIDERS[0][0];
+    els.capabilities.value = m.capabilities || '';
+    paintOpenCode();
     paintFormMode(els, m);
     $('#zq-model-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
     try { els.display.focus({ preventScroll: true }); } catch (e) {}
@@ -366,7 +435,8 @@ function bindModels(sh, root) {
       displayName: els.display.value.trim(),
       providerType: els.provider.value || MODEL_PROVIDERS[0][0],
       modelName: els.modelName.value.trim(),
-      apiUrl: els.apiUrl.value.trim()
+      apiUrl: els.apiUrl.value.trim(),
+      capabilities: els.capabilities.value.trim()
     };
     if (els.apiKey.value.trim()) body.apiKey = els.apiKey.value.trim();
     // 总是带上这个键：空串 = 清掉（回到保守默认）。后端只在请求体里有这个键时才改它

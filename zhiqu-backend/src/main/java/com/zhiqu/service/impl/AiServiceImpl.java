@@ -56,6 +56,7 @@ import com.zhiqu.service.ai.StudyPlanTool;
 import com.zhiqu.service.AiWorkspaceService;
 import com.zhiqu.service.MultiAgentOrchestrator;
 import com.zhiqu.service.ai.ModelProviderClient;
+import com.zhiqu.service.ai.OpenCodeRelay;
 import com.zhiqu.service.ai.RetrievalPresentation;
 import com.zhiqu.service.ai.ToolSchemas;
 import com.zhiqu.service.ai.WikiToolAgent;
@@ -2056,7 +2057,9 @@ public class AiServiceImpl implements AiService {
             // 注意：增量判空用非空而不是非空白——纯换行增量（"\n\n"）是段落分隔，丢弃会把正文压成一行
             AiCallResult aiCallResult;
             try {
-                aiCallResult = callAiApiStream(s.config, messages, s.reasoningMode, event -> {
+                aiCallResult = callAiApiStream(s.config, messages, s.reasoningMode,
+                        s.assistantMessage.getConversationId() == null ? null
+                                : "zhiqu-chat-" + s.assistantMessage.getConversationId(), event -> {
                 if ("message.delta".equals(event.type()) && event.text() != null && !event.text().isEmpty()) {
                     if (thinking[0] > 0 && thinking[1] == 0) {
                         thinking[1] = System.nanoTime();
@@ -4285,6 +4288,7 @@ public class AiServiceImpl implements AiService {
         if (hasText(apiKey)) {
             headers.setBearerAuth(apiKey);
         }
+        OpenCodeRelay.applyHeaders(headers, config.getProviderType());
         Map<String, Object> body = new HashMap<>();
         body.put("model", config.getModelName());
         body.put("messages", List.of(
@@ -4627,7 +4631,7 @@ public class AiServiceImpl implements AiService {
         // 原来一律走 OpenAI 兼容那条路，标题、摘要、记忆、计划、文件分析、模型测试全拼错地址（第三百零一轮 F13）。
         // 这几家复用已经写好的流式适配器（地址、请求体、响应解析同一份），把流收完当非流式结果用。
         if ("GEMINI".equals(type) || "OPENAI_RESPONSES".equals(type) || "SENSENOVA".equals(type)) {
-            return callAiApiStream(config, messages, reasoningMode, event -> { });
+            return callAiApiStream(config, messages, reasoningMode, null, event -> { });
         }
         return callOpenAiCompatibleApi(config, messages, reasoningMode);
     }
@@ -4646,11 +4650,12 @@ public class AiServiceImpl implements AiService {
     }
 
     private AiCallResult callAiApiStream(AiModelConfig config, List<Map<String, Object>> messages,
-                                         String reasoningMode, StreamSink sink) {
+                                         String reasoningMode, String sessionId, StreamSink sink) {
         provider.validateProviderRequestUrl(config.getApiUrl());
         ModelStreamResult result = modelStreamAdapterFactory
                 .getAdapter(provider.normalizeProviderType(config.getProviderType()))
-                .stream(new ModelStreamRequest(config, provider.decryptedApiKey(config), messages, reasoningMode, anthropicVersion), sink::accept);
+                .stream(new ModelStreamRequest(config, provider.decryptedApiKey(config), messages, reasoningMode,
+                        anthropicVersion, sessionId), sink::accept);
         return new AiCallResult(result.content(), result.reasoningSummary(), result.finishReason());
     }
 
@@ -4665,6 +4670,7 @@ public class AiServiceImpl implements AiService {
             if (hasText(apiKey)) {
                 headers.setBearerAuth(apiKey);
             }
+            OpenCodeRelay.applyHeaders(headers, config.getProviderType());
 
             Map<String, Object> body = new HashMap<>();
             body.put("model", config.getModelName());
@@ -4709,6 +4715,7 @@ public class AiServiceImpl implements AiService {
             if (hasText(apiKey)) {
                 headers.setBearerAuth(apiKey);
             }
+            OpenCodeRelay.applyHeaders(headers, config.getProviderType());
 
             Map<String, Object> body = new HashMap<>();
             body.put("model", config.getModelName());

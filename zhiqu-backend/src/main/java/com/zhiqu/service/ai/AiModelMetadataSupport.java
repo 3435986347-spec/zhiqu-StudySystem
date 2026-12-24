@@ -79,6 +79,9 @@ public final class AiModelMetadataSupport {
 
     public static String inferProviderType(String apiUrl) {
         String url = apiUrl == null ? "" : apiUrl.toLowerCase(Locale.ROOT);
+        if (url.contains("opencode.ai")) {
+            return OpenCodeRelay.PROVIDER_TYPE;
+        }
         if (url.contains("anthropic.com")) {
             return "ANTHROPIC";
         }
@@ -127,6 +130,9 @@ public final class AiModelMetadataSupport {
             }
             return url + "/v1/chat/completions";
         }
+        if (OpenCodeRelay.isOpenCode(type)) {
+            return OpenCodeRelay.normalizeChatUrl(url);
+        }
         return provider.resolveChatCompletionsUrl(url);
     }
 
@@ -137,6 +143,7 @@ public final class AiModelMetadataSupport {
             case "GEMINI" -> "https://generativelanguage.googleapis.com/v1beta";
             case "OPENAI_RESPONSES" -> "https://api.openai.com/v1/responses";
             case "SENSENOVA" -> "https://api.sensenova.cn/v1/chat/completions";
+            case OpenCodeRelay.PROVIDER_TYPE -> OpenCodeRelay.DEFAULT_API_URL;
             default -> "https://api.openai.com/v1/chat/completions";
         };
     }
@@ -147,6 +154,7 @@ public final class AiModelMetadataSupport {
             case "OLLAMA" -> "llama3.1";
             case "GEMINI" -> "gemini-1.5-pro";
             case "SENSENOVA" -> "SenseNova-6.7-Flash-Lite";
+            case OpenCodeRelay.PROVIDER_TYPE -> OpenCodeRelay.DEFAULT_MODEL_NAME;
             default -> "gpt-4o-mini";
         };
     }

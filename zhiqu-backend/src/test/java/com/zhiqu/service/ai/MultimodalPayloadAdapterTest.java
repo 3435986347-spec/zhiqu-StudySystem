@@ -38,5 +38,6 @@ class MultimodalPayloadAdapterTest {
 
         assertTrue(MultimodalPayloadAdapter.supportsNativeVision("GEMINI"));
         assertTrue(MultimodalPayloadAdapter.supportsNativeVision("OPENAI_RESPONSES"));
+        assertTrue(MultimodalPayloadAdapter.supportsNativeVision("OPENCODE"));
     }
 }

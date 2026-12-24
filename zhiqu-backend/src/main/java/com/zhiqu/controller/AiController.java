@@ -11,6 +11,7 @@ import com.zhiqu.service.AiWorkspaceService;
 import com.zhiqu.service.RoutineService;
 import com.zhiqu.service.StudyTaskService;
 import com.zhiqu.service.ai.WebResearchService;
+import com.zhiqu.service.ai.OpenCodeCatalog;
 import com.zhiqu.service.concurrency.IdempotencyService;
 import com.zhiqu.util.FileParseUtil;
 import com.zhiqu.entity.AiArtifactFile;
@@ -28,6 +29,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -44,6 +46,7 @@ public class AiController {
     private final RoutineService routineService;
     private final IdempotencyService idempotencyService;
     private final WebResearchService webResearchService;
+    private final OpenCodeCatalog openCodeCatalog;
     private final AdminGuard adminGuard;
     private final com.zhiqu.service.harness.HarnessSessionService harnessSessions;
 
@@ -53,6 +56,7 @@ public class AiController {
                         RoutineService routineService,
                         IdempotencyService idempotencyService,
                         WebResearchService webResearchService,
+                        OpenCodeCatalog openCodeCatalog,
                         AdminGuard adminGuard,
                         com.zhiqu.service.harness.HarnessSessionService harnessSessions) {
         this.aiService = aiService;
@@ -61,6 +65,7 @@ public class AiController {
         this.routineService = routineService;
         this.idempotencyService = idempotencyService;
         this.webResearchService = webResearchService;
+        this.openCodeCatalog = openCodeCatalog;
         this.adminGuard = adminGuard;
         this.harnessSessions = harnessSessions;
     }
@@ -340,6 +345,15 @@ public class AiController {
     @PostMapping("/models/{id}/probe")
     public Result<Map<String, Object>> probeModel(@PathVariable Long id) {
         return Result.success(aiService.probeModel(SecurityUtils.getCurrentUserId(), id));
+    }
+
+    /** 「获取模型」：拿 OpenCode Go 的目录（带上表单里的 API Key 会更准）；拿回来的 id/上下文/思考档位给表单选。 */
+    @PostMapping("/models/opencode/discover")
+    public Result<Map<String, Object>> discoverOpenCodeModels(@RequestBody(required = false) Map<String, Object> body) {
+        String apiKey = body == null || body.get("apiKey") == null ? "" : String.valueOf(body.get("apiKey"));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("models", openCodeCatalog.list(apiKey));
+        return Result.success(out);
     }
 
     @PostMapping("/web-fetch/test")
