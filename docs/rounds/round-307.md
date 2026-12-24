@@ -64,7 +64,7 @@ not your Go subscription...」；随后说「能不能增加供应商切换里�
 - **没拿真 OpenCode Go key 做真请求**：没有可用的 Go key。目录接口（无 key）实拉过：200，42 个模型、34 个 chat，
   `deepseek-v4.1-flash` 的 context=1000000 / efforts=low,high,max / vision=true；之前实测过无 session 头 400 MissingSessionID。
   真机要用用户自己的 key 点「获取模型」「测试连通」。
-- 没部署、没重打桌面（网页与后端改动要部署后才到线上）。
+- 部署与桌面端打包、上传见下（当时先做完后端部署，再补桌面应用）。
 
 ## 部署（2026-12-24）
 
@@ -74,4 +74,20 @@ not your Go subscription...」；随后说「能不能增加供应商切换里�
   `service-worker.js` 是 `zhiqu-shell-v20261223-r311`，`assets/settings.js` 里有 `OPENCODE`；
   服务器 `/app/zhiqu-backend.jar` 的 sha256 和本地 `target/zhiqu-backend-0.0.1-SNAPSHOT.jar` 一致（`4f77e220…`）；
   服务器 `/deploy/zhiqu-cli/package.json` 是 1.4.8。服务 16:22:15 起来（18.4 秒）。
-- 没发 npm（1.4.8 已在 npm 上，内容与本地一致）；没重打桌面应用；网页刷新即用。
+- 没发 npm（1.4.8 已在 npm 上，内容与本地一致）；网页刷新即用。
+
+## 桌面应用 2.1.0（打包、上传、覆盖本机旧版；2026-12-24）
+
+- **打包**：`bash deploy/desktop/package-macos-native.sh 2.1.0` → `build/desktop-native/知趣象限-2.1.0.dmg`
+  （42,760,284 字节，SHA-256 `7a0b634ec5973bf2da8bb4bacffcf9be721baade60897febf888194b3bd1d037`）。
+  2.1.0 是当前 macOS / Windows 打包脚本统一的默认版本号（`08e31fba` 设的）；ad-hoc 签名（本机无 Developer ID 证书）。
+  包里核过：`Info.plist` 2.1.0；`Contents/Resources/zhiqu-cli/src/agent.js` 有 `sessionId: ctx.session && ctx.session.id`；
+  12 个内置 skill；包里的 Node 22.23.2；`codesign --verify --deep --strict` 通过；DMG 挂载后看的是同一份（版本、sessionId、skills 都对），看完卸载。没启动应用。
+- **上传服务器**：`scp` 到 `~/incoming/.知趣象限-2.1.0.dmg.part`（点开头的临时名）→ 核 sha256 → `sudo chown zhiqu:zhiqu` + `chmod 644`
+  → `sudo mv` 进 `/home/ubuntu/zhiqu-StudySystem/data/downloads/知趣象限-2.1.0.dmg`（原子改名，避免半个包被当最新）。
+  服务器上 sha256 一致；`/api/desktop/downloads` 的 macOS 项变成 `version=2.1.0`、`size=42760284`、`sha256=7a0b634e…`
+  （Windows 项仍是 1.7.1，没动）；又走公网 `/api/desktop/downloads/macos` 整个下载回来重算哈希，`7a0b634e…` 一致。
+- **覆盖本机旧版**：`/Applications/知趣象限.app` 从 1.9.5 换成 2.1.0（替换前确认没有进程在跑，旧包先挪到 `/tmp` 备份、
+  `ditto` 新包进去、验过 `codesign --verify --deep --strict`、版本、`sessionId`、`skills`、`diff -rq` 与 build 产物一致后删备份）。
+  没有启动新应用。
+- 提交并推送 `origin/master`（`docs/rounds/round-307.md` 补这一节）。
