@@ -16,8 +16,9 @@
   `DesktopPackageSkillsTest` 1 项、`DesktopReleaseParityTest` 4 项全绿。
 - 覆盖本机 `/Applications/知趣象限.app`：2.0.7（CLI 1.4.6）→ 2.1.1（CLI 1.4.9），`ditto` 后 codesign、版本、`diff -rq` 对过，没启动应用。
 
-## 待做
+## 上传与公网核对（2026-12-26）
 
-- 上传 `知趣象限-2.1.1.dmg` 到服务器 `/home/ubuntu/zhiqu-StudySystem/data/downloads/`，核对 `/api/desktop/downloads` 的 macOS 项
-  和整包下载哈希（用户没说上传，自动模式权限挡了，等确认）。
+- 用户说「上传/发布到服务器」后：`scp` 到 `~/incoming/zhiqu-desktop-2.1.1.dmg.part`，远端 sha256 `62e2e44a9d54914d159b29cba1df0678e71330da8fca0ec2143eb57e32c1eccc` 与本地一致；
+  `sudo mv` 到 `/home/ubuntu/zhiqu-StudySystem/data/downloads/知趣象限-2.1.1.dmg`，`chown zhiqu:zhiqu`、`chmod 644`；服务器上 sha256 一致（42761167 字节）。
+- 公网 `/api/desktop/downloads` 的 macos 项：`知趣象限-2.1.1.dmg`、version 2.1.1、size 42761167、sha256 `62e2e44a…`；windows 项还是 2.1.0，没动。
 - Windows 2.1.1 还没打（要 Windows 机器）；脚本默认版本号已经对齐 2.1.1。

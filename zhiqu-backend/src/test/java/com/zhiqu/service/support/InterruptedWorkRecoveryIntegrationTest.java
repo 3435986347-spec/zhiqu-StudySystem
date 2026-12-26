@@ -8,12 +8,15 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -53,9 +56,18 @@ class InterruptedWorkRecoveryIntegrationTest {
     @Autowired private StreamLiveness liveness;
     @Autowired private com.zhiqu.service.concurrency.ScheduledJobClaims claims;
 
+    /**
+     * 插一行、拿自增 id。用同一条语句返回的自增键（GeneratedKeyHolder）—— 原来插完再 {@code SELECT LAST_INSERT_ID()}，
+     * 那是连接级的：JdbcTemplate 两次调用各借各的连接，池子换一条就拿到 0（CI 上真红过）。
+     */
     private long insert(String sql, Object... args) {
-        jdbc.update(sql, args);
-        return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        KeyHolder keys = new GeneratedKeyHolder();
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
+            for (int i = 0; i < args.length; i++) ps.setObject(i + 1, args[i]);
+            return ps;
+        }, keys);
+        return keys.getKey().longValue();
     }
 
     private Map<String, Object> row(String table, long id) {

@@ -75,11 +75,15 @@ class StreamingFlushGuardIntegrationTest {
         userId = jdbcTemplate.queryForObject("SELECT id FROM sys_user WHERE username = ?", Long.class, username);
         jdbcTemplate.update(
                 "INSERT INTO ai_conversation(user_id, title, deleted) VALUES (?, '落库判据', 0)", userId);
-        Long conversationId = jdbcTemplate.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        // 不拿 SELECT LAST_INSERT_ID()：它是连接级的，JdbcTemplate 每次调用各借各的连接，池子换一条就读到 0 ——
+        // CI 上真红过（seed 第 79 行外键约束失败）。按这一轮唯一的 user_id 回查，不依赖同一个连接。
+        Long conversationId = jdbcTemplate.queryForObject(
+                "SELECT id FROM ai_conversation WHERE user_id = ?", Long.class, userId);
         jdbcTemplate.update(
                 "INSERT INTO ai_message(user_id, conversation_id, role, content, status, deleted) "
                         + "VALUES (?, ?, 'assistant', '', 'STREAMING', 0)", userId, conversationId);
-        messageId = jdbcTemplate.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        messageId = jdbcTemplate.queryForObject(
+                "SELECT id FROM ai_message WHERE conversation_id = ?", Long.class, conversationId);
     }
 
     /** 绕过 MyBatis 的逻辑删除过滤直接读原始行 —— 软删之后仍要看得见它的正文。 */

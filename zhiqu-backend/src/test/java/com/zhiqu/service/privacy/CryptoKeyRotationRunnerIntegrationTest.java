@@ -7,11 +7,15 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import javax.sql.DataSource;
+import java.sql.PreparedStatement;
+import java.sql.Statement;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -118,9 +122,20 @@ class CryptoKeyRotationRunnerIntegrationTest {
         jdbc.update("DELETE FROM sys_user WHERE id=?", uid);
     }
 
+    /** 插一行、拿自增 id：用同一条语句返回的自增键，不靠连接级的 LAST_INSERT_ID()（见 StreamingFlushGuardIntegrationTest 的 seed）。 */
     private long insertTask(Long uid, String encTitle, String encDesc) {
-        jdbc.update("INSERT INTO study_task(user_id, title, quadrant, encrypted_title, encrypted_description) "
-                + "VALUES(?, ?, ?, ?, ?)", uid, "[encrypted]", 1, encTitle, encDesc);
-        return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        KeyHolder keys = new GeneratedKeyHolder();
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    "INSERT INTO study_task(user_id, title, quadrant, encrypted_title, encrypted_description) "
+                            + "VALUES(?, ?, ?, ?, ?)", Statement.RETURN_GENERATED_KEYS);
+            ps.setObject(1, uid);
+            ps.setObject(2, "[encrypted]");
+            ps.setObject(3, 1);
+            ps.setObject(4, encTitle);
+            ps.setObject(5, encDesc);
+            return ps;
+        }, keys);
+        return keys.getKey().longValue();
     }
 }
