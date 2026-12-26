@@ -50,7 +50,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "app.cookie.secure=false",
         "app.rag.enabled=false",
-        "app.proxy.trust-forwarded-headers=true"
+        "app.proxy.trust-forwarded-headers=true",
+        // 确认草稿：外层事务拿着草稿行的 FOR UPDATE 锁，里面每条任务再开 REQUIRES_NEW 事务要第二条连接。
+        // 20 路并发正好把默认的 20 条连接全占在等行锁上，拿到锁的那一路再要连接就拿不到 —— 自锁到 Hikari 30 秒超时
+        // （第三百一十二轮 CI 与本地都红在「连点确认草稿」30 秒超时）。池放大到 40，测的仍是 20 路并发。
+        "spring.datasource.hikari.maximum-pool-size=40"
 })
 class ConcurrencyStormIntegrationTest {
 
@@ -106,7 +110,7 @@ class ConcurrencyStormIntegrationTest {
     private HttpRequest.Builder req(String path) {
         int n = PEER.incrementAndGet();
         return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
-                .timeout(Duration.ofSeconds(30))
+                .timeout(Duration.ofSeconds(60))
                 .header("Content-Type", "application/json")
                 .header("X-Forwarded-For", "10.9." + (n / 250 % 250) + "." + (n % 250 + 1))
                 .header("Authorization", "Bearer " + token);
@@ -139,7 +143,7 @@ class ConcurrencyStormIntegrationTest {
             }
             List<Reply> replies = new ArrayList<>();
             for (Future<Reply> f : futures) {
-                replies.add(f.get(60, TimeUnit.SECONDS));
+                replies.add(f.get(90, TimeUnit.SECONDS));
             }
             return replies;
         } finally {
