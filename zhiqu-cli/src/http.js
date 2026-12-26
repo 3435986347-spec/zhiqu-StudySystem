@@ -95,12 +95,28 @@ function wrap(e) {
   return new HttpError((e && e.message) || code || '网络错误', { code, retryable: RETRYABLE_CODES.has(code) || /socket hang up/i.test(e && e.message) });
 }
 
-/** 普通请求：整个响应读完再返回 { status, headers, text }。timeoutMs 是从发出到读完的总时限。 */
+/**
+ * 上传余量（第三百零九轮）：请求体大的时候，慢链路上传本身就可能超过超时 —— 这段上传时间不该算进
+ * 「等服务器回应」的时限里。用户 2026-12-26 的会话：上下文长到 ~16 万 token（一次模型请求 ~0.5MB），
+ * 线路上传只有 20–45 KB/s，30 秒里传不完，每次都报「服务器 30 秒没有回应」；重试又从头传同一个包。
+ * 前 16 KB 不算（小请求照旧），超出部分按最慢 8 KB/s 估，封顶 2 分钟。
+ */
+export const UPLOAD_ALLOWANCE = { freeBytes: 16 * 1024, bytesPerSec: 8 * 1024, maxMs: 120_000 };
+export function uploadAllowanceMs(body) {
+  if (body == null) return 0;
+  const bytes = typeof body === 'string' ? Buffer.byteLength(body) : Buffer.isBuffer(body) ? body.length : 0;
+  const extra = bytes - UPLOAD_ALLOWANCE.freeBytes;
+  if (extra <= 0) return 0;
+  return Math.min(UPLOAD_ALLOWANCE.maxMs, Math.ceil(extra / UPLOAD_ALLOWANCE.bytesPerSec) * 1000);
+}
+
+/** 普通请求：整个响应读完再返回 { status, headers, text }。timeoutMs 是从发出到读完的总时限（请求体大的另加「上传余量」，见 uploadAllowanceMs）。 */
 export function request(url, { method, headers, body, signal, timeoutMs = 30_000 } = {}) {
   return new Promise((resolve, reject) => {
     const req = open(url, { method, headers, body, signal });
     // 连接接上了、服务器一个字节都不回（卡死、半开连接）：原来报「ETIMEDOUT」—— 和系统层的连不上混在一起，用户看不懂
-    const timer = setTimeout(() => req.destroy(Object.assign(new Error(`服务器 ${Math.round(timeoutMs / 1000)} 秒没有回应`), { code: 'NO_RESPONSE' })), timeoutMs);
+    const budget = timeoutMs + uploadAllowanceMs(body);
+    const timer = setTimeout(() => req.destroy(Object.assign(new Error(`服务器 ${Math.round(budget / 1000)} 秒没有回应`), { code: 'NO_RESPONSE' })), budget);
     req.on('response', (res) => {
       const chunks = [];
       res.on('data', (d) => chunks.push(d));
@@ -113,13 +129,15 @@ export function request(url, { method, headers, body, signal, timeoutMs = 30_000
 
 /**
  * 流式请求：响应头一到就 resolve { status, headers, body }，body 是一个异步迭代器（一块块字符串）。
+ * connectTimeoutMs：等响应头最多多久 —— 请求体大的另加「上传余量」（见 uploadAllowanceMs）。
  * idleTimeoutMs：两块数据之间最多等多久 —— 服务器的心跳（SSE 注释行）也算数据，所以慢模型不会被误杀，
  * 真正断掉的连接也不会让命令行永远挂着。
  */
 export function openStream(url, { method = 'POST', headers, body, signal, idleTimeoutMs = 240_000, connectTimeoutMs = 30_000 } = {}) {
   return new Promise((resolve, reject) => {
     const req = open(url, { method, headers, body, signal });
-    let timer = setTimeout(() => req.destroy(Object.assign(new Error(`服务器 ${Math.round(connectTimeoutMs / 1000)} 秒没有回应`), { code: 'NO_RESPONSE' })), connectTimeoutMs);
+    const budget = connectTimeoutMs + uploadAllowanceMs(body);
+    let timer = setTimeout(() => req.destroy(Object.assign(new Error(`服务器 ${Math.round(budget / 1000)} 秒没有回应`), { code: 'NO_RESPONSE' })), budget);
     req.on('error', (e) => { clearTimeout(timer); reject(wrap(e)); });
     req.on('response', (res) => {
       clearTimeout(timer);
