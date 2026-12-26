@@ -115,9 +115,9 @@ class WindowsDesktopShellTest {
 
     private static Path windowsPackage() {
         String configured = System.getProperty("zhiqu.windowsPackage");
-        Path path = configured != null ? Path.of(configured) : ROOT.resolve("build/desktop-windows-native/知趣象限-2.1.0-win-x64.exe");
+        Path path = configured != null ? Path.of(configured) : ROOT.resolve("build/desktop-windows-native/知趣象限-2.1.1-win-x64.exe");
         if (!Files.isRegularFile(path)) {
-            fail("找不到 Windows 打包产物 " + path + "。先运行 deploy/desktop/package-windows-native.ps1 2.1.0，"
+            fail("找不到 Windows 打包产物 " + path + "。先运行 deploy/desktop/package-windows-native.ps1 2.1.1，"
                     + "或用 -Dzhiqu.windowsPackage=<绝对路径> 指定；不能把没跑当真通过。");
         }
         return path.toAbsolutePath();

@@ -16,7 +16,7 @@ SHELL_DIR="$ROOT/deploy/desktop/macos-shell"
 OUT="$ROOT/build/desktop-native"
 NAME="知趣象限"
 # 默认值要是「最新已发布版本的下一个补丁」，且 macOS / Windows 保持同一版本号（消除双端代差）。发布时仍建议显式传版本。
-VERSION="${1:-2.1.0}"
+VERSION="${1:-2.1.1}"
 MACOS_ARCH="${MACOS_ARCH:-arm64}"
 SIGN_IDENTITY="${MACOS_SIGN_IDENTITY:--}"
 NOTARY_PROFILE="${MACOS_NOTARY_PROFILE:-}"

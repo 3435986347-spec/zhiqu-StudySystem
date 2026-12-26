@@ -3,7 +3,7 @@
 # 离线 Node：-NodeZip C:\path\node-v22.23.2-win-x64.zip（仍校验固定 SHA-256）
 param(
     # 默认值与 macOS 保持同一版本号，消除双端版本代差
-    [string]$Version = "2.1.0",
+    [string]$Version = "2.1.1",
     [string]$NodeVersion = "22.23.2",
     [string]$NodeSha256 = "1177b4137ba5adaa56354ae40f1080c7450e8ae09cecb47da459d1c52ac99f97",
     [string]$NodeZip = "",
