@@ -114,6 +114,12 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
     private final RagProperties ragProperties;
     private final RagMetricsService ragMetricsService;
     private final ObjectMapper objectMapper;
+    private com.zhiqu.service.analytics.ProductFunnelService funnelService;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setFunnelService(com.zhiqu.service.analytics.ProductFunnelService funnelService) {
+        this.funnelService = funnelService;
+    }
 
     public AiWorkspaceServiceImpl(LongTermMemoryStore memoryStore,
                                   SysUserMapper userMapper,
@@ -1112,6 +1118,9 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
         }
         artifact.setStatus("CONFIRMED");
         artifactMapper.updateById(artifact);
+        if (funnelService != null) {
+            funnelService.recordMilestone("draft_confirmed", userId);
+        }
         return artifactRow(artifactMapper.selectById(id), run);
     }
 
@@ -1568,6 +1577,9 @@ public class AiWorkspaceServiceImpl implements AiWorkspaceService {
         message.setWebSearchEnabled(false);
         message.setCompletedAt(LocalDateTime.now());
         messageMapper.insert(message);
+        if ("user".equals(role) && funnelService != null) {
+            funnelService.recordMilestone("first_ai_message", userId);
+        }
         return message;
     }
 

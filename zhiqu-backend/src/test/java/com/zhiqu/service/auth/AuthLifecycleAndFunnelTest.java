@@ -90,7 +90,7 @@ class AuthLifecycleAndFunnelTest {
     }
 
     @Test
-    @DisplayName("转化漏斗只接受白名单事件并计算注册到首聊激活率")
+    @DisplayName("转化漏斗只接受白名单事件并使用可信注册队列计算激活率")
     void funnelEnforcesAllowlistAndCalculatesConversion() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         ProductFunnelService funnel = new ProductFunnelService(jdbc, new BusinessClock("Asia/Shanghai"));
@@ -103,7 +103,11 @@ class AuthLifecycleAndFunnelTest {
                 Map.of("eventName", "register", "totalEvents", 100L, "uniqueActors", 100L),
                 Map.of("eventName", "first_ai_message", "totalEvents", 65L, "uniqueActors", 42L)
         ));
+        when(jdbc.queryForMap(anyString(), any(LocalDateTime.class), any(LocalDateTime.class))).thenReturn(
+                Map.of("registrations", 10L, "firstMessages", 3L, "confirmedDrafts", 2L));
         Map<String, Object> report = funnel.report(30);
-        assertEquals(42.0, report.get("registerToFirstMessageRate"));
+        assertEquals(30.0, report.get("registerToFirstMessageRate"));
+        assertEquals(20.0, report.get("registerToDraftConfirmedRate24h"));
+        assertEquals(100L, ((Map<?, ?>) report.get("uniqueActorsByStage")).get("register"));
     }
 }

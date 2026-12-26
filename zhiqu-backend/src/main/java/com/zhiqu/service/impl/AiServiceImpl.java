@@ -3011,6 +3011,12 @@ public class AiServiceImpl implements AiService {
     }
 
     private com.zhiqu.service.billing.UsageMeteringAndBillingService billingService;
+    private com.zhiqu.service.analytics.ProductFunnelService funnelService;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setFunnelService(com.zhiqu.service.analytics.ProductFunnelService funnelService) {
+        this.funnelService = funnelService;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setBillingService(com.zhiqu.service.billing.UsageMeteringAndBillingService billingService) {
@@ -3748,6 +3754,9 @@ public class AiServiceImpl implements AiService {
         message.setWebSearchEnabled(webSearchEnabled);
         message.setCompletedAt(LocalDateTime.now());
         messageMapper.insert(message);
+        if ("user".equals(role) && funnelService != null) {
+            funnelService.recordMilestone("first_ai_message", userId);
+        }
         return message;
     }
 

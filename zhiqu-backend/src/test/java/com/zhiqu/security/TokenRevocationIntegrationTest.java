@@ -82,6 +82,22 @@ class TokenRevocationIntegrationTest {
         return r.path("data").path("token").asText();
     }
 
+    @Test
+    void successfulSignupRecordsOnlyOneTrustedMilestone() throws Exception {
+        String name = "funnel-signup-test";
+        register(name, "funnel-pass-123");
+        Long userId = jdbc.queryForObject("SELECT id FROM sys_user WHERE username=?", Long.class, name);
+        assertEquals(1L, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM product_funnel_event WHERE user_id=? AND milestone_key=?",
+                Long.class, userId, userId + ":register"));
+        // 重复用户名不能多产生一个成功注册里程碑。
+        call(fromNewPeer(post("/api/auth/register")).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"" + name + "\",\"password\":\"funnel-pass-123\",\"confirmPassword\":\"funnel-pass-123\"}"));
+        assertEquals(1L, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM product_funnel_event WHERE user_id=? AND milestone_key=?",
+                Long.class, userId, userId + ":register"));
+    }
+
     private String login(String name, String password, boolean remember) throws Exception {
         JsonNode r = call(fromNewPeer(post("/api/auth/login")).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"username\":\"" + name + "\",\"password\":\"" + password + "\",\"rememberMe\":" + remember + "}"));

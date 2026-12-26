@@ -1629,6 +1629,12 @@ class AiConversationLifecycleIntegrationTest {
         assertEquals(1, drafts.size(),
                 "下界：必须真的产出了记忆草稿，否则下面的「没写库」只是 curator 压根没跑");
         assertEquals("DRAFT", drafts.get(0).get("status"));
+        assertEquals(1L, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM product_funnel_event WHERE milestone_key=?", Long.class,
+                userId + ":first_ai_message"), "消息实际落库后才记首聊");
+        assertEquals(0L, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM product_funnel_event WHERE milestone_key=?", Long.class,
+                userId + ":draft_confirmed"), "仅生成草稿不算激活");
 
         Integer beforeRows = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM user_ai_memory WHERE user_id = ?", Integer.class, userId);
@@ -1640,6 +1646,13 @@ class AiConversationLifecycleIntegrationTest {
         Integer afterRows = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM user_ai_memory WHERE user_id = ?", Integer.class, userId);
         assertEquals(1, afterRows, "确认之后才落库");
+        assertEquals(1L, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM product_funnel_event WHERE milestone_key=?", Long.class,
+                userId + ":draft_confirmed"), "确认成功后才记录激活");
+        aiWorkspaceService.confirmArtifact(userId, ((Number) drafts.get(0).get("id")).longValue(), null);
+        assertEquals(1L, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM product_funnel_event WHERE milestone_key=?", Long.class,
+                userId + ":draft_confirmed"), "重复确认不重复计数");
         assertTrue(memoryStore.read(userId).contains("不喜欢在早上学习"),
                 "落库的必须是草稿里的那条，实际：" + memoryStore.read(userId));
     }

@@ -12,9 +12,11 @@ import com.zhiqu.security.ClientIpResolver;
 import com.zhiqu.security.JwtUtils;
 import com.zhiqu.service.AchievementService;
 import com.zhiqu.service.AuthService;
+import com.zhiqu.service.analytics.ProductFunnelService;
 import com.zhiqu.service.concurrency.DeadlockRetry;
 import com.zhiqu.util.UploadPathResolver;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -40,6 +42,12 @@ public class AuthServiceImpl implements AuthService {
      * 报错文字一样，响应时间却不一样，量一量就知道哪些用户名是真的。
      */
     private final String dummyHash;
+    private ProductFunnelService funnelService;
+
+    @Autowired
+    public void setFunnelService(ProductFunnelService funnelService) {
+        this.funnelService = funnelService;
+    }
 
     public AuthServiceImpl(SysUserMapper sysUserMapper, PasswordEncoder passwordEncoder, JwtUtils jwtUtils,
                            AchievementService achievementService,
@@ -85,6 +93,9 @@ public class AuthServiceImpl implements AuthService {
         }
 
         String token = jwtUtils.generateToken(user.getId(), user.getUsername(), 0, jwtUtils.getExpiration());
+        if (funnelService != null) {
+            funnelService.recordMilestone("register", user.getId());
+        }
         return Map.of("id", user.getId(), "username", user.getUsername(), "token", token);
     }
 
