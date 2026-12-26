@@ -28,4 +28,5 @@
 ## 结果
 
 - 第一次红：`8a72d8d9`（三条集成测试的 LAST_INSERT_ID 修复）已推送。
-- 第二次红：本次提交（ConcurrencyStorm 测试的池 / 超时）已推送；GitHub CI 重跑结果待补。
+- 第二次红：`d98a0af4`（ConcurrencyStorm 测试的池 / 超时）已推送。
+- GitHub CI `51956565892`（`d98a0af4`）：Backend Unit & Docker Integration Tests、zhiqu-cli Tests、RAG Sidecar Contract Tests、Ubuntu Deploy Scripts & Pinglet Tests **四项全绿**。
