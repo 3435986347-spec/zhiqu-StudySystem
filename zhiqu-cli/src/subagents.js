@@ -13,6 +13,8 @@
 // 一句话结束时还在跑的：先推一次「wait_agent 拿结果」（agent.js 的 pendingNudge），还不等就停掉，不留到下一句。
 //
 // 这个模块不引 agent.js（agent.js 引它）：跑一轮用的 runTurn 由建它的地方给。
+import { changedArtifact } from './goal-proof.js';
+
 export const AGENT_TOOLS = new Set(['spawn_agent', 'wait_agent', 'send_input', 'close_agent']);
 
 export const ROLES = Object.freeze({
@@ -168,6 +170,8 @@ export function taskPrompt(agent) {
 export function childLocal(local, who = null) {
   const own = Object.create(local);
   own.known = new Map();
+  own.pendingImage = null;
+  own.previewSession = null;
   // 是谁在写（第二百零五轮）：工作区的「最后写它的是谁」登记表按这个记，别人再改时说得出是谁改的
   own.writer = who;
   return own;
@@ -331,6 +335,14 @@ export class SubAgents {
 
   /** 主 agent 的一句话开始：这一句的个数和 token 重新算；Ctrl+C 连子 agent 一起停 */
   beginTurn(parent, signal) {
+    // 上轮已由 endTurn 停完。换目标时连共享笔记一起隔开，旧编号也不能指向新任务。
+    if (this.parent && (this.goal !== parent?.goal || this.sessionId !== parent?.session?.id || this.workspace !== parent?.local)) {
+      this.agents.clear();
+      this.sharedMemory = new SharedMemory();
+    }
+    this.goal = parent?.goal;
+    this.sessionId = parent?.session?.id;
+    this.workspace = parent?.local;
     this.parent = parent;
     this.signal = signal;
     this.turnSpawned = 0;
@@ -409,7 +421,6 @@ export class SubAgents {
       target.completion += c;
       target.cached = (target.cached || 0) + cached;
     }
-    agent.calls += 1;
     agent.tokens += p + c;
     this.turnTokens += p + c;
     if (!this.budgetHit && this.turnTokens >= this.limits.turnTokens) {
@@ -424,7 +435,8 @@ export class SubAgents {
 
   /** 主 agent 调的四个工具。返回 { content, summary, ok } 或 { error } */
   /** share / shared（子 agent 调）：who 是子 agent 的编号 */
-  shared(who, name, args = {}) {
+  shared(who, name, args = {}, child = null) {
+    if (child && this.get(who)?.ctx !== child) return { error: '原来的子任务已结束，不能访问当前共享笔记。' };
     const mem = this.sharedMemory;
     const key = args.key == null ? '' : String(args.key).trim();
     if (name === 'shared') {
@@ -471,7 +483,7 @@ export class SubAgents {
 
   spawn(parent, args) {
     const role = String(args.role || '').trim().toLowerCase();
-    if (!ROLES[role]) return { error: 'role 只有两种：explorer（只读探索）、worker（干活）' };
+    if (!Object.hasOwn(ROLES, role)) return { error: 'role 只有两种：explorer（只读探索）、worker（干活）' };
     const task = String(args.task || '').trim();
     if (!task) return { error: 'task 是空的：写清楚要它做什么、范围、交回什么（它看不到你和用户的对话）' };
     const room = this.roomError(parent, role);
@@ -495,6 +507,7 @@ export class SubAgents {
 
   childContext(parent, agent) {
     const explorer = agent.role === 'explorer';
+    const memory = this.sharedMemory;
     return {
       ...parent,
       ui: agentUi(parent.ui, agent.id, () => !agent.controller || agent.controller.signal.aborted, () => agent.controller && agent.controller.signal, (text) => { agent.activity = text; }),
@@ -504,7 +517,11 @@ export class SubAgents {
       verbose: false,
       emit: null,
       store: null,
-      goal: null,
+      session: parent.session ? { id: parent.session.id } : null,
+      goal: null, observed: null, goalChangedFiles: new Set(), goalSaidNote: null,
+      snapshots: null, work: null, workFile: null, decide: null, actual: null,
+      mcpActive: new Set(parent.mcpActive), prefetched: new Map(),
+      onCheck: (check) => this.noteCheck(agent, check),
       messages: [],
       todos: [],
       request: null,
@@ -513,8 +530,8 @@ export class SubAgents {
       // 子 agent 跟着父的轮数走（0 = 不限）；探索型的另有自己的 explorerRounds 上限 —— 那是防花费，不是防做不完
       maxRounds: explorer ? Math.min(this.limits.explorerRounds, parent.maxRounds || Infinity) : (parent.maxRounds || 0),
       usage: { prompt: 0, completion: 0, cached: 0 },
+      onModelAttempt: () => { agent.calls++; },
       onUsage: (u) => this.charge(agent, u),
-      changedFiles: agent.changedFiles,
       local: childLocal(parent.local, agent.id),
       // 授权是副本（第二百零五轮，M10）：worker 那边答了「本会话都允许」，不回流给主 agent。往下照给：主 agent 已经允许的，worker 也不用问
       allow: copyAllow(parent.allow),
@@ -524,17 +541,36 @@ export class SubAgents {
       stepLog: null, stepNote: null,
       // 共享内存：模型经 share / shared 两个工具用（agent.js 的 kind === 'shared'）；harness 经这个对象
       sharedMemory: {
-        get: (key, options = {}) => this.sharedMemory.get(key, agent.id, options),
-        set: (key, value, options = {}) => this.sharedMemory.set(key, value, agent.id, options),
-        unlock: (key) => this.sharedMemory.unlock(key, agent.id),
-        myLocks: () => this.sharedMemory.locksBy(agent.id),
+        get: (key, options = {}) => memory.get(key, agent.id, options),
+        set: (key, value, options = {}) => memory.set(key, value, agent.id, options),
+        unlock: (key) => memory.unlock(key, agent.id),
+        myLocks: () => memory.locksBy(agent.id),
       },
     };
+  }
+
+  // 只接本地执行器回调。报告不存命令行、路径、截图和输出，永不写入 goal.observed。
+  noteCheck(agent, { tool, exitCode = null, errors = null }) {
+    const parent = agent.parent;
+    if (this.get(agent.id) !== agent || parent.goal !== this.goal || parent.session?.id !== this.sessionId) return;
+    const code = Number.isInteger(exitCode) ? exitCode : null;
+    const count = Number.isInteger(errors) ? errors : null;
+    const value = code ?? count;
+    const event = { type: 'subagent_check', agentId: agent.id, turn: agent.turns, index: ++agent.checkCount,
+      tool, exitCode: code, errors: count, ok: value == null ? null : value === 0 };
+    agent.checks.push(event);
+    if (agent.checks.length > 8) agent.checks.shift();
+    try { parent.store?.append(parent.session.id, event); } catch { /* 不影响子任务 */ }
   }
 
   /** 跑它的一句话（派出去、send_input 都走这里），不等 */
   start(agent, text) {
     agent.status = 'running';
+    agent.turns++;
+    agent.error = agent.result = null;
+    agent.checks = [];
+    agent.checkCount = 0;
+    agent.ctx.changedFiles = new Set();
     agent.stopReason = null;
     agent.reported = false;
     agent.controller = new AbortController();
@@ -550,7 +586,6 @@ export class SubAgents {
       try {
         const r = await this.runTurn(agent.ctx, text, { signal: agent.controller.signal });
         agent.result = r;
-        agent.turns += 1;
         status = agent.controller.signal.aborted ? (agent.stopReason || 'closed') : r.stalled ? 'failed' : 'done';
         if (r.stalled) agent.error = r.finalText;
       } catch (e) {
@@ -564,7 +599,10 @@ export class SubAgents {
         if (outer) outer.removeEventListener('abort', onOuter);
         agent.endedAt = this.now();
         const parent = agent.parent;
-        if (parent && parent.changedFiles) for (const f of agent.changedFiles) parent.changedFiles.add(f);
+        for (const file of agent.ctx.changedFiles) {
+          agent.changedFiles.add(file);
+          if (parent.changedFiles && parent.goal === this.goal && this.get(agent.id) === agent) changedArtifact(parent, file);
+        }
         if (parent && parent.ui && agent.status !== 'interrupted') parent.ui.note(`· [${agent.id}] ${STATUS_TEXT[agent.status]}（调了 ${agent.calls} 次模型，约 ${kTokens(agent.tokens)} token）`);
       }
     })();
@@ -631,6 +669,13 @@ export class SubAgents {
     const head = `## ${agent.id}（${ROLES[agent.role].label}）：${STATUS_TEXT[agent.status]}`;
     if (agent.status === 'running') return `${head}（已经 ${Math.round((this.now() - agent.startedAt) / 1000)} 秒，调了 ${agent.calls} 次模型）`;
     const lines = [head, `调了 ${agent.calls} 次模型，约 ${kTokens(agent.tokens)} token。`];
+    if (agent.checks?.length) {
+      lines.push('执行器记录（仅限本次子任务，主目标仍需独立复核）：');
+      for (const check of agent.checks) {
+        const outcome = check.exitCode != null ? '退出码 ' + check.exitCode : check.errors != null ? '错误数 ' + check.errors : '结果未知';
+        lines.push(`- ${check.agentId} #${check.turn}.${check.index} ${check.tool} ${outcome}`);
+      }
+    }
     if (agent.error) lines.push(`出错：${agent.error}`);
     const text = String((agent.result && agent.result.finalText) || '').trim();
     if (text) lines.push(text.length > REPORT_CHARS ? `${text.slice(0, REPORT_CHARS)}\n…（结论有 ${text.length} 字，只给了前 ${REPORT_CHARS} 字）` : text);

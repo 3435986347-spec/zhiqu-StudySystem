@@ -75,3 +75,85 @@ test('有 guard 事件的会话照样能接着做（加载只认自己知道的�
   const loaded = new SessionStore(root).load(ctx.session.id);
   assert.deepEqual(loaded.messages.map((m) => m.role), ctx.messages.map((m) => m.role));
 });
+
+import { ApiError } from '../src/api.js';
+
+test('同批相同本机读取共享一次，写入隔开快照。调度记录不含路径或正文', async () => {
+  const path = 'private-key.txt';
+  const read = { name: 'read_file', args: { path } };
+  const ctx = makeCtx([{ calls: [read, read, { name: 'write_file', args: { path, content: 'after-secret' } }, read] }, { text: '好' }]);
+  write(ctx.root, path, 'before-secret');
+  const original = ctx.local.readFile.bind(ctx.local);
+  let reads = 0;
+  ctx.local.readFile = async (...args) => { reads++; await new Promise(r => setTimeout(r, 8)); return original(...args); };
+  await runTurn(ctx, '读取');
+  const b = events(ctx).find(e => e.type === 'tool_batch') || {};
+  const tools = ctx.messages.filter(m => m.role === 'tool');
+  assert.deepEqual([reads, b.calls, b.reads, b.duplicateReads, b.reusedReads, b.conflicts, b.peak,
+    b.waitMs >= 8, b.elapsedMs >= 12, /secret|private-key/.test(JSON.stringify(b)),
+    tools.map(m => m.content.match(/(?:before|after)-secret/)?.[0])],
+  [2, 4, 3, 1, 1, 2, 2, true, true, false, ['before-secret', 'before-secret', undefined, 'after-secret']]);
+});
+
+test('模型失败含最后一次，不存请求和异常正文。重试在开始出字后停止', async () => {
+  const ctx = makeCtx([]);
+  let tries = 0;
+  ctx.api.stream = async () => { throw new ApiError('sk-secret', { status: 503, retryAfter: 0, retryable: true, beforeOutput: ++tries === 1 }); };
+  try { await runTurn(ctx, 'secret-request'); } catch { /* 预期失败 */ }
+  const failures = events(ctx).filter(e => e.type === 'model_failure');
+  assert.deepEqual([tries, /secret/.test(JSON.stringify(failures)), failures.map(e =>
+    [e.attempt, e.phase, e.route, e.status, e.retryDelayMs, e.beforeOutput, e.elapsedMs >= 0, e.prompt, e.cached])],
+  [2, false, [[1, 'execute', 'gateway', 503, 0, true, true, null, null], [2, 'execute', 'gateway', 503, null, false, true, null, null]]]);
+});
+
+const single = (name, args) => ({ calls: [{ name, args }] });
+test('写入失败三次，实写成功才记恢复，诊断不保存路径', async () => {
+  const path = 'secret.txt';
+  const miss = single('edit_file', { path, old_string: 'missing', new_string: 'done' });
+  const ctx = makeCtx([single('read_file', { path }), miss, miss, miss,
+    single('edit_file', { path, old_string: 'here', new_string: 'done' }), { text: '好' }]);
+  write(ctx.root, path, 'here');
+  await runTurn(ctx, '编辑');
+  const spins = events(ctx).filter(e => e.type === 'guard' && e.kind.startsWith('spin'));
+  assert.deepEqual([/secret/.test(JSON.stringify(spins)), spins.map(e => [e.kind, e.reason])],
+    [false, [['spin', 'write'], ['spin_recovered', 'write']]]);
+});
+
+for (const same of [true, false]) test('截图夹着真实编辑才记对照，仍要写根因，提交后才记恢复 ' + same, async () => {
+  const path = 'page.html';
+  const edit = n => single('edit_file', { path, old_string: 'v' + n, new_string: 'v' + (n + 1) });
+  const preview = single('preview_page', { path: same ? path : 'other.html' });
+  const ctx = makeCtx([single('read_file', { path }), edit(0), preview, edit(1), preview, edit(2), edit(3),
+    single('note', { kind: 'decision', text: '原因是最外层容器没有尺寸，导致画面被遮挡' }), edit(3), { text: '好' }]);
+  write(ctx.root, path, 'v0');
+  ctx.local.chrome = 'fake';
+  let frame = 0;
+  ctx.local.previewPage = async () => {
+    ctx.local.pendingImage = { mediaType: 'image/png', base64: Buffer.from('frame' + (++frame)).toString('base64') };
+    return { content: '图', summary: '图', errorCount: 0 };
+  };
+  await runTurn(ctx, '编辑');
+  const guards = events(ctx).filter(e => e.type === 'guard' && e.kind.startsWith('churn'));
+  assert.deepEqual([guards.map(e => e.kind), guards[0]?.reason, guards[0]?.comparison],
+    [['churn_warn', 'churn_block', 'churn_recovered'], 'same_region', same]);
+});
+
+test('用量缺失时，调用总数包含失败和重试，取消中的读不会启动后面的写', async () => {
+  const ctx = makeCtx([]);
+  let attempt = 0;
+  ctx.api.stream = async (_path, _body, on) => {
+    if (++attempt === 1) throw new ApiError('断开', { retryable: true, retryAfter: 0 });
+    on('done', { message: { role: 'assistant', content: '好' }, finishReason: 'stop' });
+  };
+  const result = await runTurn(ctx, '问');
+  const rows = events(ctx).filter(e => ['usage', 'model_failure'].includes(e.type));
+  const read = { name: 'read_file', args: { path: 'secret.txt' } };
+  const cancelled = makeCtx([{ calls: [read, read, { name: 'write_file', args: { path: 'no.txt', content: 'x' } }] }]);
+  const ctrl = new AbortController();
+  cancelled.local.readFile = () => { ctrl.abort(); return { content: 'ok', summary: '读' }; };
+  await runTurn(cancelled, '读取', { signal: ctrl.signal });
+  const batch = events(cancelled).find(e => e.type === 'tool_batch');
+  assert.deepEqual([result.usage.calls, rows.map(e => [e.attempt, e.prompt]), rows[0].status,
+    fs.existsSync(cancelled.root + '/no.txt'), batch?.calls, batch?.cancelled],
+  [2, [[1, null], [2, null]], null, false, 1, true]);
+});

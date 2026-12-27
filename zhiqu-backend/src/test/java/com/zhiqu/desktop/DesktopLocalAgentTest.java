@@ -392,20 +392,16 @@ class DesktopLocalAgentTest {
         seen.add(new String[]{ex.getRequestMethod(), path, auth == null ? "" : auth, body});
         if (path.startsWith("/desktop-local-check/")) {
             String page = path.substring("/desktop-local-check/".length());
-            if ("native-ui.js".equals(page)) {
-                String module = Files.readString(Path.of("src/main/resources/static/assets/pages/ai-assistant.js"))
-                        .replaceAll("(?m)^export function ", "function ")
-                        .replaceAll("(?m)^export const ", "const ")
-                        .replaceAll("(?m)^export \\{[^\\n]*\\};", "")
-                        + "\n;webkit.messageHandlers.t.postMessage('nativeModuleLoaded');";
-                reply(ex, 200, "application/javascript; charset=utf-8", module);
+            // 用真实 ES 模块运行面板。只提供页面直接引用的本地依赖。
+            if (List.of("ai/diff.js", "ai/files-util.js", "ai/folder-util.js").contains(page)) {
+                reply(ex, 200, "application/javascript; charset=utf-8",
+                        Files.readString(Path.of("src/main/resources/static/assets/pages").resolve(page)));
                 return;
             }
-            if ("native-ui".equals(page)) {
-                String html = """
-                        <!doctype html><html><body><div id="zq-messages"></div><div id="zq-decision" hidden></div>
-                        <script>window.addEventListener('error', e => webkit.messageHandlers.t.postMessage('nativeError:' + e.message + ':' + e.filename + ':' + e.lineno), true);</script>
-                        <script src="/desktop-local-check/native-ui.js"></script><script>
+            if ("native-ui.js".equals(page)) {
+                String module = Files.readString(Path.of("src/main/resources/static/assets/pages/ai-assistant.js"))
+                        + """
+                        ;webkit.messageHandlers.t.postMessage('nativeModuleLoaded');
                         const say = s => webkit.messageHandlers.t.postMessage(s);
                         window.addEventListener('zq-local', e => say('nativeEvent:' + JSON.stringify(e.detail)));
                         const escapeHtml = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -423,8 +419,17 @@ class DesktopLocalAgentTest {
                           say('nativeResult:' + JSON.stringify(result));
                           say('nativePanelHidden:' + document.querySelector('#zq-decision').hidden);
                         }
+                        Object.assign(window, { say, startNativeDecision });
                         say('nativeReady');
-                        </script></body></html>
+                        """;
+                reply(ex, 200, "application/javascript; charset=utf-8", module);
+                return;
+            }
+            if ("native-ui".equals(page)) {
+                String html = """
+                        <!doctype html><html><body><div id="zq-messages"></div><div id="zq-decision" hidden></div>
+                        <script>window.addEventListener('error', e => webkit.messageHandlers.t.postMessage('nativeError:' + e.message + ':' + e.filename + ':' + e.lineno), true);</script>
+                        <script type="module" src="/desktop-local-check/native-ui.js"></script></body></html>
                         """;
                 reply(ex, 200, "text/html; charset=utf-8", html);
                 return;
@@ -476,6 +481,7 @@ class DesktopLocalAgentTest {
             ex.getResponseHeaders().set("Content-Type", "text/event-stream");
             ex.sendResponseHeaders(200, 0);
             ex.getResponseBody().flush();
+            Files.writeString(tmp.resolve("work/hang-ready"), "ready");
             try {
                 release.await(60, TimeUnit.SECONDS);
             } catch (InterruptedException e) {

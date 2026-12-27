@@ -88,8 +88,9 @@ export async function fakeServer(t, replies, { memoryBrief = null } = {}) {
         const r = replies[Math.min(seen.length - 1, replies.length - 1)];
         res.setHeader('Content-Type', 'text/event-stream');
         const send = (name, data) => res.write(`event:${name}\ndata:${JSON.stringify(data)}\n\n`);
-        if (r.hang) return undefined;   // 不回：看中断
+        if (r.hang) { r.onHang?.(); return undefined; }   // 不回：看中断
         send('start', { contextWindow: 100000, droppedMessages: 0, elidedToolOutputs: 0 });
+        if (r.streamText) send('delta', { text: r.text });
         const calls = (r.calls || []).map((c, i) => ({ id: `c${seen.length}_${i}`, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args || {}) } }));
         const message = { role: 'assistant', content: r.text || '' };
         if (calls.length) message.tool_calls = calls;

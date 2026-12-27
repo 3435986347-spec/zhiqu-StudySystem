@@ -248,3 +248,46 @@ test('两个 worker 改了同一个文件：wait_agent 的结论里说出来（c
   assert.match(waited, /有 1 个文件被多个子 agent 同时改动：a\.js/);
   assert.match(waited, /read_file 一遍/);
 });
+
+test('子任务与主目标隔离，检查只取执行器，跨目标丢弃报告、共享记忆和旧权限', async () => {
+  const ctx = makeCtx({ script: (who, round) => round === 1 ? { calls: [
+    { name: 'write_file', args: { path: 'a.js', content: 'process.exit(2)' } },
+    { name: 'run_command', args: { command: 'node', args: ['a.js'] } },
+  ] } : { text: '我全部验证成功了' } });
+  ctx.local.commands = ['node'];
+  const log = [];
+  ctx.store = { append: (_, event) => log.push(event) };
+  ctx.local.pendingImage = { base64: 'parent' };
+  ctx.local.previewSession = { close() {} };
+  ctx.goal = { status: 'active', observed: { commands: [{ line: 'old' }], previews: [] } };
+  ctx.goalChangedFiles = new Set(['secret']);
+  ctx.mcpActive = new Set(['a']);
+  const a = ctx.agents;
+  a.beginTurn(ctx);
+  a.spawn(ctx, { role: 'worker', task: '检查' });
+  const report = await a.wait({});
+  const child = a.get('worker-1').ctx;
+  a.sharedMemory.set('k', 'secret', 'worker-1');
+  const remaining = ctx.goal.observed.commands.length;
+  ctx.goal = { status: 'active' };
+  a.beginTurn(ctx);
+  const old = await a.wait({ ids: ['worker-1'] });
+  assert.deepEqual([child.goal, child.store, child.goalChangedFiles?.size || 0, child.local.previewSession == null,
+    child.mcpActive !== ctx.mcpActive, child.local.pendingImage, /run_command.*退出码 2/.test(report.content),
+    /主目标.*复核/.test(report.content), Boolean(old.error), a.sharedMemory.store.size, remaining,
+    log.filter(e => e.type === 'subagent_check').map(e => [e.agentId, e.turn, e.tool, e.exitCode, e.ok])],
+    [null, null, 0, true, true, null, true, true, true, 0, 0, [['worker-1', 1, 'run_command', 2, false]]]);
+});
+
+test('子任务的真实调用数包括无用量的模型回复，旧共享上下文不跟到新目标', async () => {
+  const ctx = makeCtx({});
+  ctx.api.stream = async (_path, _body, on) => on('done', { message: { role: 'assistant', content: '通过' }, finishReason: 'stop' });
+  ctx.agents.beginTurn(ctx);
+  ctx.agents.spawn(ctx, { role: 'explorer', task: '看' });
+  await ctx.agents.wait({});
+  const child = ctx.agents.get('explorer-1');
+  ctx.goal = { status: 'active' };
+  ctx.agents.beginTurn(ctx);
+  child.ctx.sharedMemory.set('past', 'secret');
+  assert.deepEqual([child.calls, ctx.agents.sharedMemory.store.size], [1, 0]);
+});

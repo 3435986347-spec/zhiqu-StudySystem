@@ -14,6 +14,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
+import { setTimeout as delay } from 'node:timers/promises';
 import { connectCdp } from './cdp.js';
 
 const MIME = {
@@ -330,7 +331,12 @@ export function rendererLabelOf(name) {
   return `硬件渲染（${s}）`;
 }
 
-/** 给模型（和目标核对员）看的那几行 */
+/** 缺探针或回传不完整时，不能把未知当成没有报错。 */
+export function pageErrorCount(probe) {
+  const lists = [probe?.errors, probe?.rejections, probe?.consoleErrors ?? probe?.console];
+  return lists.every(Array.isArray) ? lists.reduce((n, list) => n + list.length, 0) : null;
+}
+
 export function describePage(probe, pixels, { renderer = '' } = {}) {
   const lines = ['页面情况（页面里的探针回传 + 截图像素）：'];
   const real = rendererLabelOf(probe && probe.renderer);
@@ -565,6 +571,13 @@ export function forContext(shot, { shrink = shrinkImage, maxBytes = CONTEXT_IMAG
 }
 
 const NAMED_KEYS = new Set(['Enter', 'Escape', 'Tab', 'Backspace', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space']);
+function keyParams(name) {
+  if (NAMED_KEYS.has(name)) return { key: name === 'Space' ? ' ' : name, code: name };
+  if (/^[a-z]$/i.test(name)) return { key: name, code: 'Key' + name.toUpperCase() };
+  if (/^[0-9]$/.test(name)) return { key: name, code: 'Digit' + name };
+  return { key: name };
+}
+
 
 /** 先试这台机器的 GPU，失败再退回 SwiftShader。用户用 ZHIQU_PREVIEW_GL 指定时只试那一个。 */
 export function glCandidates({ env = process.env, platform = process.platform } = {}) {
@@ -663,6 +676,15 @@ export function normalizeActions(actions) {
       const x = Number(a.x); const y = Number(a.y); const x2 = Number(a.x2); const y2 = Number(a.y2);
       if (![x, y, x2, y2].every(coord)) return { error: '拖动坐标要在 0 到 2000' };
       out.push({ type: 'drag', x, y, x2, y2 });
+    } else if (a.type === 'hold') {
+      if (!Array.isArray(a.keys) || a.keys.length < 1 || a.keys.length > 4
+          || a.keys.some(k => typeof k !== 'string' || !(NAMED_KEYS.has(k) || /^[a-z0-9]$/i.test(k)))) {
+        return { error: 'hold 要指定 keys（1–4 个字母、数字或 Space、ArrowLeft 这样的按键名）' };
+      }
+      const keys = a.keys.map(k => k.length === 1 ? k.toLowerCase() : k);
+      if (new Set(keys).size !== keys.length) return { error: 'hold 不接受重复按键' };
+      if (!Number.isInteger(a.ms) || a.ms < 1 || a.ms > 5000) return { error: 'hold 的 ms 要是 1 到 5000 的整数' };
+      out.push({ type: 'hold', keys, ms: a.ms });
     } else if (a.type === 'key') {
       const key = String(a.text || '');
       if (!key || key.length > 32) return { error: '按键最多 32 个字符' };
@@ -815,9 +837,9 @@ export function checkExpression(script) {
 })()`;
 }
 
-const PAGE_ERRORS_EXPR = "JSON.stringify((function(){var p=window.__zhiquProbe||{};return {errors:p.errors||[],rejections:p.rejections||[],console:p.consoleErrors||[]};})())";
+const PAGE_ERRORS_EXPR = "JSON.stringify((function(){var p=window.__zhiquProbe;return p && {errors:p.errors,rejections:p.rejections,console:p.consoleErrors};})())";
 export class PreviewSession {
-  constructor({ chrome, root, startBrowser, connect = connectCdp, fetchJson: fetchImpl = fetchJson, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), glOrder } = {}) {
+  constructor({ chrome, root, startBrowser, connect = connectCdp, fetchJson: fetchImpl = fetchJson, sleep = (ms, signal) => delay(ms, undefined, { signal }), glOrder } = {}) {
     this.chrome = chrome;
     this.root = root;
     this.startBrowser = startBrowser || null;
@@ -928,23 +950,58 @@ export class PreviewSession {
     return { url: `http://127.0.0.1:${this.site.port}/${relUrl}`, reports: this.site.reports };
   }
 
-  async act(actions) {
-    for (const a of actions) {
-      if (a.type === 'wait') await this.sleep(a.ms);
-      else if (a.type === 'click') {
-        await this.cdp.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: a.x, y: a.y, button: 'left', clickCount: 1 });
-        await this.cdp.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: a.x, y: a.y, button: 'left', clickCount: 1 });
-      } else if (a.type === 'drag') {
-        await this.cdp.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: a.x, y: a.y, button: 'left', clickCount: 1 });
-        await this.cdp.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: a.x2, y: a.y2, button: 'left' });
-        await this.cdp.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: a.x2, y: a.y2, button: 'left', clickCount: 1 });
-      } else if (a.type === 'key') {
-        const keys = NAMED_KEYS.has(a.text) ? [a.text === 'Space' ? ' ' : a.text] : [...a.text];
-        for (const text of keys) {
-          const named = NAMED_KEYS.has(a.text) && text !== ' ';
-          await this.cdp.call('Input.dispatchKeyEvent', { type: 'keyDown', text, key: named ? a.text : text });
-          await this.cdp.call('Input.dispatchKeyEvent', { type: 'keyUp', key: named ? a.text : text });
-        }
+  // 相邻的 hold 是连续的阶段。只改变增减的键，避免每个阶段都松一次油门。
+  async act(actions, { signal, deadline = Infinity } = {}) {
+    const held = new Map();
+    const release = async (keep) => {
+      let error;
+      for (const [name, params] of [...held].reverse()) {
+        if (keep.includes(name)) continue;
+        try {
+          await this.cdp.call('Input.dispatchKeyEvent', { type: 'keyUp', ...params }, 1000);
+          held.delete(name);
+        } catch (e) { error ??= e; }  // 一个松不开时，其余的也要放掉
+      }
+      if (error) throw error;
+    };
+    try {
+      for (const a of actions) {
+        signal?.throwIfAborted();
+        const keys = a.type === 'hold' ? a.keys : [];
+        await release(keys);
+        if (a.type === 'hold' || a.type === 'wait') {
+          if (Date.now() + a.ms > deadline) throw new Error('输入动作超时');
+          for (const name of keys) {
+            if (held.has(name)) continue;
+            const params = keyParams(name);
+            held.set(name, params);
+            await this.cdp.call('Input.dispatchKeyEvent', { type: 'keyDown', ...params });
+          }
+          await this.sleep(a.ms, signal);
+          signal?.throwIfAborted();
+        } else await this.actOnce(a);
+      }
+    } finally {
+      try { await release([]); }
+      catch (e) { await this.killBrowser(); throw e; }
+    }
+  }
+
+  async actOnce(a) {
+    if (a.type === 'click') {
+      await this.cdp.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: a.x, y: a.y, button: 'left', clickCount: 1 });
+      await this.cdp.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: a.x, y: a.y, button: 'left', clickCount: 1 });
+    } else if (a.type === 'drag') {
+      await this.cdp.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: a.x, y: a.y, button: 'left', clickCount: 1 });
+      await this.cdp.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: a.x2, y: a.y2, button: 'left' });
+      await this.cdp.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: a.x2, y: a.y2, button: 'left', clickCount: 1 });
+    } else if (a.type === 'key') {
+      for (const name of NAMED_KEYS.has(a.text) ? [a.text] : [...a.text]) {
+        const params = keyParams(name);
+        // 非文字键不能把名字（例如 ArrowLeft）写进输入框。
+        const text = name === 'Enter' ? '\r' : (params.key.length === 1 ? params.key : undefined);
+        await this.cdp.call('Input.dispatchKeyEvent', { type: 'keyDown', text, ...params });
+        await this.cdp.call('Input.dispatchKeyEvent', { type: 'keyUp', ...params });
       }
     }
   }
@@ -957,7 +1014,8 @@ export class PreviewSession {
     }
   }
 
-  async showIn({ path: rel, url, actions = [], frames = 1, width = 1200, height = 900, timeoutMs = 15_000 }) {
+  async showIn({ path: rel, url, actions = [], signal, frames = 1, width = 1200, height = 900, timeoutMs = 15_000 }) {
+    const deadline = Date.now() + timeoutMs;
     const w = Math.min(2000, Math.max(320, Number(width) || 1200));
     const h = Math.min(2000, Math.max(240, Number(height) || 900));
     await this.ensure(w, h);
@@ -969,11 +1027,12 @@ export class PreviewSession {
       target = page.url;
       reports = page.reports;
     }
+    if (reports) reports.length = 0;  // 同一个静态服务可预览多页，不能复用上次的回传
     const loaded = this.cdp.once('Page.loadEventFired', Math.min(timeoutMs, 15_000));
     await this.cdp.call('Page.navigate', { url: target });
     await loaded;
     this.opened = true;
-    await this.act(actions);
+    await this.act(actions, { signal, deadline });
     if (reports) {
       const start = Date.now();
       while (reports.length === 0 && Date.now() - start < 1600) await this.sleep(50);
@@ -991,14 +1050,25 @@ export class PreviewSession {
     if (last.length > MAX_PREVIEW_BYTES) return { error: `截图 ${Math.round(last.length / 1024)}KB，太大（上限 ${Math.round(MAX_PREVIEW_BYTES / 1_000_000)}MB）；把 width / height 调小再试` };
     const grids = pngs.map((buf) => analyzePng(buf)).map((p) => p && p.grid);
     const delta = meanGridDelta(grids);
-    const probeReport = reports ? ([...reports].reverse().find((r) => r.final) || reports[reports.length - 1] || null) : null;
+    // 探针的自动回传只覆盖开场。长按或点击之后重新取当前页面的错误。
+    const initial = reports?.findLast(r => r.final) || reports?.at(-1);
+    const live = reports ? await this.pageErrors(2000) : null;
+    const probeReport = live ? { ...initial, errors: live.errors, rejections: live.rejections, consoleErrors: live.console } : null;
     const pixels = analyzePng(last);
     const page = describePage(probeReport, pixels, { renderer: this.renderer });
     const motion = delta == null ? '' : `\n帧差 ${delta}（${n} 张，间隔 200ms，真实时间）。图只附最后一张。`;
     return {
       mediaType: 'image/png', base64: last.toString('base64'), bytes: last.length, width: w, height: h,
-      page: `${page}${motion}`, delta, frames: n, renderer: this.renderer,
+      page: `${page}${motion}`, errorCount: pageErrorCount(probeReport), delta, frames: n, renderer: this.renderer,
     };
+  }
+
+  async pageErrors(timeout) {
+    const raw = await this.cdp.call('Runtime.evaluate', { expression: PAGE_ERRORS_EXPR, returnByValue: true }, timeout);
+    try {
+      const data = JSON.parse(raw.result?.value);
+      return pageErrorCount(data) === null ? null : data;
+    } catch { return null; }
   }
 
   /** CDP 调用出错后：连接已经断了（回包太大、套接字出错）就把浏览器整个收掉，下次 ensure 重新起。返回是不是断了。 */
@@ -1049,7 +1119,7 @@ export class PreviewSession {
    * 在页面里跑一段检查脚本（第二百六十七轮）。返回 { value, errors, renderer, width, height, shot } 或 { error }。
    * 脚本在页面里跑（不是 Node 里）；返回值在页面里就序列化并限长，再带回来。
    */
-  async check({ path: rel, url, script, width = 1200, height = 900, timeoutMs = 90_000, screenshot = true }) {
+  async check({ path: rel, url, script, actions = [], signal, width = 1200, height = 900, timeoutMs = 90_000, screenshot = true }) {
     const body = String(script ?? '').trim();
     if (!body) return { error: '没有给检查脚本（script）' };
     const w = Math.min(2000, Math.max(320, Number(width) || 1200));
@@ -1076,6 +1146,7 @@ export class PreviewSession {
         if (!done || (done.result && done.result.value === true) || Date.now() >= bootEnd) break;
         await this.sleep(100);
       }
+      await this.act(actions, { signal, deadline });
       // 读像素的检查通道：页面里喊一声（__zqCall），这边截当前画面算好回话（__zqDone）
       this.frames = new Map(); this.frameSeq = 0; this.deadline = deadline;
       await this.cdp.call('Runtime.addBinding', { name: '__zqCall' });
@@ -1111,9 +1182,7 @@ export class PreviewSession {
       if (out.__zqError) return { error: `检查脚本出错：${out.__zqError}` };
       if (out.__zqUndefined) return { error: '检查脚本没有 return 任何值（要 return 一个能写成 JSON 的值）' };
       const value = JSON.parse(out.__zqValue);
-      const raw = await this.cdp.call('Runtime.evaluate', { expression: PAGE_ERRORS_EXPR, returnByValue: true }, left());
-      let errors = { errors: [], rejections: [], console: [] };
-      try { errors = JSON.parse(raw.result && raw.result.value) || errors; } catch { /* 读不到就当没有 */ }
+      const errors = await this.pageErrors(left());
       let shot = null;
       if (screenshot) {
         const png = await this.cdp.call('Page.captureScreenshot', { format: 'png' }, left());
@@ -1168,7 +1237,7 @@ export async function screenshotPage({ root, rel, width = 1200, height = 900, ch
     const renderer = rendererLabelOf(probeReport && probeReport.renderer);
     const motion = delta == null ? '' : `\n帧差 ${delta}（${all.length} 张，间隔 200ms，真实时间）。图只附最后一张。`;
     return { mediaType: 'image/png', base64: buf.toString('base64'), bytes: buf.length, width: w, height: h,
-      page: `${describePage(probeReport, analyzePng(buf), { renderer })}${motion}`, delta, frames: all.length, renderer };
+      page: `${describePage(probeReport, analyzePng(buf), { renderer })}${motion}`, errorCount: probeReport?.final ? pageErrorCount(probeReport) : null, delta, frames: all.length, renderer };
   } finally {
     await site.close().catch(() => {});
     try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* 同上 */ }

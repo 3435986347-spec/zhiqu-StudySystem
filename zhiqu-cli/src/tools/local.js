@@ -14,7 +14,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { WorkspaceGuard, Reason, describe, within, DEFAULT_EXTENSIONS, DEFAULT_MAX_FILE_BYTES } from './guard.js';
 import { autorunReason } from '../autorun.js';
-import { cropPng, findChrome, forContext, isWebKitHelper, normalizeActions, portsFromJobs, previewAddress, PreviewSession, screenshotPage } from './preview.js';
+import { cropPng, findChrome, forContext, isWebKitHelper, normalizeActions, pageErrorCount, portsFromJobs, previewAddress, PreviewSession, screenshotPage } from './preview.js';
 import { checkLocalCommand, describeRefusal, LOCAL_DEFAULT_COMMANDS, ExecRefusal, gitLaunch } from './execrules.js';
 import { planLaunch, resolveOnPath, runProcess } from './exec.js';
 import { browserInSandbox, describeBoundary, looksBlocked, plainLaunch, sandboxedLaunch, WORKSPACE_WRITE } from './sandbox.js';
@@ -230,11 +230,14 @@ function scanRegex(context, re, lines) {
   } catch { return null; } finally { context.lines = null; }
 }
 
+const actionsDescription = 'actions 按顺序做：wait（ms，最多 5000）、click（x、y）、drag（x、y、x2、y2）、key（text：Enter、Escape 这类名字，或一串字符）。一次最多 8 个。'
+  + ' Chrome 还支持 hold（keys 为 1–4 个字母、数字或按键名组成的数组，ms 为 1–5000 毫秒）。相邻 hold 保持共同的键，其余松开，最后全部松开。';
+
 export function previewSchema() {
   return fn('preview_page', [
     '把工作区里的一个 .html 页面渲染出来给你看（排版、颜色、WebGL / 3D）。',
     '这一轮留着同一个浏览器，回合结束才关。按真实时间画，没有虚拟时间。timeout_seconds 是墙钟，到点就停，不会多画出那段时间的动画。',
-    'actions 按顺序做：wait（ms，最多 5000）、click（x、y）、drag（x、y、x2、y2）、key（text：Enter、Escape 这类名字，或一串字符）。一次最多 8 个。',
+    actionsDescription,
     'frames 取 2 到 4 时隔 200ms 连拍，只把帧差数字给你，图只附最后一张。',
     '没有 Chrome、用系统 WebKit 时：动作是页面里合成的事件（处理函数照常收到，isTrusted 为 false），不能打开本机端口。',
     'path 只能是工作区里的 html，或这一轮后台命令拉起的 http://127.0.0.1 / localhost。',
@@ -256,6 +259,7 @@ export const SHOTS_MAX_BYTES = 40 * 1024 * 1024;
 export function checkSchema() {
   return fn('check_page', [
     '在页面里跑一段你写的检查脚本（async 函数体，可以 await），把 return 的 JSON 拿回来。用来量东西、点按钮、等状态、读画布像素 —— 比只看一张图准。',
+    '可在脚本前用浏览器输入操作。' + actionsDescription,
     '脚本在页面里跑，和页面自己的脚本同一个环境：没有 require / process，读不到 Node 的东西。',
     '页面里已经放好一个 zq：zq.wait(毫秒)、zq.waitFor(() => 条件, 超时毫秒)、zq.click(选择器)、zq.drag(x1, y1, x2, y2, 步数)、zq.rect(选择器)、zq.text(选择器)、zq.errors()、zq.raf()、zq.grab(选择器?)（截当前画面这一块的像素，WebGL 也行；返回句柄）、zq.luma(句柄)、zq.diff(甲, 乙, 阈值)、zq.shimmer({ frames, step, canvas, threshold })（慢速变化下亮度来回跳变的像素）。',
     'grab / luma / diff / shimmer / drag / waitFor / wait 是异步的，要 await（不 await 拿到的是 Promise，取不到字段）；rect / text / click / errors 是同步的。',
@@ -264,6 +268,7 @@ export function checkSchema() {
     'timeout_seconds 是墙钟，默认 90，最多 300。脚本死循环会被停下，这个页面作废。',
   ].join('\n'), {
     path: { type: 'string', description: '相对工作区根的 .html（或带 index.html 的目录），或本会话后台拉起的 127.0.0.1 / localhost 地址' },
+    actions: { type: 'array', description: '运行脚本前的浏览器输入动作', items: { type: 'object' } },
     script: { type: 'string', description: 'async 函数体：可以直接 await，最后 return 一个能写成 JSON 的值（对象、数组、数字、字符串、布尔）' },
     width: { type: 'integer', description: '视口宽度，默认 1200（320–2000）' },
     height: { type: 'integer', description: '视口高度，默认 900（240–2000）' },
@@ -296,7 +301,8 @@ export function formatJson(value) {
 }
 
 function errorsLine(errors) {
-  const e = errors || {};
+  if (pageErrorCount(errors) == null) return '页面报错：未知（没有完整探针结果）';
+  const e = errors;
   const list = [...(e.errors || []), ...(e.rejections || []), ...(e.console || [])];
   if (!list.length) return '页面报错：没有';
   const shown = list.slice(0, 10).map((x) => `「${String(x).slice(0, 300)}」`).join('；');
@@ -513,11 +519,13 @@ export class LocalTools {
   }
 
   /** 可编程检查（第二百六十七轮）：模型写的脚本在页面里跑，return 的 JSON 带回来。 */
-  async checkPage(args) {
+  async checkPage(args, signal) {
     if (!this.chrome) return { error: '这台机器上没找到 Chrome / Chromium，也没有系统 WebKit（macOS 需要 swiftc）。可以用环境变量 ZHIQU_CHROME 指定浏览器' };
     if (isWebKitHelper(this.chrome)) return { error: '系统 WebKit 这条路不支持可编程检查：装一个 Chrome / Chromium，或者用 ZHIQU_CHROME 指一个。' };
     const rel = String((args && args.path) || '').trim();
     if (!rel) return { error: '没说检查哪个页面' };
+    const actions = normalizeActions(args?.actions);
+    if (actions.error) return actions;
     const script = String((args && args.script) || '');
     if (!script.trim()) return { error: '没有给检查脚本（script）' };
     const address = previewAddress(rel, this.localPorts());
@@ -528,13 +536,14 @@ export class LocalTools {
     let r;
     try {
       r = await this.previewSession.check({
-        path: address ? null : rel, url: address ? address.url : null, script,
+        path: address ? null : rel, url: address ? address.url : null, script, actions, signal,
         width: args.width, height: args.height, screenshot: args.screenshot !== false,
         timeoutMs: args.timeout_seconds ? Math.min(300, Math.max(15, Number(args.timeout_seconds) || 0)) * 1000 : undefined,
       });
     } catch (e) { return { error: `检查没做成：${e.message}` }; }
     if (r.error) return { error: r.error };
     const lines = [`检查脚本跑完了（${r.width}×${r.height}，${((Date.now() - started) / 1000).toFixed(1)} 秒）。返回：`, formatJson(r.value), errorsLine(r.errors)];
+    if (actions.length) lines.push('- 脚本前已执行 CDP 输入，脚本内 zq.click / drag 为合成事件。');
     if (r.renderer) lines.push(`- 渲染：${r.renderer}`);
     let saved = null;
     if (r.shot) {
@@ -545,7 +554,7 @@ export class LocalTools {
       lines.push('下面这张是跑完时的画面。');
     }
     if (saved) lines.push(`截图存在 ${saved}（之后可以用 view_shot 按区域重看）。`);
-    return { content: lines.join('\n'), summary: `检查完成${r.shot ? '，附截图' : ''}`, value: r.value, observed: { grid: false, frames: 1 } };
+    return { content: lines.join('\n'), summary: `检查完成${r.shot ? '，附截图' : ''}`, value: r.value, errorCount: pageErrorCount(r.errors), observed: { grid: false, frames: 1 } };
   }
 
   /** 回看存下的截图：按区域裁剪、放大（第二百六十七轮）。只认 .zhiqu/shots/ 里的普通文件。 */
@@ -570,7 +579,7 @@ export class LocalTools {
     const s = crop.source;
     return { content: `这是 ${rel} 的 (${s.x}, ${s.y}) 起 ${s.w}×${s.h} 这一块${crop.scale > 1 ? `，放大 ${crop.scale} 倍` : ''}。`, summary: `看截图 ${s.w}×${s.h}` };
   }
-  async previewPage(args) {
+  async previewPage(args, signal) {
     if (!this.chrome) return { error: '这台机器上没找到 Chrome / Chromium，也没有系统 WebKit（macOS 需要 swiftc）。可以用环境变量 ZHIQU_CHROME 指定浏览器' };
     const rel = String((args && args.path) || '').trim();
     if (!rel) return { error: '没说预览哪个页面' };
@@ -582,6 +591,7 @@ export class LocalTools {
     if (!Number.isInteger(frames) || frames < 1 || frames > 4) return { error: 'frames 要是 1 到 4 的整数' };
     const oneShot = isWebKitHelper(this.chrome) || /\.(mjs|js|sh)$/i.test(this.chrome);
     if (oneShot) {
+      if (actions.some(a => a.type === 'hold')) return { error: '连续按键 hold 需要 Chrome / Chromium，这个浏览器不支持。' };
       // 系统 WebKit 助手（第二百六十六轮起也能点、能连拍）：打开本机端口还是不行
       if (address) {
         return { error: '这个浏览器只能预览工作区里的 .html，不能打开本机端口。' };
@@ -596,7 +606,7 @@ export class LocalTools {
       this.pendingImage = small;
       const saved = this.saveShot(Buffer.from(shot.base64, 'base64'));
       return { content: `已经把 ${rel} 渲染成一张图（${shot.width}×${shot.height}，${Math.round(shot.bytes / 1024)}KB${small.originalBytes ? `，给你看的是压小到 ${Math.round(small.bytes / 1024)}KB 的 JPEG` : ''}），就是下面这张。${shot.page ? `\n${shot.page}` : ''}${saved ? `\n截图存在 ${saved}（之后可以用 view_shot 按区域重看）。` : ''}`,
-        summary: `已截图 ${shot.width}×${shot.height}`,
+        summary: `已截图 ${shot.width}×${shot.height}`, errorCount: shot.errorCount ?? null,
         observed: { grid: /亮度格/.test(String(shot.page || '')), frames: Number(shot.frames) || 1 } };
     }
     if (!address && this.draftOf(rel)) return { error: `${rel} 还只是草稿（没落盘），预览看到的是磁盘上的旧版本。先在草稿卡片上确认写入，再看。` };
@@ -604,7 +614,7 @@ export class LocalTools {
     let shot;
     try {
       shot = await this.previewSession.show({
-        path: address ? null : rel, url: address ? address.url : null, actions: actions || [], frames,
+        path: address ? null : rel, url: address ? address.url : null, actions, signal, frames,
         width: args.width, height: args.height,
         timeoutMs: args.timeout_seconds ? Math.min(300, Math.max(15, Number(args.timeout_seconds) || 0)) * 1000 : undefined,
       });
@@ -617,7 +627,7 @@ export class LocalTools {
     this.pendingImage = small;
     const saved = this.saveShot(Buffer.from(shot.base64, 'base64'));
     return { content: `已经把 ${rel} 渲染成一张图（${shot.width}×${shot.height}，${Math.round(shot.bytes / 1024)}KB${small.originalBytes ? `，给你看的是压小到 ${Math.round(small.bytes / 1024)}KB 的 JPEG` : ''}），就是下面这张。${shot.page ? `\n${shot.page}` : ''}${saved ? `\n截图存在 ${saved}（之后可以用 view_shot 按区域重看）。` : ''}`,
-      summary: `已截图 ${shot.width}×${shot.height}`,
+      summary: `已截图 ${shot.width}×${shot.height}`, errorCount: shot.errorCount ?? null,
       // harness 记下见过的截图（第二百一十轮，M4）：有没有亮度格、连拍了几张（帧差要不止一张）
       observed: { grid: /亮度格/.test(String(shot.page || '')), frames: Number(shot.frames) || 1 } };
   }

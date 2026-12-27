@@ -54,6 +54,6 @@ test('写了已知边界就宣告达成：先拒，问过之后才收', async ()
   const tools = ctx.messages.filter((m) => m.role === 'tool').map((m) => m.content);
   assert.match(tools[1], /先用 ask_user/);
   assert.match(tools[1], /run_shell 不做隔离/);
-  assert.equal(ctx.goal.status, 'achieved');
+  assert.equal(ctx.goal.status, 'active');
   assert.match(result.finalText, /风险问过了/);
 });

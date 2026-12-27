@@ -118,6 +118,8 @@ test('没有可执行检查、又有人能答：问一次，把最后一张预�
   ctx.local = new LocalTools({ root: ctx.root, commands: ['node'] });
   write(ctx.root, 'test/view.test.js', "require('node:test')('ok', () => {});\n");
   ctx.messages.push({ role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,aaaa' } }] });
+  ctx.goal.observed.previews.push({ tool: 'preview_page', path: 'index.html',
+    ref: ctx.store.externalize(ctx.session.id, ctx.messages.at(-1)).content[0] });
   const asked = [];
   ctx.decide = async (questions) => {
     asked.push(questions[0].question);
@@ -151,4 +153,36 @@ test('上一句被打断没存档：它的步骤不挂到目标第一轮的存�
   const archived = ctx.api.posts.filter((p) => p.pathname.endsWith('/messages'));
   assert.ok(archived.length >= 1, '前提：目标那一轮存过档');
   assert.ok(!JSON.stringify(archived).includes('上一句被打断的那一步'), JSON.stringify(archived));
+});
+
+test('无对话历史的续接仍告诉执行者上次缺口，核对通过后清除', async () => {
+  const ctx = ctxWith([ACHIEVED, { text: '好' }, { text: '{"achieved":false,"missing":"缺少撞墙后的状态"}' }]);
+  await runGoal(ctx, { maxTurns: 1 });
+  ctx.goal = ctx.store.load(ctx.session.id).goal;
+  ctx.messages = [];
+  ctx.api = fakeApi([ACHIEVED, { text: '已补测' }, VERIFIED]);
+  const result = await runGoal(ctx, { maxTurns: 1 });
+  assert.match(JSON.stringify(ctx.api.requests[0].messages), /缺少撞墙后的状态/);
+  assert.equal(result, 'achieved');
+  assert.ok(!ctx.store.load(ctx.session.id).goal.lastMissing);
+});
+
+test('已核实的成功有时间标记，旧会话的历史达成记录保留并提示核实状态不明', async () => {
+  const { slash } = await import('../src/cli.js');
+  const ctx = ctxWith([ACHIEVED, { text: '好了' }, VERIFIED]);
+  await runGoal(ctx, { maxTurns: 1 });
+  assert.ok(Date.parse(ctx.store.load(ctx.session.id).goal.verifiedAt));
+  delete ctx.goal.verifiedAt;
+  await slash(ctx, '/goal');
+  assert.match(ctx.ui.text(), /旧记录.*无法确认核对结果/);
+  assert.equal(ctx.goal.status, 'achieved');
+});
+
+test('连续撞上输出上限且没有正文时改变续写指引并有界停下',async()=>{
+  const ctx=ctxWith([{text:'',finishReason:'length'}]);
+  const result=await runGoal(ctx,{maxTurns:2});
+  assert.equal(result,'blocked');
+  assert.equal(ctx.api.requests.length,3);
+  assert.match(JSON.stringify(ctx.api.requests[1].messages),/没有正文.*最小/);
+  assert.match(ctx.store.load(ctx.session.id).goal.blocker,/输出上限/);
 });

@@ -4,7 +4,7 @@
 // 几种语言混着改不猜；一种语言最多 3 个（Go 按包算）；路径里只许字母数字和 . _ - /（要拼进 shell 命令），不许 ..。
 
 const SAFE_PATH = /^(?:[\w.-]+\/)*[\w.-]+$/;
-const safe = (rel) => SAFE_PATH.test(rel) && !rel.split('/').includes('..');
+const safe = (rel) => !rel.startsWith('-') && SAFE_PATH.test(rel) && !rel.split('/').includes('..');
 
 /** 每种语言：哪些文件是测试文件、怎么跑 */
 const LANGS = [
@@ -61,10 +61,10 @@ export function evidencePlan(changed, criteria) {
   if (byLang.size === 1) {
     const [[lang, files]] = [...byLang];
     const units = lang.units(files);
-    if (units.length > 3) return null;
+    if (units.length > 3 || units.some(u => u.startsWith('-'))) return null;
     return { text: lang.run(units) };
   }
   const line = String(criteria || '').split('\n').map((s) => s.trim()).find((s) => CRITERIA_LINES.some((re) => re.test(s)));
-  if (!line || line.includes('..')) return null;
+  if (!line || line.includes('..') || line.split(' ').at(-1).startsWith('-')) return null;
   return { text: line };
 }

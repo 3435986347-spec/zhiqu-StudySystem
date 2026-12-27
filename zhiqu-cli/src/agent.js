@@ -16,7 +16,9 @@ import { hunks } from './render/diff.js';
 import { formatBytes, termSafe } from './render/term.js';
 import { outputTail } from './render/shell-view.js';
 import { checkSchema, localSchemas, previewSchema, READ_TOOLS, shellSchemas, viewShotSchema } from './tools/local.js';
+import { VERSION } from './version.js';
 import { rssMb } from './exitlog.js';
+import { changedArtifact, goalShot, observePage, refreshProof, watchFiles } from './goal-proof.js';
 import { evidencePlan } from './evidence.js';
 import { autorunNote, autorunReason } from './autorun.js';
 import { changeLine, diffSnapshots, dropUnchanged, editNudge, firstDiffLine, hashFiles, inlineEdit, mentionedFiles, NOOP_REPLACE, NUDGE_EVERY, readTexts, snapshot, usesReplace } from './tools/shell-writes.js';
@@ -36,10 +38,12 @@ import fs from 'node:fs';
 import { stat as diffStat } from './render/diff.js';
 import { projectMemory, topDirs, userMemoryBlock } from './memory.js';
 import { otherSessions, readSession, recentBlock, searchSessions, sessionSchemas } from './recall.js';
-import { firstChangedLine, listFiles, NOTE_TOOL, noteSchema, statePath, WorkState } from './state.js';
+import { CHURN_SPAN, CHURN_WARN, firstChangedLine, listFiles, NOTE_TOOL, noteSchema, statePath, WorkState } from './state.js';
 import { estimateMessages, estimateTokens } from './compact.js';
 import { contextUsage, DEFAULT_WINDOW } from './context-usage.js';
-import { applyGoalUpdate, DEFAULT_MAX_GOAL_TURNS, GOAL_TOOL, goalBlock, goalCriteriaNote, goalSchema, lastScreenshot, MAX_VERIFY_FAILURES, parseVerdict, canClaimAchieved, harnessSaw, observableQuestion, applyObservableAnswer, verificationMaterial, VERIFY_INSTRUCTIONS } from './goal.js';
+import { applyGoalUpdate, DEFAULT_MAX_GOAL_TURNS, GOAL_TOOL, goalBlock, goalCriteriaNote, goalSchema, MAX_VERIFY_FAILURES, parseVerdict, canClaimAchieved, harnessSaw, observableQuestion, applyObservableAnswer, verificationMaterial, VERIFY_INSTRUCTIONS } from './goal.js';
+import { ToolBatch } from './tools/batch.js';
+import { createHash } from 'node:crypto';
 import { monotonic } from './clock.js';
 import { AGENT_TOOLS, agentSchemas, describeAgentCall, sharedSchemas } from './subagents.js';
 import { judgmentText, listDetail, patchDetail, redact, runDetail, writeDetail } from './steps.js';
@@ -192,8 +196,8 @@ const offeredBackground = (ctx) => Boolean(ctx.local && ctx.local.sandbox && !ct
 function shotNote(shots) {
   const kinds = new Set(shots.map((s) => s.tool));
   if (kinds.has('view_shot')) return '（这是你刚才用 view_shot 要看的那块区域。）';
-  if (kinds.has('check_page')) return '（下面的图是检查脚本跑完时的画面；要看更早截过的画面用 view_shot。）';
-  return '（下面的图就是刚才渲染的页面。先看上面工具结果里的报错和亮度格：格子跟上次一样、也没有新报错，就不要为了看再截。要看排版再看图。）';
+  if (kinds.has('check_page')) return '（下面的图是检查脚本跑完时的画面。对照实际操作看主体、遮挡和反馈，动态效果还要看连续采样。回看用 view_shot。）';
+  return '（下面的图就是刚才渲染的页面。结合报错和亮度格看图，检查主体、层次、裁切和遮挡。发现具体问题才调整，改后按同一视角复查。）';
 }
 
 export function toolset(ctx) {
@@ -248,7 +252,7 @@ export function toolset(ctx) {
   }
   // exec 的只读没有人批准计划：把结论写出来就是了（第一百一十三轮）
   if (plan && !ctx.execReadOnly) out.push({ schema: exitPlanSchema(), kind: 'plan' });
-  if (ctx.goal && ctx.goal.status === 'active') out.push({ schema: goalSchema(), kind: 'goal' });
+  if (ctx.goal?.status === 'active' && !ctx.goal.pending) out.push({ schema: goalSchema(), kind: 'goal' });
   // 子 agent（第一百二十三轮）：只有主 agent 有，子 agent 不能再派（深度 1）；命令行建了 ctx.agents 才有（网页的代码模式这一轮不给）
   if (ctx.agents && !ctx.subagent) for (const t of agentSchemas()) out.push({ schema: t, kind: 'agent' });
   // 子 agent 之间的共享笔记（第二百零五轮）：只给子 agent；只读的 explorer 也给 —— 写的是笔记，碰不到工作区
@@ -413,8 +417,8 @@ export function recordRewrite(ctx, prev, extra = {}) {
 export function shellWriteNotes(ctx, command, diff, exitCode) {
   if (!diff) return '';
   ctx.changedFiles = ctx.changedFiles || new Set();
-  for (const p of [...diff.modified, ...diff.created]) ctx.changedFiles.add(p);
-  for (const p of diff.deleted) ctx.changedFiles.add(`${p}（已删除）`);
+  for (const p of [...diff.modified, ...diff.created]) changedArtifact(ctx, p);
+  for (const p of diff.deleted) changedArtifact(ctx, `${p}（已删除）`);
   const line = changeLine(diff);
   const notes = [];
   if (inlineEdit(command)) {
@@ -458,8 +462,12 @@ function record(ctx, message, origin = null) {
  * 评测从记录里数畸形参数、编辑失败、重复调用 —— 不再拿正则匹配写给模型的中文提醒。记不上不挡这一轮。
  */
 export function guard(ctx, kind, extra = {}) {
-  if (!ctx || !ctx.store || !ctx.session) return;
-  try { ctx.store.append(ctx.session.id, { type: 'guard', kind, ...extra }); } catch { /* 记不上不能把这一轮弄挂 */ }
+  diagnostic(ctx, { type: 'guard', kind, ...extra });
+}
+
+function diagnostic(ctx, event) {
+  if (!ctx?.store || !ctx.session || ctx.subagent) return;
+  try { ctx.store.append(ctx.session.id, event); } catch { /* 记不上不能把这一轮弄挂 */ }
 }
 
 export function parseArgs(raw) {
@@ -503,12 +511,21 @@ async function callModel(ctx, tools, signal, opts = {}) {
   const policy = ctx.modelRetry || MODEL_RETRY;
   let waited = 0;
   for (let attempt = 0; ; attempt++) {
+    const request = { ...opts, attempt: attempt + 1 };
     try {
-      return await callModelOnce(ctx, tools, signal, opts);
+      return await callModelOnce(ctx, tools, signal, request);
     } catch (e) {
       if ((e && e.name === 'AbortError') || (signal && signal.aborted)) throw e;
       const retry = e instanceof ApiError && e.retryable && e.beforeOutput !== false && attempt < policy.maxRetries;
       const wait = retry ? modelRetryDelay(attempt, { retryAfter: e.retryAfter ?? null, waited, policy }) : null;
+      if (request.failed) diagnostic(ctx, {
+        type: 'model_failure', phase: opts.phase || 'execute', attempt: request.attempt,
+        route: ctx.modelClient ? 'direct' : 'gateway', elapsedMs: Math.round(monotonic() - request.started),
+        status: Number.isInteger(e?.status) && e.status >= 100 && e.status <= 599 ? e.status : null,
+        retryable: typeof e?.retryable === 'boolean' ? e.retryable : null,
+        beforeOutput: typeof e?.beforeOutput === 'boolean' ? e.beforeOutput : null,
+        retryDelayMs: wait, prompt: null, completion: null, cached: null,
+      });
       if (wait == null) throw e;
       waited += wait;
       ctx.ui.note(`· ${e.message} —— ${wait < 1000 ? (wait / 1000).toFixed(1) : Math.round(wait / 1000)} 秒后重试（第 ${attempt + 2} 次）`);
@@ -517,7 +534,8 @@ async function callModel(ctx, tools, signal, opts = {}) {
   }
 }
 
-async function callModelOnce(ctx, tools, signal, { render = true, maxTokens = DEFAULT_MAX_TOKENS, messages, effort } = {}) {
+async function callModelOnce(ctx, tools, signal, request) {
+  const { render = true, maxTokens = DEFAULT_MAX_TOKENS, messages, effort, phase = 'execute', attempt } = request;
   if (ctx.modelGuard) ctx.modelGuard();
   const ui = ctx.ui;
   // 安静模式：不边收边打（收完才知道这是结论还是调工具前的思考 —— 见 runTurn），状态行是「思考中」
@@ -543,6 +561,7 @@ async function callModelOnce(ctx, tools, signal, { render = true, maxTokens = DE
     sessionId: ctx.session && ctx.session.id ? ctx.session.id : undefined,
   };
   // 不说就听服务端的默认。opts.effort：这一次单独定（摘要那一次明说不思考，不跟用户的档位，见 compactNow）
+  let reportedModel;
   const reasoning = effort !== undefined ? effort : ctx.effort;
   if (reasoning) body.reasoning = reasoning;
   // 这一次发出去的那份历史估出来是多少（只在发的是会话本身的历史时记）：回包里有供应商报的实际数，两个一比就能校准
@@ -572,6 +591,7 @@ async function callModelOnce(ctx, tools, signal, { render = true, maxTokens = DE
   const onEvent = (name, data) => {
     if (name !== 'start') stopWaiting();
     if (name === 'start') {
+      reportedModel = data.model;
       // 服务器替我们裁了：说明这边估少了。当成信号 —— 下一轮开头马上自己压缩，不再照原样发（第一百四十轮）。
       // 原来只打一行字：每一次请求服务器都在悄悄丢最早的几轮，被丢的第一轮正是摘要
       if (!messages && (data.droppedMessages > 0 || data.elidedToolOutputs > 0)) {
@@ -611,10 +631,15 @@ async function callModelOnce(ctx, tools, signal, { render = true, maxTokens = DE
       done = data;
     }
   };
+  // 按实际发起的模型尝试计数，失败和未回报用量的请求同样占一次。
+  if (ctx.turnUsage) ctx.turnUsage.calls++;
+  if (ctx.subagent) ctx.onModelAttempt?.();
+  request.started = monotonic();
   try {
     if (ctx.modelClient) await ctx.modelClient.stream(body, onEvent, { signal });
     else await ctx.api.stream('/api/harness/model/stream', body, onEvent, { signal });
   } catch (e) {
+    request.failed = true;
     if (!(e && e.name === 'AbortError')) showPartial();
     throw e;
   } finally {
@@ -623,6 +648,7 @@ async function callModelOnce(ctx, tools, signal, { render = true, maxTokens = DE
   if (!hush) ui.status.clear();
   if (md) md.finish();
   if (!done) {
+    request.failed = true;
     showPartial();
     // 服务器把流关了却没发 done（它在收尾、在重启）—— 不是模型的事，和连接断在半路一样说。
     // 这一种**要重试**（第二百八十四轮）：原来抛的是普通 Error，callModel 只认 ApiError，一次都不重来。
@@ -637,7 +663,13 @@ async function callModelOnce(ctx, tools, signal, { render = true, maxTokens = DE
     ctx.usage.cached = (ctx.usage.cached || 0) + (done.usage ? done.usage.cachedTokens || 0 : 0);
   }
   if (ctx.onUsage && done.usage) ctx.onUsage(done.usage);
-  noteUsage(ctx, done.usage, sent);
+  noteUsage(ctx, done.usage, sent, {
+    phase, attempt, elapsedMs: Math.round(monotonic() - started),
+    route: ctx.modelClient ? 'direct' : 'gateway',
+    modelName: diagnosticId(reportedModel?.modelName ?? ctx.modelClient?.model ?? ctx.model?.modelName),
+    protocol: diagnosticId(reportedModel?.providerType ?? ctx.modelClient?.protocol ?? ctx.model?.providerType),
+    requestedEffort: reasoning || null, cliVersion: VERSION,
+  });
   if (ctx.modelGuard) ctx.modelGuard();
   // 这一次想了多久（第一百二十七轮：网页回答里「思考 N 秒」那一步）—— 从第一个思考字到第一个正文 / 工具调用
   stopThinking();
@@ -649,21 +681,30 @@ export const LOW_HIT_STREAK = 5;
 export const LOW_HIT_RATIO = 0.3;
 const LOW_HIT_MIN_PROMPT = 4_000;
 
+// 只存标识符，不记自定义显示名、请求地址、请求头或原始配置。
+function diagnosticId(value) {
+  return typeof value === 'string' && /^[a-z0-9][a-z0-9._:/-]{0,127}$/i.test(value)
+    && !/(?:[:][/][/]|^sk-|^zqp_)/i.test(value) ? value : null;
+}
+
 /**
  * 每次模型调用的用量（第一百四十轮）：记进会话记录（以后能回头算这段会话命中了多少 —— 用户那段 23 小时的会话就查不出来）、
  * 攒成这一句的合计、盯着命中率、留下「实际值」给压缩的判断用。
  */
-function noteUsage(ctx, usage, sent) {
+function noteUsage(ctx, usage, sent, diagnostic) {
+  if (ctx.store && ctx.session && !ctx.subagent) {
+    ctx.store.append(ctx.session.id, {
+      type: 'usage', ...diagnostic, rss: rssMb(),
+      prompt: usage?.promptTokens ?? null, completion: usage?.completionTokens ?? null,
+      cached: usage?.cachedTokens ?? null, estimated: usage?.estimated ?? null,
+    });
+  }
   if (!usage) return;
   const prompt = usage.promptTokens || 0;
   const cached = usage.cachedTokens;   // 没有这个字段 = 供应商没报，不是没命中
   const t = ctx.turnUsage || (ctx.turnUsage = { prompt: 0, completion: 0, cached: 0, reported: false, calls: 0 });
-  t.prompt += prompt; t.completion += usage.completionTokens || 0; t.calls += 1;
+  t.prompt += prompt; t.completion += usage.completionTokens || 0;
   if (cached != null) { t.cached += cached; t.reported = true; }
-  if (ctx.store && ctx.session && !ctx.subagent) {
-    // rss（第一百七十一轮）：进程被强杀、内存不够被系统结束时来不及记原因 —— 下次启动至少说得出最后的内存占用
-    ctx.store.append(ctx.session.id, { type: 'usage', prompt, completion: usage.completionTokens || 0, cached: cached ?? null, estimated: Boolean(usage.estimated), rss: rssMb() });
-  }
   if (cached != null && prompt >= LOW_HIT_MIN_PROMPT) {
     ctx.lowHit = cached / prompt < LOW_HIT_RATIO ? (ctx.lowHit || 0) + 1 : 0;
     if (ctx.lowHit === LOW_HIT_STREAK && ctx.ui) {
@@ -1102,11 +1143,13 @@ export const SPIN_LIMIT = 3;
 function failed(ctx, key, content, reminder) {
   const n = (ctx.spin.get(key) || 0) + 1;
   ctx.spin.set(key, n);
-  if (n === SPIN_LIMIT) guard(ctx, 'spin', { key: String(key).slice(0, 120) });
+  if (n === SPIN_LIMIT) guard(ctx, 'spin', { reason: key.split(':', 1)[0], count: n });
   return n >= SPIN_LIMIT ? `${content}\n\n【提醒】${reminder(n)}` : content;
 }
 
-function succeeded(ctx, key) {
+function succeeded(ctx, key, completed = true) {
+  const count = ctx.spin.get(key);
+  if (completed && count >= SPIN_LIMIT) guard(ctx, 'spin_recovered', { reason: key.split(':', 1)[0], count });
   ctx.spin.delete(key);
 }
 
@@ -1223,7 +1266,7 @@ async function finishHooks(ctx, name, args, content) {
   return post.note ? `${content}\n（hook）${post.note}` : content;
 }
 
-async function executeTool(ctx, call, offered, signal) {
+async function executeTool(ctx, call, offered, signal, batch) {
   ctx.lastTool = call.function && call.function.name;   // 进程没了时记进退出原因（exitlog.js）
   const name = call.function && call.function.name;
   const parsedArgs = parseArgs(call.function && call.function.arguments);
@@ -1237,12 +1280,12 @@ async function executeTool(ctx, call, offered, signal) {
     }
   }
   const log = ctx.stepLog;
-  if (!log) return finishHooks(ctx, name, hookArgs, await runTool(ctx, call, offered, signal));
+  if (!log) return finishHooks(ctx, name, hookArgs, await runTool(ctx, call, offered, signal, batch));
   const step = log.start(name || '', parsedArgs.ok ? parsedArgs.value : {});
   let note = null;
   ctx.stepNote = (n) => { note = { ...(note || {}), ...n }; };
   try {
-    const content = await finishHooks(ctx, name, hookArgs, await runTool(ctx, call, offered, signal));
+    const content = await finishHooks(ctx, name, hookArgs, await runTool(ctx, call, offered, signal, batch));
     const n = note || {};
     log.finish(step, { summary: n.summary ?? firstLineOf(content), ok: n.ok ?? true, detail: n.detail, kind: n.kind, title: n.title });
     return content;
@@ -1344,21 +1387,27 @@ export function checkToolArgs(name, schema, args) {
   return { error: `参数不对，没有执行：${problems.join('；')}。${list ? `${name} 的参数：${list}。` : ''}请改好再调用。` };
 }
 
-/**
- * harness 亲眼见过的检查（第二百一十轮，M4）：命令和退出码、截图。有进行中的目标才记，记在目标上 —— 换了目标就从头看。
- * 子 agent 跑的也算（同一个目标，ctx.goal 是父 agent 那一个）。
- */
+// 只从执行器记实跑记录。截断后不能可靠地判断参数，留给核对员看，但不作为命令匹配依据。
 export const OBSERVED_KEEP = 40;
-function noteObserved(ctx, { line, exitCode, preview } = {}) {
+const pageResults = new WeakMap();
+function noteObserved(ctx, { line, exitCode, output, cwd, auto = false }) {
   const goal = ctx.goal;
-  if (!goal || goal.status !== 'active') return;
-  const seen = goal.observed || (goal.observed = { commands: [], previews: [] });
-  // 跟着目标进会话记录（recordGoal 每次整份追加一行）：只留最近的，一行不至于越来越长
-  if (line != null) { seen.commands.push({ line: String(line).slice(0, 200), exitCode }); if (seen.commands.length > OBSERVED_KEEP) seen.commands.shift(); }
-  if (preview) { seen.previews.push(preview); if (seen.previews.length > OBSERVED_KEEP) seen.previews.shift(); }
+  if (goal?.status !== 'active') return;
+  const seen = goal.observed ||= { commands: [], previews: [] };
+  seen.commands.push({
+    line: line.slice(0, 200), exitCode, auto, truncated: line.length > 200,
+    cwd: cwd || '.', output: String(output || '').slice(-600),
+  });
+  if (seen.commands.length > OBSERVED_KEEP) seen.commands.shift();
+  watchFiles(ctx, line.split(/\s+/).filter(a => /\.\w+$/.test(a)));
 }
 
-async function runTool(ctx, call, offered, signal) {
+function declineCheck(ctx) {
+  ctx.checkDeclined = true;
+  if (ctx.goal?.status === 'active') ctx.goal.checkDeclined = true;
+}
+
+async function runTool(ctx, call, offered, signal, batch) {
   const name = call.function && call.function.name;
   // 读 / 搜 / 列目录、没下发的名字、参数坏了 —— 都是过程，安静模式下只在状态行里一闪，不留成行
   const hush = quiet(ctx) && (QUIET_TOOLS.has(name) || !offered.get(name));
@@ -1449,10 +1498,14 @@ async function runTool(ctx, call, offered, signal) {
   }
   if (kind === 'local') {
     const local = ctx.local;
+    batch.access(name, args);
     if (name === 'preview_page' || name === 'check_page' || name === 'view_shot') {
-      const r = name === 'preview_page' ? await local.previewPage(args) : name === 'check_page' ? await local.checkPage(args) : local.viewShot(args);
+      const r = name === 'preview_page' ? await local.previewPage(args, signal) : name === 'check_page' ? await local.checkPage(args, signal) : local.viewShot(args);
       if (r.error) { ui.result(r.error, false); stepNote(ctx, { ok: false, summary: r.error }); return r.error; }
-      if (name !== 'view_shot') noteObserved(ctx, { preview: r.observed || { grid: /亮度格/.test(String(r.content || '')), frames: 1 } });
+      if (name !== 'view_shot') {
+        pageResults.set(call, { name, args, r });
+        if (ctx.subagent) ctx.onCheck?.({ tool: name, errors: r.errorCount });
+      }
       ui.result(r.summary);
       stepNote(ctx, { summary: r.summary, title: name === 'preview_page' ? '预览' : name === 'check_page' ? '检查' : '看截图' });
       return r.content;
@@ -1460,13 +1513,16 @@ async function runTool(ctx, call, offered, signal) {
     if (name === 'list_files' || name === 'read_file' || name === 'search' || name === 'glob') {
       // 读文件按这个模型一次能看的量给（留一点给头部）：否则它以为看全了，其实后半截被截断了
       const cap = toolOutputCap(ctx.model ? ctx.model.effectiveContextWindow : null) - 300;
-      const r = await (name === 'list_files' ? local.listFiles(args) : name === 'read_file' ? local.readFile(args, { maxChars: cap }) : name === 'glob' ? local.glob(args) : local.search(args));
-      if (r.error) { ui.result(r.error, false); stepNote(ctx, { ok: false, summary: r.error }); return r.error; }
+      const share = !ctx.hooks?.length && !local.hosted && !local.allowedTools && !isHostedLocal(ctx);
+      // 并行工具分别保留自己的步骤回调，不让后发的搜索接收先前读文件的结果。
+      const stepTarget = { stepNote: ctx.stepNote };
+      const r = await batch.read(name, args, share, () => name === 'list_files' ? local.listFiles(args) : name === 'read_file' ? local.readFile(args, { maxChars: cap }) : name === 'glob' ? local.glob(args) : local.search(args));
+      if (r.error) { ui.result(r.error, false); stepNote(stepTarget, { ok: false, summary: r.error }); return r.error; }
       ui.result(r.summary);
       // 刚才在看哪一段：压缩之后把它还回去（第一百三十八轮）
       if (name === 'read_file' && typeof args.path === 'string') workOf(ctx).focus(args.path.replace(/^\.\//, ''), args.offset, args.limit);
       // list_files 的头一行是「src：」这样的说明，search 没有（review：原来一律去掉头一行，搜索的第一条命中没了）
-      stepNote(ctx, () => ({ summary: r.summary, detail: name === 'read_file' ? { path: String(args.path || '') }
+      stepNote(stepTarget, () => ({ summary: r.summary, detail: name === 'read_file' ? { path: String(args.path || '') }
         : listDetail(name === 'list_files' ? r.content.split('\n').slice(1).join('\n') : r.content) }));
       return r.content;
     }
@@ -1476,7 +1532,7 @@ async function runTool(ctx, call, offered, signal) {
       if (prep.error) guard(ctx, 'edit_failed', { tool: name });
       if (prep.error) { ui.result(prep.error, false); stepNote(ctx, { ok: false, summary: prep.error }); return failed(ctx, spinKey, prep.error, (prep.unchanged ? sameEditReminder : writeReminder)(args.path)); }
       const held = churnBlock(ctx, prep);
-      if (held) guard(ctx, 'churn_block', { tool: name });
+      if (held) guard(ctx, 'churn_block', { tool: name, reason: 'missing_cause' });
       if (held) { ui.result(held, false); stepNote(ctx, { ok: false, summary: held }); return held; }
       if (prep.newDirectories.length) ui.note(`    （会连同新建目录 ${prep.newDirectories.join('、')}）`);
       if (!(await confirmWrite(ctx, prep))) {
@@ -1487,14 +1543,14 @@ async function runTool(ctx, call, offered, signal) {
       const r = local.commitWrite(prep);
       if (r.error) { ui.result(r.error, false); stepNote(ctx, { ok: false, summary: r.error }); return r.error; }
       succeeded(ctx, spinKey);
-      ctx.changedFiles.add(prep.rel);
+      changedArtifact(ctx, prep.rel);
       // 新建的算 create，改已有的（edit_file、覆盖、追加）算 edit；草稿模式另说一句「草稿，没落盘」
       stepNote(ctx, () => ({ kind: prep.creating ? 'create' : 'edit', title: prep.creating ? '新建' : prep.kind === 'append' ? '追加' : '修改',
         summary: `+${r.added} -${r.removed}${isDraft(local) ? '（草稿）' : ''}${r.syntax ? '，语法错误' : ''}`, ok: !r.syntax, detail: writeDetail(prep, r) }));
       ui.result(ui.paint.green(`✓ ${r.content.split('（')[0]}  +${r.added} -${r.removed}`));
       if (r.syntax) ui.result(`语法错误：${r.syntax.split('\n')[0]}`, false);
       const why = autorunReason(prep.rel, prep.creating ? null : prep.oldText, prep.newText);
-      return withChurn(why ? `${r.content}\n${autorunNote(prep.rel, why)}` : r.content, [workOf(ctx).edited(prep.rel, { creating: Boolean(prep.creating), added: r.added, removed: r.removed, line: firstChangedLine(prep.oldText, prep.newText) })]);
+      return withChurn(why ? `${r.content}\n${autorunNote(prep.rel, why)}` : r.content, [recordEdit(ctx, prep.rel, { creating: Boolean(prep.creating), added: r.added, removed: r.removed, line: firstChangedLine(prep.oldText, prep.newText) })]);
     }
     if (name === 'apply_patch') {
       const spinKey = `patch:${String(args.patch || '').slice(0, 300)}`;
@@ -1503,7 +1559,7 @@ async function runTool(ctx, call, offered, signal) {
       if (prep.error) guard(ctx, 'patch_failed', { tool: name });
       if (prep.error) { ui.result(prep.error, false); stepNote(ctx, { ok: false, summary: prep.error }); return failed(ctx, spinKey, prep.error, (prep.unchanged ? sameEditReminder : writeReminder)(shown)); }
       const heldPatch = (prep.writes || []).map((w) => churnBlock(ctx, w)).find(Boolean);
-      if (heldPatch) guard(ctx, 'churn_block', { tool: name });
+      if (heldPatch) guard(ctx, 'churn_block', { tool: name, reason: 'missing_cause' });
       if (heldPatch) { ui.result(heldPatch, false); stepNote(ctx, { ok: false, summary: heldPatch }); return heldPatch; }
       if (!(await confirmPatch(ctx, prep))) {
         ui.result('用户没有同意，没改', false);
@@ -1513,7 +1569,7 @@ async function runTool(ctx, call, offered, signal) {
       const r = local.commitPatch(prep);
       if (r.error) { ui.result(r.error, false); stepNote(ctx, { ok: false, summary: r.error }); return r.error; }
       succeeded(ctx, spinKey);
-      for (const rel of r.changed) ctx.changedFiles.add(rel);
+      for (const rel of r.changed) changedArtifact(ctx, rel);
       stepNote(ctx, () => ({ summary: `${r.summary}${isDraft(local) ? '（草稿）' : ''}${r.syntax ? '，语法错误' : ''}`, ok: !r.syntax, detail: patchDetail(prep) }));
       ui.result(ui.paint.green(`✓ ${r.summary}`));
       if (r.syntax) ui.result(`语法错误：${r.syntax.split('\n')[0]}`, false);
@@ -1521,7 +1577,7 @@ async function runTool(ctx, call, offered, signal) {
       const content = autorun.length ? `${r.content}\n${autorun.map((x) => autorunNote(x.rel, x.why)).join('\n')}` : r.content;
       return withChurn(content, prep.writes.map((w) => {
         const st = diffStat(w.oldText || '', w.newText || '');
-        return workOf(ctx).edited(w.rel, { creating: Boolean(w.creating), added: st.added, removed: st.removed, line: firstChangedLine(w.oldText, w.newText) });
+        return recordEdit(ctx, w.rel, { creating: Boolean(w.creating), added: st.added, removed: st.removed, line: firstChangedLine(w.oldText, w.newText) });
       }));
     }
     if (name === 'delete_file') {
@@ -1534,7 +1590,7 @@ async function runTool(ctx, call, offered, signal) {
       }
       const r = local.commitDelete(prep);
       if (r.error) { ui.result(r.error, false); stepNote(ctx, { ok: false, summary: r.error }); return r.error; }
-      ctx.changedFiles.add(`${prep.rel}（已删除）`);
+      changedArtifact(ctx, `${prep.rel}（已删除）`);
       stepNote(ctx, { summary: `${prep.lines} 行，挪进 .zhiqu/trash/` });
       ui.result(ui.paint.green(`✓ 已删除 ${prep.rel}`) + ui.paint.dim(`  → ${r.trashed}`));
       return r.content;
@@ -1554,6 +1610,7 @@ async function runTool(ctx, call, offered, signal) {
       const prep = local.prepareShell(args);
       if (prep.error) { listCommand(); ui.result(prep.error, false); stepNote(ctx, { ok: false, summary: prep.error }); return failed(ctx, spinKey, prep.error, runReminder(String(args.command))); }
       if (ctx.mode === 'ask' && !(await confirmShell(ctx, prep))) {
+        declineCheck(ctx);
         listCommand();
         ui.result('用户没有同意，没运行', false);
         stepNote(ctx, { ok: false, summary: '用户没有同意，没运行' });
@@ -1564,6 +1621,7 @@ async function runTool(ctx, call, offered, signal) {
         for (const rel of mentionedFiles(local.root, prep.cwdRel, prep.command)) {
           const held = workOf(ctx).holdOn(rel);
           if (held) {
+            guard(ctx, 'churn_block', { tool: name, reason: 'missing_cause' });
             listCommand();
             ui.result('同一处还没写下根因', false);
             stepNote(ctx, { ok: false, summary: '同一处还没写下根因' });
@@ -1575,7 +1633,7 @@ async function runTool(ctx, call, offered, signal) {
         listCommand();
         const job = await local.startJob(prep, { policy: shellPolicy(ctx), signal });
         if (job.error) { ui.result(job.error, false); stepNote(ctx, { ok: false, summary: job.error }); return failed(ctx, spinKey, job.error, runReminder(prep.command)); }
-        succeeded(ctx, spinKey);
+        succeeded(ctx, spinKey, false);
         stepNote(ctx, { summary: `${job.id} ${job.snap.running ? '在后台跑着' : `结束了（退出码 ${job.snap.exitCode}）`}`, ok: job.snap.running || job.snap.exitCode === 0,
           detail: runDetail(prep, { output: job.snap.output, exitCode: job.snap.running ? null : job.snap.exitCode }) });
         // 子 agent 起的记在它自己名下：它停下之前要先停掉（subagents.js 的 settle）
@@ -1625,7 +1683,7 @@ async function runTool(ctx, call, offered, signal) {
       }
       for (const l of shownOutput(r.output.split('\n').filter((x) => x.trim()))) ui.line(`    ${ui.paint.dim(termSafe(l.length > 200 ? `${l.slice(0, 200)}…` : l, { singleLine: true }))}`);
       if (r.detached) {
-        succeeded(ctx, spinKey);
+        succeeded(ctx, spinKey, false);
         if (ctx.ownJobs) ctx.ownJobs.add(r.jobId);
         ui.result(r.summary, true);
         stepNote(ctx, { summary: r.summary, ok: true, detail: runDetail(prep, r) });
@@ -1645,7 +1703,7 @@ async function runTool(ctx, call, offered, signal) {
           let after = '';
           try { after = fs.readFileSync(path.join(local.root, rel), 'utf8'); } catch { continue; }
           const line = firstDiffLine(beforeTexts && beforeTexts.get(rel), after) || 1;
-          warns.push(workOf(ctx).edited(rel, { line }));
+          warns.push(recordEdit(ctx, rel, { line }));
         }
         churn = withChurn('', warns);
       }
@@ -1657,7 +1715,8 @@ async function runTool(ctx, call, offered, signal) {
       }
       ui.result(r.summary, r.exitCode === 0);
       stepNote(ctx, { summary: r.summary, ok: r.exitCode === 0, detail: runDetail(prep, r) });
-      noteObserved(ctx, { line: prep.command, exitCode: r.exitCode });
+      if (ctx.subagent) ctx.onCheck?.({ tool: name, exitCode: r.exitCode });
+      noteObserved(ctx, { line: prep.command, exitCode: r.exitCode, output: r.output, cwd: prep.cwdRel });
       if (r.exitCode === 0) { succeeded(ctx, spinKey); return content; }
       return failed(ctx, spinKey, content, runReminder(prep.command));
     }
@@ -1684,6 +1743,7 @@ async function runTool(ctx, call, offered, signal) {
       const prep = local.prepareRun(args);
       if (prep.error) { listCommand(); ui.result(prep.error, false); stepNote(ctx, { ok: false, summary: prep.error }); return failed(ctx, spinKey, prep.error, runReminder(line)); }
       if (!(await confirmRun(ctx, prep))) {
+        declineCheck(ctx);
         listCommand();
         ui.result('用户没有同意，没运行', false);
         stepNote(ctx, { ok: false, summary: '用户没有同意，没运行' });
@@ -1704,7 +1764,8 @@ async function runTool(ctx, call, offered, signal) {
       for (const l of shownOutput(r.output.split('\n').filter((x) => x.trim()))) ui.line(`    ${ui.paint.dim(termSafe(l.length > 200 ? `${l.slice(0, 200)}…` : l, { singleLine: true }))}`);
       ui.result(r.summary, r.exitCode === 0);
       stepNote(ctx, { summary: r.summary, ok: r.exitCode === 0, detail: runDetail(prep, r) });
-      noteObserved(ctx, { line, exitCode: r.exitCode });
+      if (ctx.subagent) ctx.onCheck?.({ tool: name, exitCode: r.exitCode });
+      noteObserved(ctx, { line, exitCode: r.exitCode, output: r.output, cwd: prep.cwdRel });
       if (r.exitCode === 0) { succeeded(ctx, spinKey); return r.content; }
       return failed(ctx, spinKey, r.content, runReminder(line));
     }
@@ -1755,7 +1816,7 @@ async function runTool(ctx, call, offered, signal) {
     return approvePlan(ctx, String(args.plan || ''));
   }
   if (kind === 'shared') {
-    const r = ctx.agents.shared(ctx.subagent.id, name, args);
+    const r = ctx.agents.shared(ctx.subagent.id, name, args, ctx);
     if (r.error) { ui.result(r.error, false); return r.error; }
     ui.result(r.summary);
     return r.content;
@@ -1823,7 +1884,7 @@ async function runTool(ctx, call, offered, signal) {
     }
     const reply = applyGoalUpdate(ctx.goal, args);
     recordGoal(ctx);
-    const label = { achieved: '宣告达成', blocked: '宣告卡住', active: '进展' }[ctx.goal.status];
+    const label = ctx.goal.pending ? '申请核对' : { blocked: '宣告卡住', active: '进展' }[ctx.goal.status];
     ui.result(`${label}：${ctx.goal.status === 'blocked' ? ctx.goal.blocker : args.summary || ''}`.slice(0, 200));
     return reply;
   }
@@ -1879,6 +1940,33 @@ export function workOf(ctx) {
 
 const churnReminder = (w) => `\`${w.rel}\` 第 ${w.from}–${w.to} 行这一段，这段会话里已经改了 ${w.count} 回。先用 note（kind=dead_end 或 decision）写下根因假设：这一处为什么改了还不对。没写下之前，这一段不能再改。`
   + '不要为了让截图或测试赶上，去改播放速度、延时、动画时长这类产品参数；换验证办法。';
+// 仅把同一页、同一视口、隔着实际修改的两张不同截图标为对照。标记不解锁，也不作为验收。
+function recordFrame(ctx, args, shot) {
+  if (!shot?.base64 || !/\.html?$/i.test(args.path) || /^https?:/i.test(args.path)) return;
+  const file = args.path.replace(/^\.\//, '');
+  const previous = ctx.frames.get(file);
+  const hash = createHash('sha256').update(shot.base64).digest('hex');
+  const edits = workOf(ctx).data.files[file]?.edits || 0;
+  const viewport = [args.width ?? 1200, args.height ?? 900].join('x');
+  const comparison = previous && previous.edits < edits && previous.viewport === viewport && previous.hash !== hash;
+  ctx.frames.set(file, { edits, hash, viewport, comparison });
+  if (ctx.frames.size > 16) ctx.frames.delete(ctx.frames.keys().next().value);
+}
+
+function recordEdit(ctx, rel, change) {
+  const work = workOf(ctx);
+  const warning = work.edited(rel, change);
+  const frame = ctx.frames.get(rel);
+  const comparison = Boolean(frame?.comparison && frame.edits + 1 === work.data.files[rel].edits);
+  if (warning) guard(ctx, 'churn_warn', { reason: 'same_region', count: warning.count, comparison });
+  if (!change.creating && change.line > 0) {
+    const from = Math.floor((change.line - 1) / CHURN_SPAN) * CHURN_SPAN + 1;
+    const count = work.data.churn[rel + ':' + from];
+    if (CHURN_WARN.includes(count - 1)) guard(ctx, 'churn_recovered', { reason: 'edit_committed', count, comparison });
+  }
+  return warning;
+}
+
 function churnBlock(ctx, prep) {
   if (!prep || prep.creating) return null;
   return workOf(ctx).churnHold(prep.rel, firstChangedLine(prep.oldText, prep.newText));
@@ -1978,7 +2066,7 @@ export const PREFIX_SUMMARY_ASK = [
 ].join('\n');
 async function summarizeOnPrefix(ctx, window, signal) {
   const r = await callModel(ctx, toolset(ctx), signal, {
-    render: false, maxTokens: Math.max(512, Math.min(SUMMARY_MAX_TOKENS, Math.floor(window * 0.12))), effort: SUMMARY_EFFORT,
+    phase: 'compact', render: false, maxTokens: Math.max(512, Math.min(SUMMARY_MAX_TOKENS, Math.floor(window * 0.12))), effort: SUMMARY_EFFORT,
     messages: [{ role: 'system', content: systemText(ctx) }, ...ctx.messages, { role: 'user', content: PREFIX_SUMMARY_ASK }],
   });
   // 它没照做（调了工具）：当没写成，退回老办法；那几个工具调用不执行
@@ -2015,7 +2103,7 @@ export async function compactNow(ctx, signal, { manual = false, soft = false, ta
     // 这里就把「（摘要为空）」写进历史、把原文全换掉（用户那段会话 105 次里 11 次）。空不空由 compactMessages 校验，这里照实交。
     // 上限 4096 → 12000：1M 的窗口里几个小时的活，3000 字写不下
     const r = await callModel(ctx, [], signal, {
-      render: false, maxTokens: Math.max(512, Math.min(SUMMARY_MAX_TOKENS, Math.floor(window * 0.12))), effort: SUMMARY_EFFORT,
+      phase: 'compact', render: false, maxTokens: Math.max(512, Math.min(SUMMARY_MAX_TOKENS, Math.floor(window * 0.12))), effort: SUMMARY_EFFORT,
       messages: [{ role: 'system', content: SUMMARY_INSTRUCTIONS }, { role: 'user', content: transcriptText }],
     });
     return r.text.trim();
@@ -2152,10 +2240,14 @@ export async function switchTask(ctx, text, signal) {
   const earlier = earlierRequests(ctx);
   if (!earlier.length) return false;
   const now = String(text || '').trim();
+  // 明确的短问答、文案请求不花一次模型调用来分类。照常保留窗口上限保护。
+  if (now.length <= 100 && !/(?:修改|实现|开发|部署|运行|修复|代码|文件)/.test(now)
+      && (/^(?:请问)?(?:什么是|为什么|[\w .-]+是什么意思|what is\b)/i.test(now)
+        || /(?:文案|标语|宣传语|广告词)[。！!]?$/u.test(now))) return false;
   let verdict = null;
   try {
     const r = await callModel(ctx, [], signal, {
-      render: false, maxTokens: 200, effort: SUMMARY_EFFORT,
+      phase: 'switch', render: false, maxTokens: 200, effort: SUMMARY_EFFORT,
       messages: [{ role: 'system', content: TASK_SWITCH_INSTRUCTIONS },
         { role: 'user', content: `【之前提的事】\n${earlier.map((t, i) => `${i + 1}. ${t}`).join('\n')}\n\n【刚说的一句】\n${now.length > SWITCH_CLIP * 2 ? `${now.slice(0, SWITCH_CLIP * 2)}…` : now}` }],
     });
@@ -2180,13 +2272,17 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
     if (saved.commit && ctx.store && ctx.session) ctx.store.append(ctx.session.id, { type: 'snapshot', commit: saved.commit, at: saved.at });
   }
   ctx.steps = [];
+  ctx.checkDeclined = false;
+  ctx.evidenceRan = false;
   // 网页存档的步骤每一轮（主 agent）重开一份：上一轮被 Ctrl+C 打断 / 模型出错时 archiveTurn 没跑，
   // 步骤会留在数组里，被下一轮的成功存档一起发上去 —— 网页上下一轮的回答上方会多出上一轮的步骤。
   // 子 agent 的 ctx 是从父 ctx 浅拷贝来的，共用这个数组，不能清（它的步骤要由父 agent 的「派 / 等」两步代表）。
   // 只在人说的那一句开头清：exec --output-schema 不合格式时推回去重写也走 runTurn（origin 'system'），
   // 那一次清掉的话，存档里只剩重写那几步、真正干活的那一段没了（第一百二十八轮 review）
   if (!origin && !ctx.subagent) resetArchive(ctx);
+  ctx.turnUsage = { prompt: 0, completion: 0, cached: 0, reported: false, calls: 0 };
   ctx.spin = new Map();
+  ctx.frames = new Map();
   ctx.repeat = null;
   // 第三百轮：更早（上一轮）就拒过的那条调用，用户说「继续」也不让它原样再跑一遍 ——
   // 结果每次一样，重跑没有意义。但**不停这一轮**：它换一条命令或换个参数就能接着做。
@@ -2232,7 +2328,6 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
   let compactStreak = 0;
   let turnCompactions = 0;
   let turnClears = 0;
-  ctx.turnUsage = { prompt: 0, completion: 0, cached: 0, reported: false, calls: 0 };
   ctx.turnStats = { read: 0, search: 0, list: 0 };
   ctx.readStreak = 0;
   ctx.readWindows = new Map(); ctx.readHinted = new Set();
@@ -2336,16 +2431,24 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
     if (looping) message.content = loopTrimmed(message.content);
 
     const ev = !calls.length && res.finishReason !== 'length' && !ctx.evidenceRan
-      ? evidencePlan(ctx.changedFiles, ctx.goal && ctx.goal.criteria) : null;
-    if (ev && ctx.local && ctx.local.sandbox && ctx.local.prepareShell) {
+      ? evidencePlan(ctx.changedFiles, ctx.goal?.status === 'active' ? ctx.goal.criteria : '') : null;
+    if (ev && !signal?.aborted && !ctx.checkDeclined && !ctx.goal?.checkDeclined
+        && !ctx.goal?.observed?.commands?.some(r => r.line === ev.text && r.cwd === '.')
+        && !ctx.subagent && !ctx.execReadOnly
+        && ['ask', 'auto'].includes(ctx.mode) && ctx.local?.sandbox && ctx.local.prepareShell
+        && !ctx.local.hosted && !isHostedLocal(ctx) && !ctx.local.allowedTools && ctx.goal?.status !== 'blocked') {
       ctx.evidenceRan = true;
       record(ctx, message);
       const prep = ctx.local.prepareShell({ command: ev.text, timeout_seconds: 60 });
       let text;
       if (prep.error) text = `（检查没有跑：${prep.error}）`;
+      else if (ctx.mode === 'ask' && !(await confirmShell(ctx, prep))) {
+        declineCheck(ctx);
+        text = '用户没有同意运行收尾检查，不要重试。';
+      } else if (signal?.aborted) break;
       else {
         const ran = await ctx.local.commitShell(prep, { policy: shellPolicy(ctx), signal });
-        noteObserved(ctx, { line: ev.text, exitCode: ran.exitCode });
+        noteObserved(ctx, { line: ev.text, exitCode: ran.exitCode, output: ran.output, auto: true });
         const tail = String(ran.output || '').slice(-4000);
         text = `（这是 harness 跑的检查，不是你说跑过了：${ev.text}\n退出码 ${ran.exitCode}\n${tail || '（没有输出）'}）`;
       }
@@ -2374,11 +2477,23 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
         }
         continue;
       }
+      const empty = !String(message.content || '').trim();
+      if (empty) guard(ctx, 'empty_limit', { phase: 'execute', maxTokens: res.maxTokens });
       const more = continuations++ < MAX_CONTINUATIONS;
       if (looping) ctx.ui.warn(`模型在原地重复同一段话，写满了单次输出上限 —— 重复的部分已删掉，${more ? '让它直接动手' : '先停在这里'}`);
       if (more) {
-        record(ctx, { role: 'user', content: looping ? LOOP_NUDGE : '（你的回答被输出上限截断了，请从断开的地方接着说，不要重复前面的内容）' }, 'system');
+        record(ctx, { role: 'user', content: empty ? '本轮达到输出上限但没有正文。先完成最小可验证步骤，直接输出简短结果或分段调用工具，保留原目标。' : looping ? LOOP_NUDGE : '（你的回答被输出上限截断了，请从断开的地方接着说，不要重复前面的内容）' }, 'system');
         continue;
+      }
+      if (empty) {
+        stalled = true;
+        ctx.ui.warn('达到输出上限且没有正文，已用完本轮续写次数。');
+        if (origin === 'goal' && ctx.goal?.status === 'active') {
+          ctx.goal.pending = false;
+          ctx.goal.status = 'blocked';
+          ctx.goal.blocker = '达到输出上限且没有正文，已停止自动续写。可缩小单步任务后继续。';
+          recordGoal(ctx);
+        }
       }
       if (looping && quiet(ctx)) showAnswer(ctx, message.content);
       finalText = message.content || '';
@@ -2490,12 +2605,18 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
           ctx.roundsSinceTodo = 0;
         }
       }
+      if (ctx.goal?.status === 'active' && !made.refused && offered.get(name) === 'local'
+          && ['read_file', 'search', 'glob', 'list_files', 'write_file', 'edit_file', 'apply_patch', 'delete_file', 'shell_output'].includes(name)) {
+        const results = ctx.goal.results ||= [];
+        results.push(`${name} ${String(content).slice(0, 500)}`);
+        if (results.length > 6) results.shift();
+      }
       if (reminders.length) content += reminders.map((r) => `\n\n【提醒】${r}`).join('');
       record(ctx, { role: 'tool', tool_call_id: call.id, content });
       if (made.shot) shots.push(made.shot);
     };
-    const produce = async (call) => {
-      if (signal && signal.aborted) return { content: '已中断', shot: null };
+    const batch = new ToolBatch();
+    const produce = call => signal?.aborted ? null : batch.measure(async () => {
       const key = callKey(call);
       const rep = ctx.repeat;
       const sameKey = !!(rep && rep.key === key);
@@ -2507,27 +2628,35 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
       const itemId = ctx.emit ? ctx.nextItemId() : null;
       const item = ctx.emit ? { id: itemId, type: 'tool_call', name: call.function && call.function.name, arguments: call.function && call.function.arguments } : null;
       if (ctx.emit) ctx.emit('started', item);
-      const content = capToolOutput(await executeTool(ctx, call, offered, signal), window);
+      const content = capToolOutput(await executeTool(ctx, call, offered, signal, batch), window);
       if (ctx.emit) ctx.emit('completed', { ...item, output: content });
       const shot = ctx.local && ctx.local.takePendingImage ? ctx.local.takePendingImage() : null;
       if (shot) shot.tool = call.function && call.function.name;
+      const page = pageResults.get(call);
+      if (page) {
+        recordFrame(ctx, page.args, shot);
+        observePage(ctx, page.name, page.args, page.r, shot);
+        pageResults.delete(call);
+      }
       return { content, shot };
-    };
+    });
+    const parallel = call => offered.get(call.function?.name) === 'local' && PARALLEL_READS.has(call.function.name);
     let cursor = 0;
     while (cursor < calls.length) {
       if (signal && signal.aborted) break;
-      const name = calls[cursor].function && calls[cursor].function.name;
-      if (!PARALLEL_READS.has(name)) {
+      if (!parallel(calls[cursor])) {
+        batch.barrier();
         settle(cursor, calls[cursor], await produce(calls[cursor]));
         cursor += 1;
         continue;
       }
       let end = cursor + 1;
-      while (end < calls.length && PARALLEL_READS.has(calls[end].function && calls[end].function.name)) end += 1;
-      const batch = await mapPool(calls.slice(cursor, end), PARALLEL_LIMIT, (call) => produce(call));
-      for (let k = 0; k < batch.length; k++) settle(cursor + k, calls[cursor + k], batch[k]);
+      while (end < calls.length && parallel(calls[end])) end += 1;
+      const results = await mapPool(calls.slice(cursor, end), PARALLEL_LIMIT, (call) => produce(call));
+      for (let k = 0; k < results.length; k++) settle(cursor + k, calls[cursor + k], results[k]);
       cursor = end;
     }
+    diagnostic(ctx, batch.event(signal?.aborted));
     if (shots.length) {
       record(ctx, {
         role: 'user',
@@ -2556,10 +2685,12 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
     if (inbox) leftover = given ? inbox.items.slice() : inbox.close();
     // 这一句结束时还在跑的子 agent 停掉，不留到下一句（Codex 有完成了的子 agent 一直占名额的 issue）
     if (lead) await ctx.agents.endTurn(ctx);
-    if (!ctx.subagent && ctx.local && typeof ctx.local.closePreview === 'function') {
+    if (ctx.local && (!ctx.subagent || (Object.hasOwn(ctx.local, 'previewSession') && ctx.local.previewSession)) && typeof ctx.local.closePreview === 'function') {
       try { await ctx.local.closePreview(); } catch { /* 浏览器关不掉不挡这一轮收尾 */ }
     }
     ctx.ui.stopThinking();
+    // 持锁时保存本轮的增量证据。即使在申请核验前中断，也能沿用本轮的实跑记录。
+    if (origin === 'goal' && ctx.store && ctx.session) ctx.store.append(ctx.session.id, { type: 'goal', goal: ctx.goal });
   }
   if (signal && signal.aborted) ctx.messages = dropDanglingToolCalls(ctx.messages);
   if (ctx.store && ctx.session) ctx.store.touch(ctx.session.id, { messages: ctx.messages.length, model: ctx.model ? ctx.model.label : null });
@@ -2809,8 +2940,8 @@ export async function flushArchive(ctx, timeoutMs = 5000) {
 // ── goal 模式 ──────────────────────────────────────────────────────────
 
 export function recordGoal(ctx) {
-  if (ctx.store && ctx.session) ctx.store.append(ctx.session.id, { type: 'goal', goal: ctx.goal });
   announceGoalCriteria(ctx);
+  if (ctx.store && ctx.session) ctx.store.append(ctx.session.id, { type: 'goal', goal: ctx.goal });
 }
 
 /**
@@ -2822,7 +2953,8 @@ export function announceGoalCriteria(ctx) {
   const note = goalCriteriaNote(ctx.goal, { canAsk: Boolean(ctx.decide && !ctx.subagent && !ctx.exec) });
   if (!note) return;
   // 历史里已经有同一段话了：不说第二遍（第二百九十轮）。压缩掉了才补一条 —— 和任务清单那套一样。
-  if (goalNoteInHistory(ctx.messages, note)) { ctx.goalSaidNote = note; return; }
+  if (ctx.goal.announced && goalNoteInHistory(ctx.messages, note)) { ctx.goalSaidNote = note; return; }
+  ctx.goal.announced = true;
   ctx.goalSaidNote = note;
   // origin 用 goal：这是目标自己推的话，/resume 回放时不能冒充用户说的话
   record(ctx, { role: 'user', content: note }, 'goal');
@@ -2845,16 +2977,16 @@ function goalNoteInHistory(messages, note) {
 /** 核对员的输出上限：思考要的额度（真模型量过最多 3027）加一行 JSON */
 export const VERIFY_MAX_TOKENS = 8_192;
 export async function verifyGoal(ctx, signal) {
-  const material = verificationMaterial(ctx.goal, ctx.messages, [...(ctx.goalChangedFiles || [])]);
-  // 最后一张截图也给核对员（第一百六十八轮，用户定的）：原来它只读文字，画面类的目标核对不了，
-  // 模型为了凑文字证据专门写回传报告的服务器。带图被拒（模型不收图之类）就去掉图再问，不因为图把核对弄挂
-  let shot = lastScreenshot(ctx.messages);
+  refreshProof(ctx);
+  let material = verificationMaterial(ctx.goal, ctx.messages, [...(ctx.goalChangedFiles || [])]);
+  let shot = goalShot(ctx);
   const ask = async () => {
-    const content = shot ? [{ type: 'text', text: `${material}\n\n【执行者最后一次截的页面图】就是下面这张。` }, shot] : material;
-    const req = { render: false, maxTokens: VERIFY_MAX_TOKENS, messages: [{ role: 'system', content: VERIFY_INSTRUCTIONS }, { role: 'user', content }] };
+    const content = shot ? [{ type: 'text', text: `${material}\n\n【页面图来源】${shot.source}` }, shot.part] : material;
+    const req = { phase: 'verify', render: false, maxTokens: VERIFY_MAX_TOKENS, messages: [{ role: 'system', content: VERIFY_INSTRUCTIONS }, { role: 'user', content }] };
     if (!shot) return callModel(ctx, [], signal, req);
     try { return await callModel(ctx, [], signal, req); } catch (e) {
       if ((e && e.name === 'AbortError') || (signal && signal.aborted)) throw e;
+      material += '\n\n【核对限制】截图未能送达，无法核实画面。若验收需要目视判断，请指出缺失的证据。';
       shot = null;
       return callModel(ctx, [], signal, { ...req, messages: [req.messages[0], { role: 'user', content: material }] });
     }
@@ -2876,17 +3008,21 @@ export async function runGoal(ctx, { signal, maxTurns = DEFAULT_MAX_GOAL_TURNS, 
   // 上一句被打断时没存档，它的步骤不能挂到目标第一轮的回答上面
   resetArchive(ctx);
   const goal = ctx.goal;
-  ctx.goalChangedFiles = ctx.goalChangedFiles || new Set();
+  ctx.goalChangedFiles = new Set(goal.files || []);
+  refreshProof(ctx);
   let text = goal.turns === 0 ? `目标：${goal.text}\n开始做。` : `继续朝目标推进：${goal.text}`;
+  if (goal.lastMissing) text += `\n上次核对尚未解决的问题（仅供复查，以原目标为准）：${goal.lastMissing}`;
   for (let i = 0; i < limit; i++) {
     if (signal && signal.aborted) return 'aborted';
     // Tab 排到下一轮的补充：这一轮开头倒进收件箱，模型问下一次之前就看得到。/ 开头的命令留着，等目标停了再执行。
     if (inbox && ctx.ui && typeof ctx.ui.drainSupplements === 'function') {
       for (const t of ctx.ui.drainSupplements()) inbox.push(t);
     }
+    goal.pending = false;
     goal.turns += 1;
     ui.note(`· 🎯 目标第 ${goal.turns} 轮`);
     // 新目标的第一轮也是一件事的开头：换了事就先压（第一百七十轮）
+    ctx.changedFiles = new Set();
     const result = await runTurn(ctx, text, { signal, origin: 'goal', boundary: goal.turns === 1 && i === 0, inbox });
     for (const f of result.changedFiles) ctx.goalChangedFiles.add(f);
     if (onTurn) onTurn(text, result);
@@ -2895,39 +3031,28 @@ export async function runGoal(ctx, { signal, maxTurns = DEFAULT_MAX_GOAL_TURNS, 
       ui.line(ui.paint.yellow(`🎯 卡住了：${goal.blocker}`));
       return 'blocked';
     }
-    if (goal.status === 'achieved') {
+    if (goal.pending) {
+      goal.pending = false;
       ui.step('核对目标是否真的达成');
-      const verdict = await verifyGoal(ctx, signal);
-      if (signal && signal.aborted) return 'aborted';
-      // 核对员两次都没答好：核对不了，不是执行者没做到 —— 不记失败、不推它回去重做，照实告诉用户
-      if (verdict.unreadable) {
-        ui.result(`核对员两次都没给出可读的结论（${verdict.missing}），这次没核对成；按执行者的证据收尾（请你自己再看一眼）`, false);
+      const block = (reason) => {
+        goal.status = 'blocked';
+        goal.blocker = reason;
         recordGoal(ctx);
-        ui.line(ui.paint.green(`🎯 目标达成（未经核对）：${goal.text}`));
-        return 'achieved';
+        ui.line(ui.paint.yellow(`🎯 卡住了：${reason}`));
+        return 'blocked';
+      };
+      let verdict;
+      try { verdict = await verifyGoal(ctx, signal); }
+      catch (e) {
+        if (signal?.aborted || e?.name === 'AbortError') return 'aborted';
+        return block('核对服务不可用，成果已保留，目标未核实。');
       }
-      // 标准写得能核对、但 harness 这次没见过那条检查真的跑过（第二百一十轮）：推回去跑，不判达成。
-      // 推满 MAX_VERIFY_FAILURES 次还没见过就卡住 —— 和核对没过同一个计数，不另开一条无限循环的路
-      const saw = verdict.achieved && canClaimAchieved(goal) ? harnessSaw(goal, goal.observed) : { ok: true };
-      if (!saw.ok) {
-        goal.verifyFailures = (goal.verifyFailures || 0) + 1;
-        goal.status = 'active';
-        if (goal.verifyFailures >= MAX_VERIFY_FAILURES) {
-          goal.status = 'blocked';
-          goal.blocker = `宣告了达成，但 ${saw.missing.join('；')}。验收里的检查要真的跑一次（证据由 harness 记，写在证据里不算）。`;
-          recordGoal(ctx);
-          ui.line(ui.paint.yellow(`🎯 卡住了：${goal.blocker}`));
-          return 'blocked';
-        }
-        recordGoal(ctx);
-        ui.result(`还不能判达成：${saw.missing.join('；')}`, false);
-        text = `还不能判达成：${saw.missing.join('；')}。证据由 harness 记 —— 写进 evidence 的文字不算，把验收里的检查真的跑一次（shell / run_command，或者 preview_page），看到结果再宣告达成。`;
-        continue;
-      }
+      if (signal?.aborted) return 'aborted';
+      if (verdict.unreadable) return block(`核对员两次都没给出可读的结论（${verdict.missing}），成果已保留，目标未核实。`);
       if (verdict.achieved && !canClaimAchieved(goal)) {
         if (ctx.decide && !ctx.subagent && !ctx.exec && !goal.askedObservable) {
           goal.askedObservable = true;
-          const shot = lastScreenshot(ctx.messages);
+          const shot = goalShot(ctx);
           const built = normalizeDecisionQuestions({ questions: [observableQuestion(Boolean(shot))] });
           let outcome = null;
           try { outcome = await ctx.decide(built.questions, { signal }); }
@@ -2943,25 +3068,29 @@ export async function runGoal(ctx, { signal, maxTurns = DEFAULT_MAX_GOAL_TURNS, 
             continue;
           }
         }
-        goal.status = 'blocked';
-        goal.blocker = goal.askedObservable
+        return block(goal.askedObservable
           ? '问过了，没有拿到可执行的检查（测试命令、退出码、报错条数、亮度格或帧差），不能判达成。'
-          : '验收标准里没有可执行的检查（测试命令、退出码、报错条数、亮度格或帧差），不能判达成。这里问不了人。';
-        recordGoal(ctx);
-        ui.line(ui.paint.yellow(`🎯 卡住了：${goal.blocker}`));
-        return 'blocked';
+          : '验收标准里没有可执行的检查（测试命令、退出码、报错条数、亮度格或帧差），不能判达成。这里问不了人。');
       }
-      if (verdict.achieved || goal.verifyFailures >= MAX_VERIFY_FAILURES) {
-        ui.result(verdict.achieved ? '核对通过' : `核对 ${MAX_VERIFY_FAILURES} 次都没通过，按执行者的证据收尾（请你自己再看一眼）`, verdict.achieved);
+      refreshProof(ctx);
+      const saw = harnessSaw(goal, goal.observed);
+      if (verdict.achieved && saw.ok) {
+        goal.status = 'achieved';
+        goal.verifiedAt = new Date().toISOString();
+        delete goal.lastMissing;
+        goal.blocker = '';
+        ui.result('核对通过', true);
         recordGoal(ctx);
         ui.line(ui.paint.green(`🎯 目标达成：${goal.text}`));
         return 'achieved';
       }
-      goal.verifyFailures += 1;
-      goal.status = 'active';
+      goal.verifyFailures = (goal.verifyFailures || 0) + 1;
+      const reason = verdict.achieved ? `还不能判达成：${saw.missing.join('；')}` : `核对没通过：${verdict.missing}`;
+      goal.lastMissing = reason.slice(0, 1000);
+      if (goal.verifyFailures >= MAX_VERIFY_FAILURES) return block(`核对连续 ${MAX_VERIFY_FAILURES} 次未通过。${reason}`);
       recordGoal(ctx);
-      ui.result(`核对没通过：${verdict.missing}`, false);
-      text = `核对没通过：${verdict.missing}\n把缺的补上，验证过之后再宣告达成。`;
+      ui.result(reason, false);
+      text = `${reason}\n把缺的补上，验证过之后再宣告达成。证据由 harness 记，写进 evidence 的文字不算。`;
       continue;
     }
     // 模型收尾了，但没宣告达成、也没宣告卡住 —— 不许停

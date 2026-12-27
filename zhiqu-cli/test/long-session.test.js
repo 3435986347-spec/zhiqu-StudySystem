@@ -51,13 +51,13 @@ test('核对员第一次没答好：再问一次，答好了就照它的结论�
 
 test('核对员两次都没答好：照实说没核对成，不记失败、不推执行者回去重做', async () => {
   const ctx = ctxWith([ACHIEVED, { text: '好了' }, { text: '' }, { text: '我觉得差不多' }, { text: '不该走到这里' }], { goal: '做个贪吃蛇' });
-  assert.equal(await runGoal(ctx, { maxTurns: 3 }), 'achieved', '限 3 轮：推回去重做的话会转到上限、返回 exhausted');
+  assert.equal(await runGoal(ctx, { maxTurns: 3 }), 'blocked', '限 3 轮：推回去重做的话会转到上限、返回 exhausted');
   assert.equal(verifyRequests(ctx).length, 2);
   assert.equal(ctx.goal.verifyFailures, 0, '核对员没答好不是执行者没做到');
   assert.equal(ctx.goal.turns, 1, '不推执行者再跑一轮');
   assert.ok(!ctx.messages.some((m) => m.role === 'user' && /核对没通过/.test(String(m.content))), '不能把「核对员没给结论」当缺口推给执行者');
-  assert.match(ctx.ui.text(), /核对员两次都没给出可读的结论.*没核对成/);
-  assert.equal(ctx.store.load(ctx.session.id).goal.status, 'achieved');
+  assert.match(ctx.ui.text(), /核对员两次都没给出可读的结论.*未核实/);
+  assert.equal(ctx.store.load(ctx.session.id).goal.status, 'blocked');
 });
 
 test('核对员真的不认：照旧记失败、带着缺口推回去（没答好和不认是两回事）', async () => {
@@ -72,7 +72,7 @@ test('解析：没有 JSON、JSON 坏了算没答好（unreadable）；答了 fa
   assert.equal(parseVerdict('{"achieved": tru').unreadable, true);
   assert.equal(parseVerdict('{achieved: true}').unreadable, true);
   assert.equal(parseVerdict('{"achieved": false, "missing": "x"}').unreadable, undefined);
-  assert.equal(parseVerdict('{"achieved": true}').achieved, true);
+  assert.equal(parseVerdict('{"achieved": true}').unreadable, true);
 });
 
 // ── 2. 旧调用的参数 ────────────────────────────────────────────────────
@@ -196,4 +196,39 @@ test('64K 窗口的行为不变：过了软上限、没到六成，不摘', asyn
   assert.ok(before > softLimit(64_000) && before < 64_000 * 0.8, `${before}`);
   await runTurn(ctx, '继续');
   assert.equal(summaryRequests(ctx).length, 0);
+});
+
+test('三轮核验否决立即停下，不能放行', async () => {
+  const ctx = ctxWith(Array(3).fill([ACHIEVED, { text: '好' }, { text: '{"achieved":false,"missing":"缺按键检查"}' }]).flat(), { goal: '做游戏' });
+  assert.equal(await runGoal(ctx, { maxTurns: 3 }), 'blocked');
+  assert.match(ctx.store.load(ctx.session.id).goal.blocker, /未通过.*缺按键检查/);
+});
+
+test('核验前中断，存档仍能继续', async () => {
+  const ctx = ctxWith([ACHIEVED, { text: '好' }], { goal: '做游戏' });
+  const controller = new AbortController();
+  await runGoal(ctx, { signal: controller.signal, onTurn: () => controller.abort() });
+  assert.equal(ctx.store.load(ctx.session.id).goal.status, 'active');
+});
+
+test('结构错误与异常中断的核验都属于未核实', async () => {
+  const ctx = ctxWith([ACHIEVED, { text: '好' }, { text: '{"achieved":"true","missing":""}' }, { text: '{"achieved":true,"missing":[]}' }], { goal: '做游戏' });
+  assert.equal(await runGoal(ctx, { maxTurns: 1 }), 'blocked');
+  assert.equal(ctx.goal.verifyFailures, 0);
+});
+
+test('核验服务不可用时保留成果', async () => {
+  const ctx = ctxWith([ACHIEVED, { text: '好' }], { goal: '做游戏' });
+  const stream = ctx.api.stream;
+  ctx.api.stream = (...args) => {
+    if (!args[1].tools.length) throw new Error('offline');
+    return stream(...args);
+  };
+  const result = await runGoal(ctx, { maxTurns: 1 }).catch(() => 'error');
+  assert.equal(result, 'blocked');
+  assert.match(ctx.goal.blocker, /未核实/);
+});
+
+test('数组包裹的通过结论不符合核验 JSON 结构', () => {
+  assert.equal(parseVerdict('[{"achieved":true,"missing":""}]').unreadable, true);
 });

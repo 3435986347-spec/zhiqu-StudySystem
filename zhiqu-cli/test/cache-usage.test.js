@@ -289,3 +289,35 @@ test('摘要接在原来的前缀后面问（开了才这样）：同一份系�
   await runTurn(off, '接着');
   assert.equal(off.api.requests[0].tools.length, 0);
 });
+
+test('短问答不额外调模型，执行与核验分别记账，只记录必要字段', async () => {
+  const ctx = makeCtx({ replies: [{ text: '你好' }, { text: '{"achieved":true,"missing":""}' }] });
+  ctx.effort = 'high';
+  ctx.model.modelName = 'fake-3.0';
+  ctx.model.label = '不要记录这个自定义名称';
+  await runTurn(ctx, '你好');
+  assert.equal(ctx.api.requests.length, 1);
+  const { verifyGoal } = await import('../src/agent.js');
+  ctx.goal = { text: '示例', evidence: '检查完成' };
+  await verifyGoal(ctx);
+  const rows = events(ctx).filter(e => e.type === 'usage');
+  assert.deepEqual(rows.map(e => e.phase), ['execute', 'verify']);
+  assert.ok(rows.every(e => e.elapsedMs >= 0 && e.attempt === 1 && e.route === 'gateway'));
+  assert.equal(rows[0].modelName, 'fake-3.0');
+  assert.equal(rows[0].requestedEffort, 'high');
+  assert.doesNotMatch(JSON.stringify(rows), /自定义名称/);
+  assert.ok(ctx.api.requests.every(req => !('phase' in req)));
+});
+
+test('缺用量保留未知，直连配置不写入会话', async () => {
+  const ctx = makeCtx();
+  ctx.modelClient = { protocol:'responses', model:'local-model', url:'https://private.example/', key:'never-log',
+    async stream(body, emit) {
+      emit('done', {message:{role:'assistant',content:'ok'},finishReason:'stop'});
+    } };
+  await runTurn(ctx, '你好');
+  const rows = events(ctx).filter(e => e.type === 'usage');
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0].route,rows[0].protocol,rows[0].prompt,rows[0].completion,rows[0].cached], ['direct','responses',null,null,null]);
+  assert.doesNotMatch(JSON.stringify(rows), /private.example|never-log/);
+});

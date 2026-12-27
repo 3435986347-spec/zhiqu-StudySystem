@@ -196,11 +196,12 @@ export class DirectModel {
     onEvent('start', { contextWindow: null, droppedMessages: 0, elidedToolOutputs: 0 });
     // 收到过实质内容之后再断，就不能自动重来了（会重复输出、工具调用可能重复）
     let substantive = false;
+    const limit = body.maxTokens || this.maxTokens;
     const emit = (name, data) => { if (name !== 'start') substantive = true; onEvent(name, data); };
     try {
-      if (this.protocol === 'anthropic') return await readAnthropic(res, emit, this.maxTokens, this.model);
-      if (this.protocol === 'responses') return await readResponses(res, emit, this.maxTokens, this.model);
-      return await readOpenAI(res, emit, this.maxTokens, this.model);
+      if (this.protocol === 'anthropic') return await readAnthropic(res, emit, limit, this.model);
+      if (this.protocol === 'responses') return await readResponses(res, emit, limit, this.model);
+      return await readOpenAI(res, emit, limit, this.model);
     } catch (e) {
       if (e && e.name === 'AbortError') throw e;
       // 流里的错误（Anthropic 的 error 事件、OpenAI 兼容的 {"error": …}）：出过字就不能重来

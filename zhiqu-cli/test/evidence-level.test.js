@@ -47,8 +47,8 @@ test('目标宣告达成：只有 node --check 不收，状态还是进行中', 
   assert.match(applyGoalUpdate(g, { status: 'achieved', summary: '好了', evidence: '五个文件 node --check 通过' }), /L0/);
   assert.equal(g.status, 'active');
   assert.equal(g.evidence, '');
-  assert.match(applyGoalUpdate(g, { status: 'achieved', summary: '好了', evidence: 'curl 打了 /api/chat，断言返回了时间线' }), /已记录：目标达成/);
-  assert.equal(g.status, 'achieved');
+  assert.match(applyGoalUpdate(g, { status: 'achieved', summary: '好了', evidence: 'curl 打了 /api/chat，断言返回了时间线' }), /已申请核对/);
+  assert.equal(g.status, 'active');
 });
 
 test('清单那一次调用把 L0 退回去，会话里的清单不变', async () => {

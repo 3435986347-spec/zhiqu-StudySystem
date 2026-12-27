@@ -11,3 +11,8 @@ test('只跑这一轮改过的 *.test.js，多了不猜整仓；验收标准里�
   assert.deepEqual(evidencePlan([], '先这样\nnode --test test/a.test.js\n'), { text: 'node --test test/a.test.js' });
   assert.equal(evidencePlan([], 'node --test ../x.test.js'), null);
 });
+
+test('收尾不把以横线开头的测试路径拼成命令行选项', () => {
+  assert.equal(evidencePlan(['--help.test.js']), null);
+  assert.equal(evidencePlan([], 'node --test --help.test.js'), null);
+});

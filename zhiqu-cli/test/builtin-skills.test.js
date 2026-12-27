@@ -74,3 +74,13 @@ test('每个内置 skill 都能被 load_skill 取到', () => {
   }
   assert.match(loadSkill(list, { name: list[0].name, file: 'SKILL.md' }).content, /【skill：/);
 });
+
+test('视觉创作按需加载：常驻清单只描述适用场景，正文包含首版与交互复查', () => {
+  const list = skills();
+  const intro = skillsBlock(list);
+  assert.match(intro, /visual-design：.*游戏/);
+  assert.doesNotMatch(intro, /AudioContext/);
+  const body = loadSkill(list, { name: 'visual-design' }).content;
+  assert.match(body, /首版[\s\S]*同一视角/);
+  assert.match(body, /check_page[\s\S]*AudioContext/);
+});

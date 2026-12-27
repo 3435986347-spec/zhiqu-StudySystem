@@ -227,17 +227,19 @@ const IMG = `data:image/png;base64,${BUSY.toString('base64')}`;
 function goalCtx(api) {
   const root = tmpdir();
   const store = new SessionStore(root);
-  return { ui: fakeUi([]), api, root, mode: 'auto', maxRounds: 10, local: new LocalTools({ root }), store, session: store.create(),
+  const session = store.create();
+  const ref = store.externalize(session.id, { content: [{ type: 'image_url', image_url: { url: IMG } }] }).content[0];
+  return { ui: fakeUi([]), api, root, mode: 'auto', maxRounds: 10, local: new LocalTools({ root }), store, session,
     messages: [{ role: 'user', content: '做个页面' },
       { role: 'user', content: [{ type: 'text', text: '（下面的图就是刚才渲染的页面）' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,OLD' } }] },
       { role: 'user', content: [{ type: 'text', text: '（下面的图就是刚才渲染的页面）' }, { type: 'image_url', image_url: { url: IMG } }] },
       { role: 'assistant', content: '好了' }],
     allow: { write: false, run: false, mcp: new Set() }, usage: { prompt: 0, completion: 0 }, changedFiles: new Set(),
     system: { text: '系统内容' }, instructionsText: '', skillsText: '', skills: [], remoteTools: [], todos: [],
-    model: { id: 1, label: 'm', effectiveContextWindow: 64000 }, goal: Object.assign(newGoal('做个页面'), { status: 'achieved', evidence: '截图看过' }) };
+    model: { id: 1, label: 'm', effectiveContextWindow: 64000 }, goal: Object.assign(newGoal('做个页面'), { status: 'active', evidence: '截图看过', observed: { previews: [{ ref, tool: 'preview_page', path: 'index.html' }] } }) };
 }
 
-test('核对员拿到最后一张截图（最近那条里的最后一张），说明里告诉它怎么用', async () => {
+test('核对员拿到目标记录的预览图，说明里告诉它怎么用', async () => {
   assert.equal(lastScreenshot([{ role: 'user', content: 'x' }]), null);
   const ctx = goalCtx(fakeApi([{ text: '{"achieved": true, "missing": ""}' }]));
   const v = await verifyGoal(ctx);
@@ -247,7 +249,7 @@ test('核对员拿到最后一张截图（最近那条里的最后一张），�
   const content = req.messages[1].content;
   assert.ok(Array.isArray(content), '带图：内容是数组');
   assert.equal(content[1].image_url.url, IMG, '是最后一张，不是更早的那张');
-  assert.match(content[0].text, /【执行者最后一次截的页面图】/);
+  assert.match(content[0].text, /【页面图来源】preview_page index.html/);
 });
 
 test('带图被拒（模型不收图）：去掉图再问一次，照样拿到结论', async () => {
@@ -261,6 +263,7 @@ test('带图被拒（模型不收图）：去掉图再问一次，照样拿到�
   assert.equal(v.achieved, true);
   assert.equal(api.requests.length, 2);
   assert.equal(typeof api.requests[1].messages[1].content, 'string', '第二次不带图');
+  assert.match(api.requests[1].messages[1].content, /截图未能送达.*无法核实画面/);
 });
 
 test('没有截图的目标：核对员照旧只拿文字', async () => {
@@ -268,7 +271,7 @@ test('没有截图的目标：核对员照旧只拿文字', async () => {
   ctx.messages = [];
   ctx.goal = newGoal('做个脚本');
   // 第二百一十轮（M4）起「0 报错」要 harness 真见过截图：这条测的是核对员拿文字，样本里给一次截图
-  ctx.goal.observed = { commands: [], previews: [{ grid: true, frames: 1 }] };
+  ctx.goal.observed = { commands: [], previews: [{ grid: true, frames: 1, errors: 0 }] };
   assert.equal(await runGoal(ctx), 'achieved');
   assert.equal(typeof ctx.api.requests.at(-1).messages[1].content, 'string');
 });

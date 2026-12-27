@@ -395,3 +395,15 @@ test('直连 Anthropic 写大文件撞上 max_tokens：半截的工具调用不�
     assert.equal(result.finalText, '好的，分开写');
   } finally { server.closeAllConnections(); await new Promise((r) => server.close(r)); }
 });
+
+test('跟随本地模型配置，直连保留图片、档位与调用方上限，回报实际发送的上限',async t=>{
+  const {sourceModel}=await import('../src/local-gateway.js');
+  const p=await fakeProvider(['data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\n']);
+  t.after(()=>p.close());
+  const model=sourceModel({app:'codex',protocol:'openai',url:p.url,catalog:[]},
+    {id:'deepseek-v4.1-flash',contextWindow:64000});
+  const content=[{type:'image_url',image_url:{url:'data:image/png;base64,AA=='}}];
+  const events=await collect(new DirectModel(model.local),{messages:[{role:'user',content}],reasoning:'max',maxTokens:4096});
+  assert.deepEqual([model.effectiveContextWindow,p.seen[0].body.messages[0].content,p.seen[0].body.reasoning_effort,
+    p.seen[0].body.temperature,p.seen[0].body.max_tokens,events.at(-1).data.maxTokens],[64000,content,'max',undefined,4096,4096]);
+});

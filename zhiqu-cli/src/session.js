@@ -275,7 +275,12 @@ export class SessionStore {
       if (!p || p.type !== 'image_ref') return p;
       if (!/^[a-f0-9]{8,64}\.[a-z0-9]{1,5}$/.test(String(p.blob))) return GONE;
       try {
-        const bytes = fs.readFileSync(path.join(this.blobDir(id), p.blob));
+        const file = path.join(this.blobDir(id), p.blob);
+        if (!fs.lstatSync(file).isFile()) return GONE;
+        const bytes = fs.readFileSync(file);
+        // 截图可能在压缩或恢复之后才用于验收。内容与引用不一致时不能作为原图发回。
+        const hash = p.blob.split('.')[0];
+        if (!crypto.createHash('sha256').update(bytes).digest('hex').startsWith(hash)) return GONE;
         return { type: 'image_url', image_url: { url: `data:${p.mediaType || 'image/png'};base64,${bytes.toString('base64')}` } };
       } catch {
         return GONE;

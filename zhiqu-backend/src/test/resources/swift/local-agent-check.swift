@@ -103,7 +103,9 @@ step("b.start", {
     pidB = agent.process?.processIdentifier ?? 0
 }, until: { agent.running })
 step("b.busy", { out("b.busy", agent.start(request("HANG"), root: proj.path) { _ in } ?? "ok") }, until: { true })
-step("b.stop", timeout: 15, { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { stoppedAt = Date(); agent.stop() } },
+// 等网关确实进入挂起状态。不要把冷启动时间混入停止耗时。
+step("b.waitForGateway", timeout: 15, {}, until: { fm.fileExists(atPath: tmp.appendingPathComponent("hang-ready").path) })
+step("b.stop", timeout: 15, { stoppedAt = Date(); agent.stop() },
      until: { runB.contains { $0["type"] as? String == "exit" } })
 step("b.report", {
     let result = runB.first { $0["type"] as? String == "result" } ?? [:]

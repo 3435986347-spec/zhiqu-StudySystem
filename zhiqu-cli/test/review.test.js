@@ -458,8 +458,9 @@ test('结论留在会话里：接着说「修第 1 条」模型看得到结论�
 test('被中断：退出码 130，stdout 没有东西', { timeout: 20000 }, async (t) => {
   const root = repo();
   write(root, 'src/a.js', 'changed\n');
-  const srv = await fakeServer(t, [{ hang: true }]);
-  const r = await zhiqu([], { url: srv.url, root, onSpawn: (c) => { c.stdin.end(); setTimeout(() => c.kill('SIGINT'), 800); } });
+  let reviewing;
+  const srv = await fakeServer(t, [{ hang: true, onHang: () => reviewing.kill('SIGINT') }]);
+  const r = await zhiqu([], { url: srv.url, root, onSpawn: (c) => { c.stdin.end(); reviewing = c; } });
   assert.equal(r.code, 130, r.stderr);
   assert.equal(r.stdout, '');
 });
@@ -692,8 +693,9 @@ test('模型停住了、重写时被打断：退出码照实（1、130）', { ti
   assert.ok(later.stderr.includes('已经停下'), later.stderr);
   assert.ok(!later.stderr.includes('Cannot read'), later.stderr);
   assert.ok(!later.stderr.includes('格式'), '停住了不是格式不对');
-  const hang = await fakeServer(t, [{ text: '不是 JSON' }, { hang: true }]);
-  const aborted = await zhiqu([], { url: hang.url, root, onSpawn: (c) => { c.stdin.end(); setTimeout(() => c.kill('SIGINT'), 1000); } });
+  let reviewing;
+  const hang = await fakeServer(t, [{ text: '不是 JSON' }, { hang: true, onHang: () => reviewing.kill('SIGINT') }]);
+  const aborted = await zhiqu([], { url: hang.url, root, onSpawn: (c) => { c.stdin.end(); reviewing = c; } });
   assert.equal(aborted.code, 130, aborted.stderr);
   assert.equal(aborted.stdout, '');
 });

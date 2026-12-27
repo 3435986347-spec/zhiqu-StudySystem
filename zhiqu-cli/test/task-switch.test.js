@@ -96,7 +96,7 @@ test('新目标的第一轮也问；以前的目标从「目标：…开始做�
   ctx.messages.push({ role: 'user', content: '目标：做 3D 鹈鹕骑车网页\n开始做。' });
   for (let i = 0; i < 3; i++) ctx.messages.push({ role: 'assistant', content: `第 ${i + 1} 步 ${'字'.repeat(10_000)}` });
   // 第二百一十轮（M4）起证据要 harness 真见过：这条测的是别的流程，给目标一份「见过」（npm test 退出码 0 + 一次截图）
-  ctx.goal.observed = { commands: [{ line: 'npm test', exitCode: 0 }], previews: [{ grid: true, frames: 1 }] };
+  ctx.goal.observed = { commands: [{ line: 'npm test', exitCode: 0 }], previews: [{ grid: true, frames: 1, errors: 0 }] };
   assert.equal(await runGoal(ctx, { maxTurns: 6 }), 'achieved');
   const ask = ctx.api.requests[0];
   assert.ok(isSwitch(ask));
@@ -126,6 +126,7 @@ test('目标提示：没有验收标准时让模型自己判断；能问就 ask_
   assert.match(goalCriteriaNote(g, { canAsk: true }), /先判断：这个目标有没有能判断「做完了」的标准[\s\S]*先用 ask_user 问一次验收标准（给 2–4 个具体可检查的选项，标一个推荐）/);
   assert.match(goalCriteriaNote(g, { canAsk: false }), /这里问不了用户：自己定一个合理、可检查的标准/);
   assert.ok(!goalCriteriaNote(g, { canAsk: false }).includes('ask_user'));
+  assert.match(goalCriteriaNote(g), /小改动.*高风险.*关键画面/);
   // 系统提示里只有不会变的那部分：目标那句话 + 怎么停 + 底线
   assert.match(goalBlock(g, { canAsk: true }), /继续打磨黎曼/);
   assert.ok(!goalBlock(g, { canAsk: true }).includes('验收标准（已经定下'), '验收标准不许进系统提示：它会变');
@@ -158,10 +159,21 @@ test('整条走一遍：模型问验收标准 → 用户选 → 记进目标 →
     { calls: [{ name: 'goal_update', args: { status: 'achieved', summary: '好了', evidence: '六幕切换过、390px 截图、控制台 0 报错' } }] },
     { text: '做完了' }, { text: '{"achieved": true, "missing": ""}' }], { goal: '继续打磨黎曼', decide });
   // 第二百一十轮（M4）起证据要 harness 真见过：这条测的是别的流程，给目标一份「见过」（npm test 退出码 0 + 一次截图）
-  ctx.goal.observed = { commands: [{ line: 'npm test', exitCode: 0 }], previews: [{ grid: true, frames: 1 }] };
+  ctx.goal.observed = { commands: [{ line: 'npm test', exitCode: 0 }], previews: [{ grid: true, frames: 1, errors: 0 }] };
   assert.equal(await runGoal(ctx, { maxTurns: 6 }), 'achieved');
   assert.equal(ctx.goal.criteria, '六幕都能切换、手机不横滚、0 报错');
   assert.equal(ctx.store.load(ctx.session.id).goal.criteria, '六幕都能切换、手机不横滚、0 报错', '记进会话（/resume 接回来还在）');
   const verify = ctx.api.requests.at(-1);
   assert.match(verify.messages[1].content, /【验收标准】\n六幕都能切换、手机不横滚、0 报错/);
+});
+
+test('上下文较长时，简单问答和游戏文案也不额外调判断模型', async () => {
+  const counts = [];
+  for (const text of ['什么是 API？', '帮我写一句游戏宣传文案']) {
+    const ctx = ctxWith([{ text: '好' }, { text: '好' }]);
+    earlierTask(ctx);
+    await runTurn(ctx, text);
+    counts.push(ctx.api.requests.length);
+  }
+  assert.deepEqual(counts, [1, 1]);
 });

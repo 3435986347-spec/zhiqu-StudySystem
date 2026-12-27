@@ -133,6 +133,7 @@ const HELP = `zhiqu ${VERSION} —— 知趣·象限的命令行 coding agent
   zhiqu -p "帮我写个贪吃蛇"    只跑这一句，打印回答后退出
   zhiqu -c                    接着上一段会话
   zhiqu --resume [id]         挑一段会话接着做
+  zhiqu --resume <id> --goal continue  接着原目标推进，保留验收标准和已核实的工具记录
   zhiqu --goal "目标"          goal 模式：一直做到目标达成并核对通过（配 -p 可以无人值守；退出码 0 达成 / 2 卡住 / 3 轮数用完）
   zhiqu exec "要做的事"        给脚本和 CI 用：stdout 只有结论，进度走 stderr，默认只读（要写给 --mode auto）
     --json                    stdout 是事件流，一行一个 JSON
@@ -401,6 +402,36 @@ function loadContext(ctx) {
   ctx.skillsText = skillsBlock(ctx.skills);
 }
 
+function selectGoal(ctx, goal = null) {
+  ctx.goal = goal;
+  ctx.goalChangedFiles = new Set(goal?.files || []);
+  ctx.changedFiles = new Set();
+  ctx.goalSaidNote = null;
+  ctx.evidenceRan = false;
+  ctx.checkDeclined = false;
+}
+
+function startGoal(ctx, text) {
+  const repeated = ctx.goal?.text === text.trim();
+  selectGoal(ctx, newGoal(text));
+  recordGoal(ctx);
+  if (repeated) ctx.ui.note('· 相同文本已新建目标，不沿用上次的验收标准和工具记录。下次如需接续，请用 /goal continue。');
+}
+
+function continueGoal(ctx) {
+  if (!ctx.goal) { ctx.ui.error('没有目标可以接着追'); return false; }
+  const goal = ctx.goal;
+  if (goal.status !== 'active') goal.verifyFailures = 0;
+  goal.status = 'active';
+  goal.pending = false;
+  delete goal.verifiedAt;
+  goal.blocker = '';
+  selectGoal(ctx, goal);
+  recordGoal(ctx);
+  ctx.ui.note(`· 接续目标「${goal.text}」，沿用原目标的验收标准和仍有效的工具记录。`);
+  return true;
+}
+
 export function openSession(ctx, flags) {
   if (flags.continue || flags.resume) {
     const id = typeof flags.resume === 'string' ? flags.resume : (ctx.store.last() || {}).id;
@@ -411,6 +442,7 @@ export function openSession(ctx, flags) {
       return;
     }
   }
+  selectGoal(ctx);
   ctx.session = ctx.store.create({ model: ctx.model ? ctx.model.label : null });
   ctx.messages = [];
   ctx.todos = [];
@@ -512,7 +544,7 @@ export function resumeInto(ctx, id) {
   ctx.session = loaded.meta;
   ctx.messages = loaded.messages;
   if (loaded.mode && MODES.includes(loaded.mode)) ctx.mode = loaded.mode;
-  ctx.goal = loaded.goal || null;
+  selectGoal(ctx, loaded.goal);
   ctx.todos = loaded.todos || [];
   applyExtraRoots(ctx, loaded.meta && loaded.meta.extraRoots);
   const said = ctx.store.transcript(id);
@@ -703,9 +735,10 @@ async function runAgent(cwd, flags) {
   const uninstallExit = installExitRecorder(ctx);
   // resume 不继承上次的档位：exec 默认只读，交互模式没给 --mode 时才接着上次的
   if (modeFlag) ctx.mode = modeFlag;
-  if (flags.goal) {
-    ctx.goal = newGoal(flags.goal);
-    recordGoal(ctx);
+  if ((flags.continue || flags.resume) && flags.goal === 'continue') {
+    if (!continueGoal(ctx)) { uninstallExit(); ui.close(); return 2; }
+  } else if (flags.goal) {
+    startGoal(ctx, flags.goal);
   }
   const updateCheck = checkForUpdate(api).catch(() => ({ level: 'none' }));
 
@@ -1110,19 +1143,14 @@ export async function slash(ctx, text) {
     case '/goal': {
       if (!arg) {
         if (!ctx.goal) { ui.line('没有目标。/goal <目标> 设一个：它会一直做到目标达成并核对通过'); return null; }
-        const st = { active: '进行中', achieved: '已达成', blocked: '卡住了' }[ctx.goal.status];
+        const achieved = ctx.goal.verifiedAt ? '已达成' : '旧记录标为达成，无法确认核对结果。可用 /goal continue 重新核对';
+        const st = { active: '进行中', achieved, blocked: '卡住了' }[ctx.goal.status];
         ui.line(`🎯 ${ctx.goal.text}\n状态：${st} · 已推进 ${ctx.goal.turns} 轮${ctx.goal.blocker ? `\n卡在：${ctx.goal.blocker}` : ''}${ctx.goal.evidence ? `\n证据：${ctx.goal.evidence}` : ''}`);
         return null;
       }
-      if (arg === 'clear') { ctx.goal = null; recordGoal(ctx); ui.line('已放下目标'); return null; }
-      if (arg === 'continue') {
-        if (!ctx.goal) { ui.error('没有目标可以接着追'); return null; }
-        ctx.goal.status = 'active';
-        recordGoal(ctx);
-        return 'goal';
-      }
-      ctx.goal = newGoal(arg);
-      recordGoal(ctx);
+      if (arg === 'clear') { selectGoal(ctx); recordGoal(ctx); ui.line('已放下目标'); return null; }
+      if (arg === 'continue') return continueGoal(ctx) ? 'goal' : null;
+      startGoal(ctx, arg);
       ui.line(ui.paint.bold(`🎯 目标：${ctx.goal.text}`));
       if (ctx.mode !== 'auto') ui.note(`（现在是 ${ctx.mode} 档：写文件、跑命令还会逐个问你。想让它自己一路做完，/mode auto）`);
       return 'goal';
@@ -1221,6 +1249,7 @@ export async function slash(ctx, text) {
     }
     case '/clear': case '/new':
       if (ctx.agents) await ctx.agents.reset();   // 换一段会话：上一段的子 agent 不跟过来
+      selectGoal(ctx);
       ctx.session = ctx.store.create({ model: ctx.model.label });
       ctx.messages = [];
       ctx.todos = [];
@@ -1266,7 +1295,7 @@ export async function slash(ctx, text) {
         const loaded = ctx.store.load(ctx.session.id);
         ctx.messages = loaded.messages;
         ctx.todos = loaded.todos || [];
-        ctx.goal = loaded.goal || null;
+        selectGoal(ctx, loaded.goal);
         if (loaded.mode && MODES.includes(loaded.mode)) ctx.mode = loaded.mode;
         ctx.store.touch(ctx.session.id, { messages: ctx.messages.length });
       } catch (e) {
@@ -1388,6 +1417,7 @@ export async function slash(ctx, text) {
       const id = created.id;
       for (const line of raw) { try { ctx.store.append(id, JSON.parse(line)); } catch { /* 坏的一行跳过 */ } }
       const loaded = ctx.store.load(id);
+      selectGoal(ctx, loaded.goal);
       ctx.session = loaded.meta || created;
       ctx.messages = loaded.messages || [];
       // 这段会话里的图存在 sessions/<id>/blobs/：一并复制过去，不然分叉出来的那段图是空的
