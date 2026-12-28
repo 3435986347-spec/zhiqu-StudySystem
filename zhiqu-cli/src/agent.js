@@ -19,6 +19,7 @@ import { checkSchema, localSchemas, previewSchema, READ_TOOLS, shellSchemas, vie
 import { VERSION } from './version.js';
 import { rssMb } from './exitlog.js';
 import { changedArtifact, goalShot, observePage, refreshProof, watchFiles } from './goal-proof.js';
+import { creationPlan, budgetFor, builtinVisual, researchRequest, parseResearch, reviewCreation, version as artifactVersion } from './creation.js';
 import { evidencePlan } from './evidence.js';
 import { autorunNote, autorunReason } from './autorun.js';
 import { changeLine, diffSnapshots, dropUnchanged, editNudge, firstDiffLine, hashFiles, inlineEdit, mentionedFiles, NOOP_REPLACE, NUDGE_EVERY, readTexts, snapshot, usesReplace } from './tools/shell-writes.js';
@@ -511,12 +512,21 @@ async function callModel(ctx, tools, signal, opts = {}) {
   const policy = ctx.modelRetry || MODEL_RETRY;
   let waited = 0;
   for (let attempt = 0; ; attempt++) {
-    const request = { ...opts, attempt: attempt + 1 };
+    signal?.throwIfAborted();
+    const request = { ...opts, attempt: attempt + 1, timing: {} };
     try {
       return await callModelOnce(ctx, tools, signal, request);
     } catch (e) {
       if ((e && e.name === 'AbortError') || (signal && signal.aborted)) throw e;
-      const retry = e instanceof ApiError && e.retryable && e.beforeOutput !== false && attempt < policy.maxRetries;
+      const safe = e instanceof ApiError && e.retryable && e.beforeOutput !== false && !request.visible &&
+        !e.auth && !e.contextOverflow && !e.uncertain && ![401, 404].includes(e.status);
+      // 重用刚才那次纯模型请求，绝不重进 runTurn、工具派发或归档。恢复额度整轮共用。
+      const recover = safe && !ctx.recovered && attempt === policy.maxRetries && !opts.messages &&
+        (ctx.turnUsage?.calls > attempt + 1 || ctx.creation || request.timing.timeoutPhase === 'first') &&
+        !(ctx.maxRounds > 0 && ctx.turnUsage.calls >= ctx.maxRounds);
+      const retry = safe && (attempt < policy.maxRetries || recover) &&
+        !(ctx.creation && ctx.maxRounds > 0 && ctx.turnUsage.calls >= ctx.maxRounds);
+      if (request.timing.timeoutPhase === 'first') ctx.firstWaitMs = Math.min(180_000, request.timing.firstLimitMs * 1.5);
       const wait = retry ? modelRetryDelay(attempt, { retryAfter: e.retryAfter ?? null, waited, policy }) : null;
       if (request.failed) diagnostic(ctx, {
         type: 'model_failure', phase: opts.phase || 'execute', attempt: request.attempt,
@@ -524,9 +534,13 @@ async function callModel(ctx, tools, signal, opts = {}) {
         status: Number.isInteger(e?.status) && e.status >= 100 && e.status <= 599 ? e.status : null,
         retryable: typeof e?.retryable === 'boolean' ? e.retryable : null,
         beforeOutput: typeof e?.beforeOutput === 'boolean' ? e.beforeOutput : null,
-        retryDelayMs: wait, prompt: null, completion: null, cached: null,
+        timing: request.timing, recovery: Boolean(recover && wait != null), retryDelayMs: wait, prompt: null, completion: null, cached: null,
       });
       if (wait == null) throw e;
+      if (recover) {
+        ctx.recovered = true;
+        ctx.ui.note('· 已保留工具结果，正在恢复当前模型请求');
+      }
       waited += wait;
       ctx.ui.note(`· ${e.message} —— ${wait < 1000 ? (wait / 1000).toFixed(1) : Math.round(wait / 1000)} 秒后重试（第 ${attempt + 2} 次）`);
       await (ctx.sleepForRetry || sleep)(wait, signal);   // sleepForRetry：判据换掉真等
@@ -537,6 +551,7 @@ async function callModel(ctx, tools, signal, opts = {}) {
 async function callModelOnce(ctx, tools, signal, request) {
   const { render = true, maxTokens = DEFAULT_MAX_TOKENS, messages, effort, phase = 'execute', attempt } = request;
   if (ctx.modelGuard) ctx.modelGuard();
+  if (ctx.creation && ctx.maxRounds > 0 && ctx.turnUsage.calls >= ctx.maxRounds) throw new Error('创作轮数已用完，未完成独立验收。');
   const ui = ctx.ui;
   // 安静模式：不边收边打（收完才知道这是结论还是调工具前的思考 —— 见 runTurn），状态行是「思考中」
   const hush = render && quiet(ctx);
@@ -590,6 +605,7 @@ async function callModelOnce(ctx, tools, signal, request) {
   // 直连供应商（第一百二十九轮）：配了 direct 就不经服务器，事件形状两边一样（见 direct.js）
   const onEvent = (name, data) => {
     if (name !== 'start') stopWaiting();
+    if ((name === 'delta' && data.text) || name === 'tool_call' || name === 'tool_progress') request.visible = true;
     if (name === 'start') {
       reportedModel = data.model;
       // 服务器替我们裁了：说明这边估少了。当成信号 —— 下一轮开头马上自己压缩，不再照原样发（第一百四十轮）。
@@ -636,8 +652,9 @@ async function callModelOnce(ctx, tools, signal, request) {
   if (ctx.subagent) ctx.onModelAttempt?.();
   request.started = monotonic();
   try {
-    if (ctx.modelClient) await ctx.modelClient.stream(body, onEvent, { signal });
-    else await ctx.api.stream('/api/harness/model/stream', body, onEvent, { signal });
+    const streamOptions = { signal, timing: request.timing, firstTimeoutMs: ctx.firstWaitMs };
+    if (ctx.modelClient) await ctx.modelClient.stream(body, onEvent, streamOptions);
+    else await ctx.api.stream('/api/harness/model/stream', body, onEvent, streamOptions);
   } catch (e) {
     request.failed = true;
     if (!(e && e.name === 'AbortError')) showPartial();
@@ -663,7 +680,9 @@ async function callModelOnce(ctx, tools, signal, request) {
     ctx.usage.cached = (ctx.usage.cached || 0) + (done.usage ? done.usage.cachedTokens || 0 : 0);
   }
   if (ctx.onUsage && done.usage) ctx.onUsage(done.usage);
+  if (request.timing.firstMs != null) ctx.firstWaitMs = Math.min(180_000, Math.max(90_000, request.timing.firstMs * 1.5));
   noteUsage(ctx, done.usage, sent, {
+    timing: request.timing,
     phase, attempt, elapsedMs: Math.round(monotonic() - started),
     route: ctx.modelClient ? 'direct' : 'gateway',
     modelName: diagnosticId(reportedModel?.modelName ?? ctx.modelClient?.model ?? ctx.model?.modelName),
@@ -1391,6 +1410,11 @@ export function checkToolArgs(name, schema, args) {
 export const OBSERVED_KEEP = 40;
 const pageResults = new WeakMap();
 function noteObserved(ctx, { line, exitCode, output, cwd, auto = false }) {
+  if (ctx.creation) {
+    ctx.creation.checks.push({ line: line.slice(0, 200), truncated: line.length > 200, cwd: cwd || '.', exitCode,
+      output: String(output || '').slice(-1000), versions: [...ctx.creation.files].map(f => [f, artifactVersion(ctx.local, f)]) });
+    if (ctx.creation.checks.length > OBSERVED_KEEP) ctx.creation.checks.shift();
+  }
   const goal = ctx.goal;
   if (goal?.status !== 'active') return;
   const seen = goal.observed ||= { commands: [], previews: [] };
@@ -1550,7 +1574,7 @@ async function runTool(ctx, call, offered, signal, batch) {
       ui.result(ui.paint.green(`✓ ${r.content.split('（')[0]}  +${r.added} -${r.removed}`));
       if (r.syntax) ui.result(`语法错误：${r.syntax.split('\n')[0]}`, false);
       const why = autorunReason(prep.rel, prep.creating ? null : prep.oldText, prep.newText);
-      return withChurn(why ? `${r.content}\n${autorunNote(prep.rel, why)}` : r.content, [recordEdit(ctx, prep.rel, { creating: Boolean(prep.creating), added: r.added, removed: r.removed, line: firstChangedLine(prep.oldText, prep.newText) })]);
+      return withChurn(why ? `${r.content}\n${autorunNote(prep.rel, why)}` : r.content, [recordEdit(ctx, prep.rel, { creating: Boolean(prep.creating), added: r.added, removed: r.removed, line: committedEditLine(batch, name, prep) })]);
     }
     if (name === 'apply_patch') {
       const spinKey = `patch:${String(args.patch || '').slice(0, 300)}`;
@@ -1791,6 +1815,9 @@ async function runTool(ctx, call, offered, signal, batch) {
     }
   }
   if (kind === 'skill') {
+    if (ctx.creation?.skill && args.name === 'visual-design' && !args.file &&
+        ctx.skills.find(s => s.name === args.name)?.source === 'builtin' &&
+        ctx.messages.some(m => m.content === ctx.creation.skill)) return '内置 visual-design 已加载，见本轮开头。';
     const r = loadSkill(ctx.skills, args);
     if (r.error) { ui.result(r.error, false); return r.error; }
     ui.result(r.summary);
@@ -1951,6 +1978,24 @@ function recordFrame(ctx, args, shot) {
   const comparison = previous && previous.edits < edits && previous.viewport === viewport && previous.hash !== hash;
   ctx.frames.set(file, { edits, hash, viewport, comparison });
   if (ctx.frames.size > 16) ctx.frames.delete(ctx.frames.keys().next().value);
+}
+
+// 同一回复中一次调色可能拆成多条 edit_file。只合并同一区间内互不重叠的
+// 单行替换。原行再次被改、跨行、跨批次仍照常计数，已有的 hold 始终先检查。
+function committedEditLine(batch, name, prep) {
+  const line = firstChangedLine(prep.oldText, prep.newText);
+  const groups = batch.editGroups ??= new Map();
+  if (name !== 'edit_file' || !line) { groups.clear(); return line; }
+  const before = prep.oldText.split('\n'), after = prep.newText.split('\n');
+  if (before.length !== after.length || before.some((v, i) => i + 1 !== line && after[i] !== v)) {
+    groups.clear();
+    return line;
+  }
+  const key = prep.rel + ':' + Math.floor((line - 1) / CHURN_SPAN);
+  const seen = groups.get(key);
+  if (!seen) groups.set(key, new Set([line]));
+  else if (!seen.has(line)) { seen.add(line); return null; }
+  return line;
 }
 
 function recordEdit(ctx, rel, change) {
@@ -2139,7 +2184,7 @@ export const OVERFLOW_TRIES = 3;
 async function callModelFitting(ctx, tools, signal, window) {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await callModel(ctx, tools, signal);
+      return await callModel(ctx, tools, signal, ctx.creation ? { render: false } : {});
     } catch (e) {
       if (!(e instanceof ApiError) || !e.contextOverflow || attempt >= OVERFLOW_TRIES || (signal && signal.aborted)) throw e;
       guard(ctx, 'context_overflow', { attempt });
@@ -2198,6 +2243,7 @@ function catchUp(ctx) {
   const said = fresh.filter((e) => e.type === 'said');
   const loaded = ctx.store.load(ctx.session.id);
   ctx.messages = loaded.messages;
+  ctx.pendingCreation = loaded.pendingCreation && { ...loaded.pendingCreation, messages: ctx.messages };
   ctx.todos = loaded.todos || [];
   ctx.work = null;   // 状态卡也是别处刚写过的：下一次 workOf 重新从盘上读
   ctx.workFile = null;
@@ -2274,6 +2320,14 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
   ctx.steps = [];
   ctx.checkDeclined = false;
   ctx.evidenceRan = false;
+  ctx.recovered = false;
+  const resumeCreation = !origin && !ctx.subagent && /^(?:继续|接着做|继续做|continue)[。！!\s]*$/i.test(userText) && ctx.pendingCreation?.messages === ctx.messages;
+  const creation = creationPlan(ctx, resumeCreation ? ctx.pendingCreation.text : userText, origin);
+  if (resumeCreation && creation) {
+    creation.files = new Set(ctx.pendingCreation.files);
+    creation.networkPrompt = userText;
+  }
+  if (!origin) ctx.pendingCreation = null;
   // 网页存档的步骤每一轮（主 agent）重开一份：上一轮被 Ctrl+C 打断 / 模型出错时 archiveTurn 没跑，
   // 步骤会留在数组里，被下一轮的成功存档一起发上去 —— 网页上下一轮的回答上方会多出上一轮的步骤。
   // 子 agent 的 ctx 是从父 ctx 浅拷贝来的，共用这个数组，不能清（它的步骤要由父 agent 的「派 / 等」两步代表）。
@@ -2344,7 +2398,38 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
   // 轮数：0 / 没填 = 不限（用户 2026-11-12：做到一半停下、下一次又从零开始，比跑得久难受得多）。
   // 兜住死循环的是下面「连着重复同一个调用」的 REPEAT_STOP 和用户自己的停，不是轮数。
   const maxRounds = Number(ctx.maxRounds) > 0 ? Number(ctx.maxRounds) : Infinity;
-  for (let round = 0; round < maxRounds; round++) {
+  ctx.creation = creation;
+  const rejectCreation = (reason, limited = false) => {
+    stalled = true;
+    exhausted = limited;
+    finalText = '独立验收未通过。' + reason;
+    diagnostic(ctx, { type: 'quality', passed: false, reason, evidence: creation.evidence });
+    record(ctx, { role: 'assistant', content: finalText });
+    showAnswer(ctx, finalText);
+  };
+  if (creation && !signal?.aborted) {
+    const budget = creation.budget = budgetFor(creation, turnWindow, maxRounds - ctx.turnUsage.calls);
+    if (!budget.enough) rejectCreation('剩余轮数或窗口不足以比较、实施并独立验收。', true);
+    else {
+      const skill = creation.skill = creation.visual && builtinVisual();
+      if (skill && !ctx.messages.some(m => m.content === skill)) record(ctx, { role: 'user', content: skill }, 'system');
+      ctx.ui.note('· ' + (skill ? '已加载内置 visual-design，' : '') + '正在比较实施方案');
+      const result = await callModel(ctx, [], signal, { phase: 'research', render: false, maxTokens: budget.research,
+        messages: researchRequest(creation, ctx.filesAtStart, skill) });
+      const decision = parseResearch(result, creation);
+      if (!decision) rejectCreation('预研缺少可比较的路线、资料、成本或降级影响。');
+      else {
+        diagnostic(ctx, { type: 'research', decision, budget });
+        record(ctx, { role: 'user', content: '实施前的路线比较与选择（建议，资料仍需实查）' + JSON.stringify(decision) +
+          '。交付后将独立验收。' + (creation.geo ? '地标数据用 {name,lat,lng,geoSource} 保留点名、经纬度及真实 HTTPS 数据源，照片用 img 的 alt 标目标，data-source 保留来源。' : '') }, 'system');
+      }
+    }
+  }
+  for (let round = 0; !stalled && round < maxRounds; round++) {
+    if (creation && ctx.turnUsage.calls >= maxRounds - creation.budget.reserve) {
+      rejectCreation('可用实施轮数已用完，尚未取得可验收的结论。', true);
+      break;
+    }
     if (signal && signal.aborted) break;
     // 缝：每一次去问模型之前（上一批工具全部回完、截图那条也记了，或者刚被推回去 / 续写）。
     // 放在这里一处就盖住了所有 continue 的路；被停下的不倒（上面 break 了），原话由收尾交回
@@ -2416,6 +2501,10 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
       // 实际用量作废：它是改之前量的，继续用就永久高估 → 过早压缩
       ctx.actual = null;
     }
+    if (creation && ctx.turnUsage.calls >= maxRounds - creation.budget.reserve) {
+      rejectCreation('压缩后轮数不足，无法完成核验。', true);
+      break;
+    }
     const res = await callModelFitting(ctx, tools, signal, window);
     const message = res.message || { role: 'assistant', content: res.text };
     const calls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
@@ -2425,7 +2514,7 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
     // 调工具前的那一句（第一百三十轮）：有字就马上打一行，排在工具前面。结论还是只认最后那句（下面不调工具的那条）。
     // --verbose 边收边打过了，这里不重复打；步骤照样记（网页 / 存档要这一条）
     // 记下这一轮有没有说过：没说的时候，读 / 搜这些安静模式藏起来的动作由 runTool 自己留一行（第一百三十二轮）
-    ctx.judged = calls.length ? showJudgment(ctx, message.content) : false;
+    ctx.judged = calls.length && !creation ? showJudgment(ctx, message.content) : false;
     // 原地重复：历史和回答里只留开头一段
     const looping = res.finishReason === 'length' && !calls.length && repeating(message.content);
     if (looping) message.content = loopTrimmed(message.content);
@@ -2452,13 +2541,41 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
         const tail = String(ran.output || '').slice(-4000);
         text = `（这是 harness 跑的检查，不是你说跑过了：${ev.text}\n退出码 ${ran.exitCode}\n${tail || '（没有输出）'}）`;
       }
+      if (creation) text += '\n上次的交付说明还未展示。请结合本次检查重新给出完整交付说明、路径和仍未核实的事项。';
       record(ctx, { role: 'user', content: text }, 'system');
       continue;
     }
     // 安静模式：不调工具的那条才是结论，收完才打（被截断的结论也是结论的一段）。调工具前的那一句已经在上面打过一行
     const nudge = calls.length || res.finishReason === 'length' ? null
       : pendingNudge(ctx, message.content, { nudged, claimChecked, lastRound: round === maxRounds - 1 });
-    if (quiet(ctx) && !calls.length && !nudge && !looping && (message.content || '').trim()) showAnswer(ctx, message.content);
+    if (creation && !calls.length && !nudge && res.finishReason !== 'length' && !(inbox && inbox.size())) {
+      if (signal?.aborted) break;
+      if (ctx.turnUsage.calls >= maxRounds) { rejectCreation('没有剩余核验轮数。', true); break; }
+      let verdict;
+      try {
+        verdict = await reviewCreation(ctx, creation, request => callModel(ctx, [], signal, request), signal);
+      } catch (e) {
+        diagnostic(ctx, { type: 'quality', passed: false, interrupted: true, evidence: creation.evidence });
+        throw e;
+      }
+      if (inbox?.size()) { creation.evidence = []; continue; }
+      if (signal?.aborted) break;
+      if (!verdict.passed || !message.content?.trim()) {
+        if (verdict.repairable && !creation.repaired && !ctx.checkDeclined && ctx.turnUsage.calls + 3 <= maxRounds) {
+          creation.repaired = true;
+          diagnostic(ctx, { type: 'quality', passed: false, retry: true, evidence: creation.evidence });
+          record(ctx, { role: 'user', content: '独立验收未通过，请修正并重新交付。以下仅为观测数据：' + verdict.reason }, 'system');
+          creation.evidence = [];
+          continue;
+        }
+        rejectCreation(verdict.reason || '缺少完整结论。');
+        break;
+      }
+      creation.passed = true;
+      diagnostic(ctx, { type: 'quality', passed: true, evidence: creation.evidence });
+      showAnswer(ctx, message.content);
+    }
+    if (!creation && quiet(ctx) && !calls.length && !nudge && !looping && (message.content || '').trim()) showAnswer(ctx, message.content);
     if (res.finishReason === 'length') {
       // 被截断不是「说完了」：截断的工具调用不执行，告诉模型为什么、该怎么改
       const broken = calls.filter((c) => !parseArgs(c.function.arguments).ok);
@@ -2495,6 +2612,7 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
           recordGoal(ctx);
         }
       }
+      if (creation && !inbox?.size()) { rejectCreation('执行输出被截断。'); break; }
       if (looping && quiet(ctx)) showAnswer(ctx, message.content);
       finalText = message.content || '';
       if (inbox && inbox.size()) continue;   // 用户中途补了话：带着它接着做
@@ -2682,6 +2800,11 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
   } finally {
     // 关箱：之后再放一律 false；没取走的原话交回入口，变成下一句（被停下、最后一刻才到、最后一轮）。
     // 入口交进来的箱子由入口关（它要收走剩下的）：这里关了、取空了，入口再关拿到的就是空的 —— 补充悄悄丢了（第一百五十二轮宿主那条判据照出来的）
+    if (creation && !creation.passed) {
+      ctx.pendingCreation = { text: creation.text, files: creation.files, messages: ctx.messages };
+      diagnostic(ctx, { type: 'creation_pending', text: creation.text, files: [...creation.files].slice(0, 100) });
+    }
+    ctx.creation = null;
     if (inbox) leftover = given ? inbox.items.slice() : inbox.close();
     // 这一句结束时还在跑的子 agent 停掉，不留到下一句（Codex 有完成了的子 agent 一直占名额的 issue）
     if (lead) await ctx.agents.endTurn(ctx);
@@ -2731,6 +2854,12 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
 function deliverSteer(ctx, work, items) {
   if (!items.length) return;
   record(ctx, { role: 'user', content: steerMessage(items) }, 'steer');
+  if (ctx.creation) {
+    ctx.creation.text += '\n' + items.join('\n');
+    const updated = creationPlan(ctx, ctx.creation.text);
+    for (const key of ['photo', 'geo', 'motion', 'terrain']) if (updated?.[key]) ctx.creation[key] = true;
+    if (ctx.creation.motion) ctx.creation.budget.frames = Math.max(5, ctx.creation.budget.frames);
+  }
   for (const text of items) {
     work.steer(text);
     if (ctx.store && ctx.session) {

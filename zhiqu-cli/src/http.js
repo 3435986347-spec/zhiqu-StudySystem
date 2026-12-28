@@ -13,6 +13,7 @@
 // 连 node:http 也不能用 ESM 的 import：`import http from 'node:http'` 会把 tls 一起拉进来（ESM 包装内置模块时
 // 读遍了所有导出，触发了某个懒加载的 getter），CommonJS 的 require 不会 —— 所以两个都走 createRequire。
 // 判据 FastStartupTest 钉着「只加载 zhiqu 的模块不许加载 tls」。
+import { monotonic } from './clock.js';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -133,24 +134,59 @@ export function request(url, { method, headers, body, signal, timeoutMs = 30_000
  * idleTimeoutMs：两块数据之间最多等多久 —— 服务器的心跳（SSE 注释行）也算数据，所以慢模型不会被误杀，
  * 真正断掉的连接也不会让命令行永远挂着。
  */
-export function openStream(url, { method = 'POST', headers, body, signal, idleTimeoutMs = 240_000, connectTimeoutMs = 30_000 } = {}) {
+export function openStream(url, { method = 'POST', headers, body, signal, idleTimeoutMs = 240_000, connectTimeoutMs = 30_000,
+  timing, firstTimeoutMs = 90_000 } = {}) {
   return new Promise((resolve, reject) => {
+    const start = monotonic();
     const req = open(url, { method, headers, body, signal });
+    let timer, response;
     const budget = connectTimeoutMs + uploadAllowanceMs(body);
-    let timer = setTimeout(() => req.destroy(Object.assign(new Error(`服务器 ${Math.round(budget / 1000)} 秒没有回应`), { code: 'NO_RESPONSE' })), budget);
+    const elapsed = () => Math.round(monotonic() - start);
+    const arm = (phase, ms) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (timing) timing.timeoutPhase = phase;
+        const label = { upload: '上传或连接', first: '等待首输出', stream: '流中停顿' }[phase];
+        const code = phase === 'stream' ? 'IDLE_TIMEOUT' : 'NO_RESPONSE';
+        const message = timing ? label + '超时（' + Math.round(ms / 1000) + ' 秒）' :
+          phase === 'stream' ? Math.round(ms / 1000) + ' 秒没有收到任何数据' : '服务器 ' + Math.round(ms / 1000) + ' 秒没有回应';
+        (response || req).destroy(Object.assign(new Error(message), { code }));
+      }, ms);
+    };
+    arm('upload', budget);
+    // finish 是本机写入套接字完成，不保证对端已收到。响应头与 SSE 心跳都不延长首输出期限。
+    if (timing) {
+      timing.uploadLimitMs = budget;
+      timing.firstLimitMs = Math.min(180_000, Math.max(1, firstTimeoutMs));
+      req.once('finish', () => {
+        timing.uploadMs = elapsed();
+        if (!response) arm('first', timing.firstLimitMs);
+      });
+    }
     req.on('error', (e) => { clearTimeout(timer); reject(wrap(e)); });
     req.on('response', (res) => {
-      clearTimeout(timer);
+      response = res;
+      if (timing) {
+        timing.headersMs = elapsed();
+        if (timing.uploadMs == null) arm('first', timing.firstLimitMs);
+      } else arm('stream', idleTimeoutMs);
+      // 保留传输空闲保护，心跳只会刷新它，不会重置首个模型事件的硬期限。
+      if (timing) res.setTimeout(idleTimeoutMs, () => {
+        timing.timeoutPhase = timing.firstMs == null ? 'first' : 'stream';
+        res.destroy(Object.assign(new Error(Math.round(idleTimeoutMs / 1000) + ' 秒没有收到任何数据'), { code: 'IDLE_TIMEOUT' }));
+      });
       res.setEncoding('utf8');
-      const arm = () => {
-        clearTimeout(timer);
-        timer = setTimeout(() => res.destroy(Object.assign(new Error(`${Math.round(idleTimeoutMs / 1000)} 秒没有收到任何数据`), { code: 'IDLE_TIMEOUT' })), idleTimeoutMs);
+      const progress = (name, data) => {
+        if (res.readableEnded || res.destroyed || !timing || !(['delta', 'reasoning'].includes(name) && data?.text || name === 'tool_call' && data?.name ||
+          name === 'tool_progress' && data?.chars > 0 || name === 'done')) return;
+        timing.firstMs ??= elapsed() - (timing.uploadMs || 0);
+        timing.lastMs = elapsed();
+        arm('stream', idleTimeoutMs);
       };
-      arm();
       async function* chunks() {
         try {
           for await (const chunk of res) {
-            arm();
+            if (!timing) arm('stream', idleTimeoutMs);
             yield chunk;
           }
         } catch (e) {
@@ -159,12 +195,14 @@ export function openStream(url, { method = 'POST', headers, body, signal, idleTi
           clearTimeout(timer);
         }
       }
-      resolve({ status: res.statusCode, headers: res.headers, body: chunks(), readAll: async () => { let s = ''; for await (const c of res) s += c; clearTimeout(timer); return s; } });
+      resolve({ status: res.statusCode, headers: res.headers, body: chunks(), progress,
+        readAll: async () => { let s = ''; for await (const c of chunks()) s += c; return s; } });
     });
   });
 }
 
 export const sleep = (ms, signal) => new Promise((resolve, reject) => {
+  if (signal?.aborted) { reject(abortError(signal)); return; }
   if (!signal) { setTimeout(resolve, ms); return; }
   const onAbort = () => { clearTimeout(t); reject(abortError(signal)); };
   const t = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, ms);

@@ -154,7 +154,7 @@ export class DirectModel {
   }
 
   /** 和 Api.stream 一个签名：body 里的 modelId 不用，模型名来自配置 */
-  async stream(body, onEvent, { signal } = {}) {
+  async stream(body, onEvent, { signal, timing = {}, firstTimeoutMs, idleTimeoutMs } = {}) {
     const host = hostOf(this.url);
     const started = this.cacheMode;
     // 这家不收思考参数就记住，下次直接不发（和网关 noReasoning 同一条路）。缓存标记的退档另算。
@@ -164,7 +164,7 @@ export class DirectModel {
       let payload;
       try {
         payload = this.payload(body, mode, dropReasoning);
-        res = await openStream(this.url, { headers: this.headers(), body: JSON.stringify(payload), signal });
+        res = await openStream(this.url, { headers: this.headers(), body: JSON.stringify(payload), signal, timing, firstTimeoutMs, idleTimeoutMs });
       } catch (e) {
         if (e && e.name === 'AbortError') throw e;
         // 和 Api.networkError 一个口径：连不上/断了可以重来，地址写错（ECONNREFUSED）也照实说
@@ -197,7 +197,7 @@ export class DirectModel {
     // 收到过实质内容之后再断，就不能自动重来了（会重复输出、工具调用可能重复）
     let substantive = false;
     const limit = body.maxTokens || this.maxTokens;
-    const emit = (name, data) => { if (name !== 'start') substantive = true; onEvent(name, data); };
+    const emit = (name, data) => { if (name !== 'start') substantive = true; res.progress(name, data); onEvent(name, data); };
     try {
       if (this.protocol === 'anthropic') return await readAnthropic(res, emit, limit, this.model);
       if (this.protocol === 'responses') return await readResponses(res, emit, limit, this.model);
@@ -207,7 +207,7 @@ export class DirectModel {
       // 流里的错误（Anthropic 的 error 事件、OpenAI 兼容的 {"error": …}）：出过字就不能重来
       if (e instanceof ApiError) { if (substantive) e.beforeOutput = false; throw e; }
       // 还没出字就断了，重来是安全的（第一百九十九轮；原来一律不重试）
-      throw new ApiError(`回复中断了：和 ${host} 的连接断了（${e.code || e.message}）`, { retryable: !substantive, beforeOutput: !substantive });
+      throw new ApiError(timing.timeoutPhase ? e.message : `回复中断了：和 ${host} 的连接断了（${e.code || e.message}）`, { retryable: !substantive, beforeOutput: !substantive });
     }
   }
 }

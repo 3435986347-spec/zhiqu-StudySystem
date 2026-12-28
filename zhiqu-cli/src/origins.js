@@ -9,6 +9,6 @@ export const SUMMARY_PREFIX = '【之前对话的摘要';
 export function generatedOrigin(text) {
   const s = String(text || '');
   if (LEGACY_GOAL.test(s)) return 'goal';
-  if (LEGACY_SYSTEM.test(s) || s.startsWith(SUMMARY_PREFIX)) return 'system';
+  if (/^(?:【skill：visual-design】|实施前的路线比较与选择|独立验收未通过，请修正)/.test(s) || LEGACY_SYSTEM.test(s) || s.startsWith(SUMMARY_PREFIX)) return 'system';
   return null;
 }

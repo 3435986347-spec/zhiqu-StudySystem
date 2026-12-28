@@ -157,3 +157,16 @@ test('用量缺失时，调用总数包含失败和重试，取消中的读不�
     fs.existsSync(cancelled.root + '/no.txt'), batch?.calls, batch?.cancelled],
   [2, [[1, null], [2, null]], null, false, 1, true]);
 });
+
+test('同一批独立的单行调色只计一次改动，重复改同一行仍拦截', async () => {
+  const path = 'scene.js';
+  const edit = (old_string,new_string) => ({name:'edit_file',args:{path,old_string,new_string}});
+  const colors = ['sun','fog','sky','rim','soil','wheel'];
+  const ctx = makeCtx([single('read_file',{path}),
+    {calls:colors.map(k=>edit(k+'=0',k+'=1'))},
+    {calls:[edit('sun=1','sun=2'),edit('sun=2','sun=3'),edit('sun=3','sun=4')]},{text:'完成'}]);
+  write(ctx.root,path,colors.map(k=>k+'=0').join('\n'));
+  await runTurn(ctx,'调色');
+  assert.equal(fs.readFileSync(ctx.root+'/'+path,'utf8').trim(),colors.map(k=>k==='sun'?'sun=3':k+'=1').join('\n'));
+  assert.equal(kinds(ctx).filter(k=>k==='churn_block').length,1);
+});

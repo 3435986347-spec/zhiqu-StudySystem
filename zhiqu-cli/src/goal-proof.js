@@ -80,6 +80,7 @@ export function relevantPages(goal, pages) {
 
 export function changedArtifact(ctx, raw) {
   ctx.changedFiles.add(raw);
+  if (ctx.creation) { ctx.creation.files.add(normalize(raw)); ctx.creation.checks.length = 0; }
   const goal = ctx.goal;
   if (goal?.status !== 'active') return;
   const file = normalize(raw);

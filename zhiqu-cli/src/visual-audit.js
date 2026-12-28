@@ -1,0 +1,250 @@
+// 在独立临时浏览器中测量。页面不能通过改写 JS 内置函数伪造截图或几何结果。
+import { randomInt } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import { PreviewSession, isWebKitHelper, serveDir, decodePng, encodePng, analyzePng, pixelDiff, pixelShimmer, forContext } from './tools/preview.js';
+
+function measure(withPhotos) {
+  const items = [...document.querySelectorAll('h1,h2,button,input,nav a,canvas,img,[role=button]')];
+  const photos = [];
+  let covered = 0, canvasCovered = 0;
+  for (const element of items.slice(0, 200)) {
+    const { x, y, width: w, height: h } = element.getBoundingClientRect();
+    if (!w || !h || getComputedStyle(element).visibility === 'hidden' || x >= innerWidth || y >= innerHeight || x+w <= 0 || y+h <= 0) continue;
+    // 窄屏的侧栏可能遮住接近半幅 3D 场景，却刚好避开中心点。
+    if (element.tagName === 'CANVAS' && innerWidth < 600 && w >= innerWidth * .8 && h >= innerHeight * .65) {
+      let blocked = 0, sampled = 0;
+      for (let row = 0; row < 8; row++) for (let col = 0; col < 10; col++) {
+        const stack = document.elementsFromPoint(x + w*(col+.5)/10, y + h*(row+.5)/8);
+        const depth = stack.indexOf(element);
+        if (depth < 0) continue;
+        sampled++;
+        if (depth > 0) blocked++;
+      }
+      if (sampled >= 40) canvasCovered = Math.max(canvasCovered, blocked / sampled);
+    }
+    // 指针穿透的标题、图层不参与命中测试，由截图评审判断是否可见。
+    const hit = getComputedStyle(element).pointerEvents === 'none' ? null :
+      document.elementFromPoint(x + w/2, y + h/2);
+    if (hit && !element.contains(hit) && !hit.contains(element)) { covered++; continue; }
+    if (!withPhotos || photos.length >= 32 || element.tagName !== 'IMG' || w < 64 || h < 48) continue;
+    const url = new URL(element.currentSrc || element.src, location.href);
+    const citation = element.dataset.source || element.closest('figure')?.querySelector('a[href]')?.href ||
+      element.closest('article,section,[role=tabpanel],.detail-view,#detail-view')?.querySelector('.d-source a[href],.source a[href],a[rel=license]')?.href;
+    let source = url.origin === location.origin ? url.pathname :
+      url.protocol === 'https:' ? url.origin + url.pathname : url.protocol;
+    if (citation) {
+      try {
+        const ref = new URL(citation);
+        if (ref.protocol === 'https:') source = ref.origin + ref.pathname;
+      } catch { /* 无效出处 */ }
+    }
+    const target = element.closest('figure')?.querySelector('figcaption')?.innerText || element.alt;
+    if (!element.complete || !element.naturalWidth || !target) continue;
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 200;
+    const ctx = canvas.getContext('2d');
+    const scale = Math.min(320 / element.naturalWidth, 200 / element.naturalHeight);
+    const width = Math.round(scale * element.naturalWidth), height = Math.round(scale * element.naturalHeight);
+    try {
+      ctx.drawImage(element, (320 - width)/2, (200 - height)/2, width, height);
+      photos.push({ source: source.slice(0, 240), target: target.slice(0, 100), pixels: canvas.toDataURL().split(',')[1] });
+    } catch { /* 跨域图等不可读取的图片不作为证据 */ }
+  }
+  return { covered, canvasCovered, overflow: document.documentElement.scrollWidth - innerWidth, photos,
+    width: innerWidth, height: innerHeight, path: location.href };
+}
+
+export function imagePart(png) {
+  const shot = forContext({ mediaType: 'image/png', bytes: png.length, base64: png.toString('base64') });
+  if (shot.error) throw new Error(shot.error);
+  return { type: 'image_url', image_url: { url: 'data:' + shot.mediaType + ';base64,' + shot.base64 } };
+}
+
+// 文本端点可能静默丢弃图片。附一张无文字的随机色条，不把答案写进请求。
+export function visionProbe() {
+  const colors = ['red', 'green', 'blue'];
+  const sequence = Array.from({ length: 8 }, () => randomInt(3));
+  const height = 64, width = height * sequence.length;
+  const data = Buffer.alloc(width * height * 3);
+  for (let i = 0; i < width * height; i++) if (i % height < height - 4) data[i * 3 + sequence[Math.floor(i % width / height)]] = 255;
+  return { image: imagePart(encodePng({ data, channels: 3, width, height })), colors: sequence.map(i => colors[i]) };
+}
+
+export function motionRisk(images, times) {
+  if (images.length < 5 || times.length !== images.length || times.some((ms, i) => i && ms - times[i-1] < 80)) return { issue: '未取得真实连续帧' };
+  const deltas = images.slice(1).map((image, i) => pixelDiff(image, images[i]).share);
+  const shimmer = pixelShimmer(images, 18).share;
+  const issue = Math.max(...deltas) < 0.0002 ? '静帧' : shimmer > 0.08 ? '闪烁风险' : null;
+  return { times, deltas, shimmer, issue };
+}
+
+// 只允许本地预览中的明确导览按钮，不接受模型给出的脚本、选择器、URL 或点击位置。
+function tourControl(kind) {
+  const pattern = kind === 'replay' ? /^(?:(?:开始|播放|启动|重新)?(?:任务|场景|动画)?回放|(?:play)?(?:mission)?replay)$/i :
+    kind === 'next' ? /^(?:下一站|下一个景点|下一景点|下一处)$/ :
+    /^(?:开始|播放|启动|开启)?(?:自动)?(?:导览|游览|播放|漫游)$/;
+  for (const button of document.querySelectorAll('button,[role="button"]')) {
+    if (button.disabled || button.closest('form,a,[role="tab"],[role="tablist"]')) continue;
+    const labels = [button.innerText, button.title, button.getAttribute('aria-label')];
+    if (!labels.some(s => s && pattern.test(s.replace(/[▶▷⏵→›>\s]/g, '')))) continue;
+    const r = button.getBoundingClientRect();
+    const x = r.left + r.width/2, y = r.top + r.height/2;
+    if (button.contains(document.elementFromPoint(x, y))) return { x, y };
+  }
+  return null;
+}
+
+async function collectPhotos(browser, read, dom, plan, signal, issues) {
+  const photos = [];
+  const used = new Set();
+  let current = dom;
+  let previous;
+  const many = /每|逐站|各站|全部/.test(plan.text);
+  for (let step = 0; step < (many ? 32 : 1); step++) {
+    signal?.throwIfAborted();
+    const group = current.photos.map(p => p.target + p.source).join('\n');
+    if (group && used.has(group)) break;
+    if (group) used.add(group);
+    for (const { target, source, pixels } of current.photos) {
+      if (!pixels || !target || !source || source.endsWith(':')) continue;
+      if (photos.some(p => p.target === target && p.source === source)) continue;
+      if (photos.length >= 32) { issues.push('照片超过本次核验上限'); break; }
+      const frame = decodePng(Buffer.from(pixels, 'base64'));
+      if (frame?.width === 320 && frame.height === 200) photos.push({ target, source, frame });
+    }
+    if (!many) break;
+    const next = await read(tourControl, 'next');
+    if (!next || (previous === '' && !group)) break;
+    previous = group;
+    await browser.actOnce({ type: 'click', ...next });
+    await delay(210, undefined, { signal });
+    current = await read(measure, true);
+  }
+  if (!photos.length) issues.push('照片目标、出处或实际图片不足');
+  return photos;
+}
+
+// 每张表至多十二张图片，索引、目标和来源保留在文字材料中。
+export function photoSheets(photos) {
+  const sheets = [];
+  for (let i = 0; i < photos.length; i += 12) {
+    const batch = photos.slice(i, i + 12);
+    const cols = Math.min(3, batch.length);
+    const width = 324 * cols, height = 204 * Math.ceil(batch.length / cols);
+    const data = Buffer.alloc(3 * width * height, 32);
+    batch.forEach(({ frame }, index) => {
+      for (let y = 0; y < 200; y++) for (let x = 0; x < 320; x++) {
+        const offset = ((Math.floor(index / cols) * 204 + y) * width + (index % cols) * 324 + x) * 3;
+        const pos = (y * 320 + x) * frame.channels;
+        for (let k = 0; k < 3; k++) data[offset + k] = frame.data[pos + k];
+      }
+    });
+    sheets.push(imagePart(encodePng({ width, height, data, channels: 3 })));
+  }
+  return sheets;
+}
+
+async function capture(local, file, width, height, plan, signal) {
+  const browser = new PreviewSession({ chrome: local.chrome, root: local.root });
+  const stop = () => browser.killBrowser().catch(() => {});
+  signal?.addEventListener('abort', stop, { once: true });
+  try {
+    signal?.throwIfAborted();
+    await browser.ensure(width, height);
+    browser.site = await serveDir(local.root);
+    const { url } = await browser.pageUrl(file);
+    const cdp = browser.cdp;
+    const origin = new URL(url).origin;
+    const resources = new Set();
+    let errors = 0;
+    cdp.on('Runtime.exceptionThrown', () => errors++);
+    cdp.on('Fetch.requestPaused', event => {
+      const { requestId, request } = event;
+      let dest;
+      try { dest = new URL(request.url); decodeURIComponent(dest.pathname); }
+      catch { cdp.call('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }).catch(() => {}); return; }
+      const allow = dest.origin === origin && request.method === 'GET';
+      if (allow) resources.add(decodeURIComponent(dest.pathname.slice(1)));
+      cdp.call(allow ? 'Fetch.continueRequest' : 'Fetch.failRequest', allow ? { requestId } : { requestId, errorReason: 'BlockedByClient' }).catch(() => {});
+    });
+    await cdp.call('Fetch.enable');
+    signal?.throwIfAborted();
+    const loaded = cdp.once('Page.loadEventFired', 8000);
+    await cdp.call('Page.navigate', { url });
+    if (!await loaded) throw new Error('页面加载超时');
+    await delay(450, undefined, { signal });
+    const frame = (await cdp.call('Page.getFrameTree')).frameTree.frame;
+    if (frame.url !== url) throw new Error('页面已跳转');
+    const { executionContextId } = await cdp.call('Page.createIsolatedWorld', { frameId: frame.id });
+    const read = async (fn, arg) => {
+      const { result, exceptionDetails } = await cdp.call('Runtime.evaluate', { contextId: executionContextId,
+        returnByValue: true, expression: '(' + fn.toString() + ')(' + JSON.stringify(arg) + ')' }, 4000);
+      if (exceptionDetails) throw new Error('浏览器采样失败');
+      return result.value;
+    };
+    // 页面 load 后 WebGL 仍可能在初始化，避免核验加载遮罩或点击禁用按钮。
+    const loading = () => [...document.querySelectorAll('#loading,#loader,.loading-overlay,[role=progressbar],[aria-busy=true]')]
+      .some(el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden' &&
+        Number(getComputedStyle(el).opacity) > .05 && (el.id || el.getAttribute('aria-busy') === 'true' || /加载|loading/i.test(el.innerText)));
+    const deadline = performance.now() + 5000;
+    while (performance.now() < deadline && await read(loading)) await delay(200, undefined, { signal });
+    const dom = await read(measure, plan.photo && width > 600);
+    if (dom.path !== url || dom.width !== width || dom.height !== height) throw new Error('视口或页面不符');
+    const tour = /自动导览|自动播放|自动游览/.test(plan.text);
+    const replay = !tour && /回放|replay/i.test(plan.text);
+    const trigger = tour || replay ? await read(tourControl, replay ? 'replay' : 'play') : null;
+    const times = [], frames = [];
+    let png, lastFrame;
+    for (let i = 0; i < plan.budget.frames + Number(Boolean(trigger)); i++) {
+      if (i === 1 && trigger) await browser.actOnce({ type: 'click', ...trigger });
+      if (i) await delay(120 + i * 9, undefined, { signal });
+      const shot = await cdp.call('Page.captureScreenshot', { format: 'png' }, 4000);
+      times.push(Math.round(performance.now()));
+      const buf = Buffer.from(shot.data, 'base64');
+      const image = decodePng(buf);
+      if (image?.width !== width || image?.height !== height) throw new Error('截图尺寸不符');
+      frames.push(image);
+      png ||= buf;
+      if (trigger && i) lastFrame = buf;
+    }
+    const last = (await cdp.call('Page.getFrameTree')).frameTree.frame;
+    if (last.url !== url || last.loaderId !== frame.loaderId) throw new Error('采样期间页面已更换');
+    const issues = [];
+    if (replay && !trigger) issues.push('未能确认回放控件');
+    if (dom.canvasCovered >= .4) issues.push('窄屏画布遮挡约 ' + Math.round(dom.canvasCovered * 100) + '%');
+    if (tour && !trigger) issues.push('未能确认导览播放控件');
+    if (analyzePng(png).share > 0.997) issues.push('空白或近单色');
+    if (dom.overflow > 2) issues.push('横向溢出');
+    if (dom.covered) issues.push('首屏遮挡风险');
+    if (errors) issues.push('页面运行错误');
+    const motion = plan.motion ? motionRisk(trigger ? frames.slice(1) : frames, trigger ? times.slice(1) : times) : null;
+    if (motion?.issue) issues.push(motion.issue);
+    const photos = plan.photo && width > 600
+      ? await collectPhotos(browser, read, trigger ? await read(measure, true) : dom, plan, signal, issues) : [];
+    return { image: imagePart(png), action: lastFrame && imagePart(lastFrame), photos, resources, observation: { width, height, file, issues, motion, trigger, canvasCovered: dom.canvasCovered, shot: local.saveShot(png) } };
+  } finally {
+    signal?.removeEventListener('abort', stop);
+    await browser.close();
+  }
+}
+
+export async function visualAudit(local, file, plan, signal) {
+  const images = [], actions = [], photos = [], resources = new Set();
+  for (const [label, width, height] of [['桌面', 1280, 800], ['窄屏', 390, 844]]) {
+    signal?.throwIfAborted();
+    try {
+      if (!local.chrome || isWebKitHelper(local.chrome)) throw new Error('缺少 Chromium');
+      const view = await capture(local, file, width, height, plan, signal);
+      images.push(view.image);
+      if (view.action) actions.push(view.action);
+      photos.push(...view.photos);
+      for (const resource of view.resources) resources.add(resource);
+      plan.evidence.push({ label, grade: view.observation.issues.length ? 'conflict' : 'observed', ...view.observation });
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      plan.evidence.push({ label, grade: 'unknown', file, issues: ['无法检查首屏或动态画面'] });
+    }
+  }
+  return { images, actions, photos, resources };
+}

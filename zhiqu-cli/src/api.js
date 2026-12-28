@@ -167,11 +167,11 @@ export class Api {
    * 流式：逐个事件回调 onEvent(name, data)。服务器发 error 事件就抛（带上它说的 retryable）。
    * 抛出的 ApiError.beforeOutput 表示「出错之前还没收到任何实质内容」—— 调用方据此决定能不能安全重来。
    */
-  async stream(pathname, body, onEvent, { signal, idleTimeoutMs } = {}) {
+  async stream(pathname, body, onEvent, { signal, idleTimeoutMs, firstTimeoutMs, timing = {} } = {}) {
     let res;
     try {
       res = await openStream(this.server + pathname, {
-        headers: this.headers(true, 'text/event-stream'), body: JSON.stringify(body), signal, idleTimeoutMs,
+        headers: this.headers(true, 'text/event-stream'), body: JSON.stringify(body), signal, idleTimeoutMs, firstTimeoutMs, timing,
       });
     } catch (e) {
       throw this.networkError(e);
@@ -197,6 +197,7 @@ export class Api {
       // 只有用户看得见的输出才算「已经出过字」：思考过程终端上不显示（quiet 模式），
       // 把它算成已出字 = 断线后一次都不重试，用户一个字都没看到（第二百八十四轮）。
       if (name !== 'start' && name !== 'reasoning') substantive = true;
+      res.progress(name, data);
       onEvent(name, data);
     });
     try {
@@ -210,7 +211,7 @@ export class Api {
       const err = this.networkError(e);
       // 断的是和<b>我们的服务器</b>之间的连接（服务器在重启、网络断了），不是模型 —— 原来说「模型的回复中途断开了」，
       // 用户会去查模型配置（第二十二轮：回答到一半 kill -9 服务器实测）
-      err.message = e.code === 'IDLE_TIMEOUT'
+      err.message = timing.timeoutPhase ? e.message : e.code === 'IDLE_TIMEOUT'
         ? `回复中断了：${e.message}（服务器 ${this.server} 或网络卡住了）`
         : `回复中途断开了：和服务器 ${this.server} 的连接断了（${e.code || e.message}）—— 服务器可能在重启，或者网络断了；等一下再说一次就好`;
       err.beforeOutput = !substantive;

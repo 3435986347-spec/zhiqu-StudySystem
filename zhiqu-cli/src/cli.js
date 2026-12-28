@@ -543,6 +543,7 @@ export function resumeInto(ctx, id) {
   const loaded = ctx.store.load(id);
   ctx.session = loaded.meta;
   ctx.messages = loaded.messages;
+  ctx.pendingCreation = loaded.pendingCreation && { ...loaded.pendingCreation, messages: ctx.messages };
   if (loaded.mode && MODES.includes(loaded.mode)) ctx.mode = loaded.mode;
   selectGoal(ctx, loaded.goal);
   ctx.todos = loaded.todos || [];
@@ -651,7 +652,7 @@ async function runAgent(cwd, flags) {
   // 连的是本机 47615、它却没在跑：Mac 上的桌面应用不再带后端，说清楚、给出换到网站的命令（见 desktop.js）
   if (api && await ensureLocalServer({ api, server: settings.server, ui, source: settings.serverSource }) === 'failed') return 1;
   const ctx = {
-    ui, api, root, settings, mode: modeFlag || settings.mode, effort: settings.effort, maxRounds: settings.maxRounds, verbose: settings.showThinking,
+    ui, api, root, settings, allowGeoLookup: flags.sandboxNetwork === 'on', mode: modeFlag || settings.mode, effort: settings.effort, maxRounds: settings.maxRounds, verbose: settings.showThinking,
     // 直连供应商：agent 那一层有它就走它，没有就走 api（见 agent.callModelOnce）
     modelClient: settings.direct ? new DirectModel(settings.direct) : null,
     local: new LocalTools({ root, extensions: settings.extensions, commands: settings.allowedCommands, execTimeoutMs: settings.execTimeoutMs,
@@ -808,7 +809,7 @@ async function oneShot(ctx, prompt) {
   try {
     const result = await runTurn(ctx, prompt, { signal: controller.signal });
     archiveTurn(ctx, prompt, result);
-    return 0;
+    return controller.signal.aborted ? 1 : result.exhausted ? 3 : result.stalled ? 2 : 0;
   } catch (e) {
     ctx.ui.error(e.message);
     return 1;

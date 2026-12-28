@@ -406,6 +406,7 @@ export class SessionStore {
     // 和应用对过账的位置（第一百四十五轮）：最后一次 sync 记的 Notebook 消息号，和那之后这份记录里人说过的话（按顺序）
     let sync = null;
     let said = [];
+    let pendingCreation;
     eachLine(this.file(id), (line) => {
       if (!line.trim()) return;
       let e;
@@ -421,16 +422,20 @@ export class SessionStore {
       else if (e.type === 'mode' && e.mode) mode = e.mode;
       else if (e.type === 'goal') goal = e.goal || null;
       else if (e.type === 'todos' && Array.isArray(e.todos)) todos = e.todos;
+      else if (e.type === 'creation_pending' && typeof e.text === 'string' && Array.isArray(e.files)) {
+        pendingCreation = { text: e.text, files: e.files.filter(f => typeof f === 'string').slice(0, 100) };
+      }
       else if (e.type === 'sync') { sync = Number.isSafeInteger(e.upto) ? e.upto : null; said = []; }
       // 人说的一句：said 行是原话（runTurn 记在那条消息后面）；没有 said 行的老记录（第一百四十五轮以前）退回用那条消息本身
       else if (e.type === 'said' && typeof e.text === 'string') {
+        pendingCreation = null;
         if (said.length && said[said.length - 1].pending) said[said.length - 1] = { text: e.text };
         else said.push({ text: e.text });
       }
     });
     // 图只给最后留下来的那几条换回去（中间被压缩掉的不用读）
     this.mark(id);   // 读到这里为止：之后变长的是别人写的
-    return { meta, messages: dropDanglingToolCalls(messages).map((m) => this.hydrate(id, m)), mode, goal, todos, broken, sync, said: said.map((x) => x.text) };
+    return { meta, ...(pendingCreation && { pendingCreation }), messages: dropDanglingToolCalls(messages).map((m) => this.hydrate(id, m)), mode, goal, todos, broken, sync, said: said.map((x) => x.text) };
   }
 
   /**
