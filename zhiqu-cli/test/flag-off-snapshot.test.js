@@ -10,9 +10,9 @@ const normalize = (s) => s
   .replace(/今天：\d{4}-\d{2}-\d{2}/g, '今天：<DATE>')
   .replace(/系统：(macOS|Linux|Windows)/g, '系统：<OS>');
 
-test('开关关闭：系统提示与工具清单与改动前快照逐字一致', () => {
+function snapshot(sandbox) {
   const root = '/tmp/zhiqu-snapshot-workspace';
-  const local = new LocalTools({ root, sandbox: { kind: 'bwrap', binary: '/usr/bin/bwrap' } });
+  const local = new LocalTools({ root, sandbox });
   local.chrome = false;
   const ctx = {
     mode: 'auto', exec: true, execReadOnly: false, local,
@@ -20,8 +20,15 @@ test('开关关闭：系统提示与工具清单与改动前快照逐字一致',
     session: { id: 'snap' }, messages: [],
     allow: { write: false, run: false, mcp: new Set() }, usage: { prompt: 0, completion: 0 }, changedFiles: new Set(),
   };
-  const actual = { system: normalize(systemText(ctx)), tools: toolset(ctx).map((t) => t.schema) };
+  return { system: normalize(systemText(ctx)), tools: toolset(ctx).map((t) => t.schema) };
+}
+
+test('开关关闭：系统提示与工具清单与改动前快照逐字一致（有沙箱 / 无沙箱）', () => {
   const expected = JSON.parse(fs.readFileSync(new URL('./fixtures/flag-off-snapshot.json', import.meta.url), 'utf8'));
-  assert.equal(actual.system, expected.system);
-  assert.deepEqual(actual.tools, expected.tools);
+  const withSandbox = snapshot({ kind: 'bwrap', binary: '/usr/bin/bwrap' });
+  assert.equal(withSandbox.system, expected.withSandbox.system);
+  assert.deepEqual(withSandbox.tools, expected.withSandbox.tools);
+  const noSandbox = snapshot(null);
+  assert.equal(noSandbox.system, expected.noSandbox.system);
+  assert.deepEqual(noSandbox.tools, expected.noSandbox.tools);
 });
