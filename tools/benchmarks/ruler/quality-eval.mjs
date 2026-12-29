@@ -1,4 +1,8 @@
 // 评分与揭盲分开。盲评只接触随机编号、产物和实测值，不给模型任何工具。
+import { LocalTools } from '../../../zhiqu-cli/src/tools/local.js';
+import { visualAudit } from '../../../zhiqu-cli/src/visual-audit.js';
+import { spatial } from '../../../zhiqu-cli/src/scene-plan.js';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -7,7 +11,7 @@ import { PreviewSession, findChrome } from '../../../zhiqu-cli/src/tools/preview
 export function summary(rows,scores,measured) {
   const seen=new Set(), groups=new Map(), out={};
   for(const r of rows){
-    if(seen.has(r.id)||!Number.isFinite(scores[r.id])) throw Error('盲样重复或缺失评分');
+    if(seen.has(r.id)||(!Number.isFinite(scores[r.id])&&scores[r.id]!=='abstain')) throw Error('盲样重复或缺失评分');
     seen.add(r.id);
     const key=r.task+'-'+r.pair;
     if(!groups.has(key)) groups.set(key,[]);
@@ -17,7 +21,7 @@ export function summary(rows,scores,measured) {
     const [a,b]=group.sort((x,y)=>x.arm.localeCompare(y.arm));
     if(group.length!==2||a.arm!=='A'||b.arm!==(a.pair?'B':'A')) throw Error('实验配对不完整');
     const task=out[a.task]??={aa:[],ab:[]};
-    if(measured && group.some(r=>measured[r.id]?.invalid||measured[r.id]?.rendered===false)){
+    if(group.some(r=>scores[r.id]==='abstain') || measured && group.some(r=>measured[r.id]?.invalid||measured[r.id]?.rendered===false)){
       task.unscoredPairs=(task.unscoredPairs||0)+1;
       continue;
     }
@@ -117,8 +121,82 @@ async function evaluate(root,task,id,variant) {
   }finally{await session.close();}
 }
 
+
+const cases = JSON.parse(fs.readFileSync(new URL('./scene-cases.json',import.meta.url)));
+export function rateScene(task, observations) {
+  const item=cases.find(c=>c.task===task);
+  if (!item) throw Error('未知场景');
+  const required=Object.keys(item.good).filter(k=>k!=='triangles');
+  if (required.some(k=>observations[k]===false)) return 'conflict';
+  return required.every(k=>observations[k]===true) ? 'passed':'unknown';
+}
+
+const fixtures=JSON.parse(fs.readFileSync(new URL('./scene-observations.json',import.meta.url)));
+export function observeScene(task, data) {
+  const d=data;
+  const aligned=(a,b,tolerance)=>Array.isArray(a) && Array.isArray(b) && a.length && a.length===b.length ?
+    a.every((v,i)=>Number.isFinite(v) && Number.isFinite(b[i]) && Math.abs(v-b[i])<=tolerance) : undefined;
+  const movement=a=>a?.length>1 ? new Set(a).size>1 : undefined;
+  switch (task) {
+    case 'temple': return {
+      branchVisible:d.branchTips && d.branchTips.length>1, snowEdge:d.snowBorder==null?undefined:d.snowBorder>0,
+      narrowVisible:d.box && d.box[0]>=0 && d.box[1]<=390,
+      reversible:d.states && d.states.join(',')==='snow,spring,maple,snow',
+      returnHome:d.perched && movement(d.perched) && d.perched[0]===d.perched.at(-1)};
+    case 'rover': return {
+      groundMesh:aligned(d.ground,d.wheels,.01),tipVisible:d.tip && d.tip[0]>=0 && d.tip[0]<1280 && d.tip[1]>=0 && d.tip[1]<800,
+      linkage:d.links==null?undefined:d.links>0,realReplay:d.role && d.role==='button' && movement(d.positions)};
+    case 'map': return {
+      dem:aligned(d.heights,d.referenceHeights,3),independentSource:d.source && d.reference && d.source!==d.reference,
+      photos:d.photos && d.pins && d.photos.length===d.pins.length && d.photos.every(Boolean),
+      pinChanges:movement(d.pins)};
+    case 'drift': return {
+      live:d.times && d.times.length>=3 && d.times.every((t,i)=>!i || t>d.times[i-1]) && movement(d.pixels),
+      turn:movement(d.heading),wheelMotion:movement(d.angles) && aligned(d.angles,d.heading,5)};
+    case 'minimal': return {
+      visible:d.contrast==null?undefined:d.contrast>.01,simplified:d.layers==null?undefined:d.layers<=3};
+    default: throw Error('未知场景');
+  }
+}
+
+export function replayScenes() {
+  return cases.map(({task,prompt})=>{
+    const {good,bad}=fixtures[task];
+    if (spatial(prompt)!==(task!=='minimal')) throw Error('路由异常 '+task);
+    return {task,good:rateScene(task,observeScene(task,good)),bad:rateScene(task,observeScene(task,bad)),missing:rateScene(task,{})};
+  });
+}
+
+// Only explicitly selected blind HTML files are rendered. History is data only.
+export async function measureScene(root,task,id) {
+  const item=cases.find(c=>c.task===task);
+  if (!item || !/^[a-f0-9]{12}$/.test(id)) throw Error('非法场景样本');
+  const local=new LocalTools({root});
+  const file='blind/'+id+'.html';
+  const source=local.guard.resolveReadable(file);
+  if (!source.path || fs.statSync(source.path).size>64*1024**2) throw Error('没有可读样本');
+  const digest=createHash('sha256').update(fs.readFileSync(source.path)).digest('hex');
+  const plan={scene:true,probes:true,single:true,text:item.prompt,photo:task==='map',motion:task==='rover'||task==='map',
+    budget:{frames:['map','rover'].includes(task)?7:1,closeups:3},evidence:[],
+    objects:item.objects.map(name=>({name,role:'primary',distance:'near',action:'静态'}))};
+  const start=Date.now();
+  await visualAudit(local,file,plan);
+  const views=plan.evidence.filter(e=>e.width).map(e=>({width:e.width,height:e.height,mode:e.mode,shot:e.shot,
+    shots:e.scene?.shots,actions:e.scene?.actions.map(a=>({name:a.name,changed:a.changed,shimmer:a.shimmer})),
+    frameTime:e.scene?.metrics?.timing,submitted:e.scene?.metrics?.submitted}));
+  return {task,id,digest,browser:'Chromium',views,elapsed_ms:Date.now()-start,
+    missing:plan.evidence.filter(e=>e.grade==='unknown').map(e=>e.label),
+    failures:plan.evidence.filter(e=>e.grade==='conflict').map(e=>e.label),
+    ratings:Object.fromEntries(Object.keys(item.good).filter(k=>k!=='triangles').map(k=>[k,null]))};
+}
+
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const [mode,root]=process.argv.slice(2);
+  if(mode==='--replay-scenes') {
+    console.log(JSON.stringify(replayScenes(),null,2));
+  } else if(mode==='--measure-scene') {
+    console.log(JSON.stringify(await measureScene(root,process.argv[4],process.argv[5]),null,2));
+  } else {
   const ledger=fs.readFileSync(path.join(root,'ledger.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
   const rows=ledger.filter(r=>r.status==='started');
   if(rows.length!==ledger[0].trials||ledger.filter(r=>r.status==='done').length!==rows.length) throw Error('有样本未完成');
@@ -149,4 +227,5 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     }
     console.log(JSON.stringify({summary:summary(rows,scores,measured),scores},null,2));
   }else throw Error('使用 --measure 或 --reveal 并指定结果目录');
+}
 }

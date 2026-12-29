@@ -1,0 +1,22 @@
+{
+  "temple": {
+    "good": {"branchTips":[[4,2],[9,5]],"snowBorder":3,"box":[10,355],"states":["snow","spring","maple","snow"],"perched":[9,2,9]},
+    "bad": {"branchTips":[],"triangles":900000,"snowBorder":0,"box":[380,501],"states":["snow","spring","spring","snow"],"perched":[9,2,4]}
+  },
+  "rover":{
+    "good":{"ground":[0.4,1.2,0.7],"wheels":[0.401,1.195,0.7],"tip":[123,65],"links":2,"role":"button","positions":[0,2]},
+    "bad":{"ground":[0.4,1.2,0.7],"wheels":[0.7,1.2,0.7],"residual":0,"tip":[1400,65],"links":0,"role":"tab","positions":[0,0]}
+  },
+  "map":{
+    "good":{"heights":[320,360,410],"referenceHeights":[320,359,412],"source":"map","reference":"survey","photos":["a","b","c"],"pins":[1,2,3]},
+    "bad":{"heights":[100,400,200],"referenceHeights":[320,359,412],"source":"map","reference":"map","photos":["a",null,null],"pins":[1,1,1]}
+  },
+  "drift":{
+    "good":{"times":[0,120,240],"pixels":[82,101,98],"heading":[0,12,23],"angles":[0,10,23]},
+    "bad":{"times":[0,120,240],"pixels":[82,82,82],"heading":[0,0,0],"angles":[0,0,0]}
+  },
+  "minimal":{
+    "good":{"contrast":0.4,"layers":2,"triangles":8},
+    "bad":{"contrast":0,"layers":2,"triangles":80000}
+  }
+}

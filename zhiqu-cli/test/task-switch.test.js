@@ -11,6 +11,16 @@ import { SessionStore } from '../src/session.js';
 import { LocalTools } from '../src/tools/local.js';
 import { fakeApi, fakeUi, tmpdir } from './helpers.js';
 
+// 本文件只验证任务切换的请求顺序。三维预研和验收调度见 scene.test.js。
+function isolateSwitch(t) {
+  const old = process.env.ZHIQU_SCENE_ROUTE;
+  process.env.ZHIQU_SCENE_ROUTE = 'off';
+  t.after(() => {
+    if (old == null) delete process.env.ZHIQU_SCENE_ROUTE;
+    else process.env.ZHIQU_SCENE_ROUTE = old;
+  });
+}
+
 function ctxWith(replies, { window = 64_000, decide, goal } = {}) {
   const root = tmpdir();
   const store = new SessionStore(root);
@@ -45,7 +55,8 @@ test('上下文还小：不问、不压，一次多余的调用都没有', async
   assert.equal(ctx.api.requests.length, 1);
 });
 
-test('上下文不小、模型判断是新事：先把前面的活压成摘要，再开工；判断那一次只看几句请求、不思考', async () => {
+test('上下文不小、模型判断是新事：先把前面的活压成摘要，再开工；判断那一次只看几句请求、不思考', async t => {
+  isolateSwitch(t);
   const ctx = ctxWith([{ text: '{"new_task": true}' }, { text: SUMMARY }, { text: '开始做加油站' }]);
   ctx.effort = 'max';
   earlierTask(ctx);
@@ -90,7 +101,8 @@ test('判断不了（答非所问、调用出错）：当不是，不压，照�
   assert.equal(await switchTask(ctx, '做个加油站'), false);
 });
 
-test('新目标的第一轮也问；以前的目标从「目标：…开始做。」里认，不拿正要开工的新目标当「之前的事」', async () => {
+test('新目标的第一轮也问；以前的目标从「目标：…开始做。」里认，不拿正要开工的新目标当「之前的事」', async t => {
+  isolateSwitch(t);
   const ctx = ctxWith([{ text: '{"new_task": true}' }, { text: SUMMARY },
     { calls: [{ name: 'goal_update', args: { status: 'achieved', summary: '好', evidence: 'npm test 通过，0 报错' } }] }, { text: '好' }, { text: '{"achieved": true, "missing": ""}' }], { goal: '做黎曼猜想的 3D 讲解网站' });
   ctx.messages.push({ role: 'user', content: '目标：做 3D 鹈鹕骑车网页\n开始做。' });

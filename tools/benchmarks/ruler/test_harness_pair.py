@@ -42,3 +42,44 @@ class Pair(unittest.TestCase):
             self.assertEqual(report["difference"]["prompt_tokens"], 0)
             self.assertEqual(report["minimax"]["cached_tokens"], 21)
             self.assertEqual(report["zhiqu"]["uncached_tokens"], 9)
+
+    def test_blind(self):
+        import harness_pair as hp
+        self.assertTrue(hasattr(hp, 'blind_pair'))
+        a = dict(task='rover', prompt='private', model='a', effort='max', budget=6, device='x',
+                 browser='chromium', workspace='empty', references='off', seed=1, views=[[1280,800],[390,844],[960,640]],
+                 actions=['replay'], digest='a'*64, cost=0.1, cached_tokens=120, elapsed_ms=1234)
+        b = dict(a, digest='b'*64)
+        blind, key = hp.blind_pair(a, b)
+        self.assertNotIn('private', json.dumps(blind))
+        self.assertNotIn('cost', json.dumps(blind))
+        self.assertEqual(len(key), 2)
+        for field in ['prompt','budget','device','references','browser','views','actions','seed']:
+            with self.assertRaises(ValueError):
+                hp.blind_pair(a, dict(b, **{field:'mismatch'}))
+
+    def test_reveal(self):
+        import harness_pair as hp
+        self.assertTrue(hasattr(hp, 'reveal'))
+        rows = [dict(id='a', digest='a'*64, task='temple'),dict(id='b', digest='b'*64, task='temple')]
+        key = {row['id']: dict(digest=row['digest'], arm=i, task='temple') for i,row in enumerate(rows)}
+        ratings = [dict(id=row['id'], ratings=dict.fromkeys(('structure','framing','materials','motion','usability'),1)) for row in rows]
+        ratings[0]['ratings']['materials']='abstain'
+        for row in rows:
+            row.update(browser='Chromium', views=[dict(width=w, height=h) for w,h in [(1280,800),(390,844),(960,640)]])
+        result = hp.reveal(key, rows, ratings)
+        self.assertIsNone(result['delta']['materials'])
+        self.assertEqual(result['delta']['structure'], 0)
+        rows[0]['digest']='b'*64
+        with self.assertRaises(ValueError):
+            hp.reveal(key, rows, ratings)
+        rows[0]['digest']='a'*64
+        rows[1]['browser']='other'
+        with self.assertRaises(ValueError):
+            hp.reveal(key, rows, ratings)
+        rows[1]['browser']='Chromium'
+        rows[1]['views'][0]['width']=800
+        with self.assertRaises(ValueError):
+            hp.reveal(key, rows, ratings)
+        rows[1]['views']=[]
+        self.assertIsNone(hp.reveal(key, rows, ratings)['delta']['structure'])

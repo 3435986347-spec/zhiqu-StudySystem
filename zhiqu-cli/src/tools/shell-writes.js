@@ -15,7 +15,7 @@ export const SNAPSHOT_BUDGET_MS = 300;
 const SKIP_DIRS = new Set(['.git', 'node_modules', '.zhiqu', '__pycache__', '.venv', 'venv', '.hg', '.svn', '.next', '.cache']);
 
 /** 工作区的修改时间快照：Map<相对路径, "mtime:size">；太大 / 太慢返回 null */
-export function snapshot(root, { maxFiles = SNAPSHOT_MAX_FILES, budgetMs = SNAPSHOT_BUDGET_MS, now = Date.now } = {}) {
+export function snapshot(root, { maxFiles = SNAPSHOT_MAX_FILES, budgetMs = SNAPSHOT_BUDGET_MS, now = Date.now, onLimit } = {}) {
   const out = new Map();
   const start = now();
   const stack = [''];
@@ -30,7 +30,10 @@ export function snapshot(root, { maxFiles = SNAPSHOT_MAX_FILES, budgetMs = SNAPS
       let st;
       try { st = fs.statSync(path.join(root, r)); } catch { continue; }
       out.set(r, `${st.mtimeMs}:${st.size}`);
-      if (out.size > maxFiles || now() - start > budgetMs) return null;
+      if (out.size > maxFiles || now() - start > budgetMs) {
+        onLimit?.(out.size > maxFiles ? 'files' : 'time');
+        return null;
+      }
     }
   }
   return out;

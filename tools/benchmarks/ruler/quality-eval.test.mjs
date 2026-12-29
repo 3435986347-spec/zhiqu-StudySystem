@@ -35,3 +35,24 @@ test('未交付的零分不算视觉平局，单独报告可比较的配对数',
   assert.deepEqual(summary(rows,{a:0,b:0,c:0,d:5},{a:{invalid:true},b:{invalid:true},c:{invalid:true},d:{invalid:false}}),
     {game:{aa:[],ab:[],unscoredPairs:2}});
 });
+test('五类离线正反例可回放，低面数不单独影响结论，弃权保留缺测',async()=>{
+  const mod=await import('./quality-eval.mjs');
+  assert.equal(typeof mod.replayScenes,'function');
+  const rows=mod.replayScenes();
+  assert.deepEqual(rows.map(r=>r.task),['temple','rover','map','drift','minimal']);
+  for (const row of rows) {
+    assert.equal(row.good,'passed');
+    assert.equal(row.bad,'conflict');
+    assert.equal(row.missing,'unknown');
+  }
+  assert.deepEqual(summary([{task:'temple',pair:1,id:'a',arm:'A'},{task:'temple',pair:1,id:'b',arm:'B'}],{a:'abstain',b:2}),
+    {temple:{aa:[],ab:[],unscoredPairs:1}});
+});
+test('回放必须有独立测量，故意篡改地形、冻结转向和自证都能检出',async()=>{
+  const mod=await import('./quality-eval.mjs');
+  assert.equal(typeof mod.observeScene,'function');
+  assert.equal(mod.observeScene('rover',{residual:0}).groundMesh,undefined);
+  assert.equal(mod.observeScene('rover',{ground:[.2,.1],wheels:[.2,.5],residual:0}).groundMesh,false);
+  assert.equal(mod.observeScene('drift',{times:[0,100,200],pixels:[1,1,1]}).live,false);
+  assert.equal(mod.observeScene('map',{source:'one',reference:'one'}).independentSource,false);
+});

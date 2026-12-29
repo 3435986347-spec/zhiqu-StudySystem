@@ -951,7 +951,7 @@ export class PreviewSession {
   }
 
   // 相邻的 hold 是连续的阶段。只改变增减的键，避免每个阶段都松一次油门。
-  async act(actions, { signal, deadline = Infinity } = {}) {
+  async act(actions, { signal, deadline = Infinity, afterHold } = {}) {
     const held = new Map();
     const release = async (keep) => {
       let error;
@@ -979,6 +979,7 @@ export class PreviewSession {
           }
           await this.sleep(a.ms, signal);
           signal?.throwIfAborted();
+          if (a.type === 'hold' && afterHold) await afterHold(a);
         } else await this.actOnce(a);
       }
     } finally {

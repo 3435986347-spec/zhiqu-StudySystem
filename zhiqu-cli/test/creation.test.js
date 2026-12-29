@@ -6,9 +6,10 @@ import { fakeApi, fakeUi, tmpdir } from './helpers.js';
 
 export const prompt = '请制作一个山西 3D 导览网页，含真实地形、雁门关景点坐标、照片、交互和动画';
 export const compare = { text: JSON.stringify({ routes: [
-  { method: '真实地形 DEM', sources: '公开高程栅格', cost: '需下载与降采样', loss: '低分辨率丢失细节' },
-  { method: '装饰地形', sources: '程序噪声', cost: '本机生成', loss: '无法体现真实高程' },
-], choice: 0, reason: '真实地形是用户要求' }) };
+  { method: '真实地形 DEM', geometry: '高程网格', sources: '公开高程栅格', cost: '需下载与降采样', loss: '低分辨率丢失细节' },
+  { method: '装饰地形', geometry: '噪声曲面', sources: '程序噪声', cost: '本机生成', loss: '无法体现真实高程' },
+], objects: [{name:'地形', role:'primary', requirement:'真实地形', parts:'地表', visible:'高程网格有山脊起伏', distance:'mid',
+  action:'导览', failure:'山脊平坦', near:'高程网格', mid:'简化网格', far:'轮廓'}], choice: 0, reason: '真实地形是用户要求' }) };
 export function setup(replies) {
   const root = tmpdir();
   return { root, api: fakeApi(replies), mode: 'auto', ui: fakeUi(), maxRounds: 6,

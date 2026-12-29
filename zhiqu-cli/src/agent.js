@@ -19,7 +19,8 @@ import { checkSchema, localSchemas, previewSchema, READ_TOOLS, shellSchemas, vie
 import { VERSION } from './version.js';
 import { rssMb } from './exitlog.js';
 import { changedArtifact, goalShot, observePage, refreshProof, watchFiles } from './goal-proof.js';
-import { creationPlan, budgetFor, builtinVisual, researchRequest, parseResearch, reviewCreation, version as artifactVersion } from './creation.js';
+import { mayRefine } from './scene-plan.js';
+import { sceneReferences, creationPlan, budgetFor, builtinVisual, researchRequest, parseResearch, reviewCreation, version as artifactVersion } from './creation.js';
 import { evidencePlan } from './evidence.js';
 import { autorunNote, autorunReason } from './autorun.js';
 import { changeLine, diffSnapshots, dropUnchanged, editNudge, firstDiffLine, hashFiles, inlineEdit, mentionedFiles, NOOP_REPLACE, NUDGE_EVERY, readTexts, snapshot, usesReplace } from './tools/shell-writes.js';
@@ -1574,7 +1575,7 @@ async function runTool(ctx, call, offered, signal, batch) {
       ui.result(ui.paint.green(`✓ ${r.content.split('（')[0]}  +${r.added} -${r.removed}`));
       if (r.syntax) ui.result(`语法错误：${r.syntax.split('\n')[0]}`, false);
       const why = autorunReason(prep.rel, prep.creating ? null : prep.oldText, prep.newText);
-      return withChurn(why ? `${r.content}\n${autorunNote(prep.rel, why)}` : r.content, [recordEdit(ctx, prep.rel, { creating: Boolean(prep.creating), added: r.added, removed: r.removed, line: committedEditLine(batch, name, prep) })]);
+      return withChurn(why ? `${r.content}\n${autorunNote(prep.rel, why)}` : r.content, [recordEdit(ctx, prep.rel, { creating: Boolean(prep.creating), added: r.added, removed: r.removed, refinement:refinement(ctx,prep), line: committedEditLine(batch, name, prep) })]);
     }
     if (name === 'apply_patch') {
       const spinKey = `patch:${String(args.patch || '').slice(0, 300)}`;
@@ -1601,7 +1602,7 @@ async function runTool(ctx, call, offered, signal, batch) {
       const content = autorun.length ? `${r.content}\n${autorun.map((x) => autorunNote(x.rel, x.why)).join('\n')}` : r.content;
       return withChurn(content, prep.writes.map((w) => {
         const st = diffStat(w.oldText || '', w.newText || '');
-        return recordEdit(ctx, w.rel, { creating: Boolean(w.creating), added: st.added, removed: st.removed, line: firstChangedLine(w.oldText, w.newText) });
+        return recordEdit(ctx, w.rel, { creating: Boolean(w.creating), added: st.added, removed: st.removed, refinement:refinement(ctx,w), line: firstChangedLine(w.oldText, w.newText) });
       }));
     }
     if (name === 'delete_file') {
@@ -1673,7 +1674,9 @@ async function runTool(ctx, call, offered, signal, batch) {
         if (entry) entry.tail = outputTail(tail);
       };
       // 命令前后各拍一次工作区的快照（第一百六十九轮）：比出这条命令改了哪些文件
-      const before = local.root ? snapshot(local.root) : null;
+      const artifacts = ctx.creation?.artifacts;
+      const scope = artifacts?.before(prep);
+      const before = local.root ? snapshot(local.root, { onLimit: artifacts?.limit }) : null;
       const autorunBefore = before ? readTexts(local.root, [...before.keys()].filter((rel) => /(?:^|\/)package\.json$/.test(rel))) : new Map();
       // 内联脚本改文件：它提到的文件再记一份内容哈希 —— 原样写回去的不算改了（替换没对上时就是这样）
       const mentioned = before && inlineEdit(prep.command) ? mentionedFiles(local.root, prep.cwdRel, prep.command) : [];
@@ -1714,7 +1717,8 @@ async function runTool(ctx, call, offered, signal, batch) {
         if (ctx.ui && ctx.ui.pokeTasks) ctx.ui.pokeTasks();
         return r.content;
       }
-      const diff = before ? await dropUnchanged(local.root, diffSnapshots(before, snapshot(local.root)), hashes) : null;
+      const globalDiff = before ? await dropUnchanged(local.root, diffSnapshots(before, snapshot(local.root, { onLimit: artifacts?.limit })), hashes) : null;
+      const diff = artifacts ? artifacts.after(scope, globalDiff, r.exitCode) : globalDiff;
       const writes = shellWriteNotes(ctx, prep.command, diff, r.exitCode);
       const autorun = autorunShellChanges(local.root, diff, autorunBefore);
       for (const x of autorun) ui.warn(autorunNote(x.rel, x.why));
@@ -1815,6 +1819,7 @@ async function runTool(ctx, call, offered, signal, batch) {
     }
   }
   if (kind === 'skill') {
+    if (ctx.creation?.scene && ['visual-design','3d-modeling'].includes(args.name) && !args.file) return '内置技能已加载，见本轮开头。';
     if (ctx.creation?.skill && args.name === 'visual-design' && !args.file &&
         ctx.skills.find(s => s.name === args.name)?.source === 'builtin' &&
         ctx.messages.some(m => m.content === ctx.creation.skill)) return '内置 visual-design 已加载，见本轮开头。';
@@ -1976,7 +1981,8 @@ function recordFrame(ctx, args, shot) {
   const edits = workOf(ctx).data.files[file]?.edits || 0;
   const viewport = [args.width ?? 1200, args.height ?? 900].join('x');
   const comparison = previous && previous.edits < edits && previous.viewport === viewport && previous.hash !== hash;
-  ctx.frames.set(file, { edits, hash, viewport, comparison });
+  const view = viewport + ':' + createHash('sha256').update(JSON.stringify([args.actions,args.script])).digest('hex').slice(0,12);
+  ctx.frames.set(file, { edits, hash, viewport, view, task:ctx.creation?.artifacts?.task, comparison, before:comparison && previous.view===view ? previous.hash : null });
   if (ctx.frames.size > 16) ctx.frames.delete(ctx.frames.keys().next().value);
 }
 
@@ -1996,6 +2002,21 @@ function committedEditLine(batch, name, prep) {
   if (!seen) groups.set(key, new Set([line]));
   else if (!seen.has(line)) { seen.add(line); return null; }
   return line;
+}
+
+function refinement(ctx, prep) {
+  const frame=ctx.frames?.get(prep.rel);
+  if (!ctx.creation?.scene || !frame?.before || !prep.oldText || !prep.newText ||
+      frame.edits!==workOf(ctx).data.files[prep.rel]?.edits || frame.task!==ctx.creation.artifacts.task) return;
+  const from=firstChangedLine(prep.oldText,prep.newText);
+  const before=prep.oldText.split('\n'), after=prep.newText.split('\n');
+  if (!from || before.length!==after.length || after.some((s,i)=>i+1!==from && s!==before[i])) return;
+  const line=after[from-1];
+  const target=line.match(/[a-z_$][\w$]*(?:color|roughness|metalness|material|mat|shadow|light|snow|wood|tile)[\w$]*/i)?.[0];
+  if (!target) return;
+  const object=ctx.creation.objects.find(o=>line.includes(o.name)) || ctx.creation.objects.find(o=>o.role==='primary');
+  return {task:frame.task,object:object.name,target,from,to:from,view:frame.view,before:frame.before,after:frame.hash,
+    value:createHash('sha256').update(line.trim()).digest('hex')};
 }
 
 function recordEdit(ctx, rel, change) {
@@ -2308,6 +2329,8 @@ export async function switchTask(ctx, text, signal) {
   return Boolean(r && r.summarized);
 }
 
+const goalScenes = new WeakMap();
+
 async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given = null, boundary = !origin } = {}) {
   if (ctx.snapshots && !ctx.subagent && (!origin || origin === 'goal')) {
     const saved = ctx.snapshots.capture();
@@ -2322,9 +2345,10 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
   ctx.evidenceRan = false;
   ctx.recovered = false;
   const resumeCreation = !origin && !ctx.subagent && /^(?:继续|接着做|继续做|continue)[。！!\s]*$/i.test(userText) && ctx.pendingCreation?.messages === ctx.messages;
-  const creation = creationPlan(ctx, resumeCreation ? ctx.pendingCreation.text : userText, origin);
+  const goalScene = origin === 'goal' && goalScenes.get(ctx.goal);
+  const creation = goalScene || creationPlan(ctx, resumeCreation ? ctx.pendingCreation.text : userText, origin);
   if (resumeCreation && creation) {
-    creation.files = new Set(ctx.pendingCreation.files);
+    if (!creation.scene) creation.files = new Set(ctx.pendingCreation.files);
     creation.networkPrompt = userText;
   }
   if (!origin) ctx.pendingCreation = null;
@@ -2401,26 +2425,44 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
   ctx.creation = creation;
   const rejectCreation = (reason, limited = false) => {
     stalled = true;
+    if (goalScene) {
+      ctx.goal.status = 'blocked';
+      ctx.goal.pending = false;
+      ctx.goal.blocker = reason;
+    }
     exhausted = limited;
     finalText = '独立验收未通过。' + reason;
     diagnostic(ctx, { type: 'quality', passed: false, reason, evidence: creation.evidence });
     record(ctx, { role: 'assistant', content: finalText });
     showAnswer(ctx, finalText);
   };
-  if (creation && !signal?.aborted) {
-    const budget = creation.budget = budgetFor(creation, turnWindow, maxRounds - ctx.turnUsage.calls);
+  if (creation && !creation.decision && !signal?.aborted) {
+    const available = creation.scene ? Math.max(0, turnWindow - usedTokens(ctx)) : turnWindow;
+    const budget = creation.budget = budgetFor(creation, available, maxRounds - ctx.turnUsage.calls);
     if (!budget.enough) rejectCreation('剩余轮数或窗口不足以比较、实施并独立验收。', true);
     else {
-      const skill = creation.skill = creation.visual && builtinVisual();
+      const skill = creation.skill = creation.visual && builtinVisual(creation);
       if (skill && !ctx.messages.some(m => m.content === skill)) record(ctx, { role: 'user', content: skill }, 'system');
       ctx.ui.note('· ' + (skill ? '已加载内置 visual-design，' : '') + '正在比较实施方案');
+      if (creation.scene) creation.references = await sceneReferences(ctx,creation,signal);
       const result = await callModel(ctx, [], signal, { phase: 'research', render: false, maxTokens: budget.research,
         messages: researchRequest(creation, ctx.filesAtStart, skill) });
-      const decision = parseResearch(result, creation);
+      let decision = parseResearch(result, creation);
+      if (!decision && creation.scene && result.text?.includes('{') && !signal?.aborted && ctx.turnUsage.calls + 4 <= maxRounds) {
+        const messages = researchRequest(creation, ctx.filesAtStart, skill);
+        messages[0].content += '上次缺少可验证的结构目标或路线。请补齐所有字段，特别是 geometry 和 objects，明确部件之间的空间关系。';
+        decision = parseResearch(await callModel(ctx, [], signal, { phase:'research', render:false, maxTokens:budget.research, messages }), creation);
+      }
       if (!decision) rejectCreation('预研缺少可比较的路线、资料、成本或降级影响。');
       else {
+        creation.decision = decision;
+        if (creation.scene) {
+          creation.objects = decision.objects;
+          Object.assign(budget, budgetFor(creation, available, maxRounds - ctx.turnUsage.calls));
+        }
         diagnostic(ctx, { type: 'research', decision, budget });
         record(ctx, { role: 'user', content: '实施前的路线比较与选择（建议，资料仍需实查）' + JSON.stringify(decision) +
+          (creation.scene ? '。建议按以下轮数安排，优先保证点名部件和最终验收 ' + JSON.stringify(budget.allocation) : '') +
           '。交付后将独立验收。' + (creation.geo ? '地标数据用 {name,lat,lng,geoSource} 保留点名、经纬度及真实 HTTPS 数据源，照片用 img 的 alt 标目标，data-source 保留来源。' : '') }, 'system');
       }
     }
@@ -2548,11 +2590,13 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
     // 安静模式：不调工具的那条才是结论，收完才打（被截断的结论也是结论的一段）。调工具前的那一句已经在上面打过一行
     const nudge = calls.length || res.finishReason === 'length' ? null
       : pendingNudge(ctx, message.content, { nudged, claimChecked, lastRound: round === maxRounds - 1 });
-    if (creation && !calls.length && !nudge && res.finishReason !== 'length' && !(inbox && inbox.size())) {
+    if (creation && (!goalScene || ctx.goal.pending) && !calls.length && !nudge && res.finishReason !== 'length' && !(inbox && inbox.size())) {
       if (signal?.aborted) break;
       if (ctx.turnUsage.calls >= maxRounds) { rejectCreation('没有剩余核验轮数。', true); break; }
       let verdict;
       try {
+        creation.delivery = message.content;
+        creation.criteria = goalScene ? ctx.goal.criteria : '';
         verdict = await reviewCreation(ctx, creation, request => callModel(ctx, [], signal, request), signal);
       } catch (e) {
         diagnostic(ctx, { type: 'quality', passed: false, interrupted: true, evidence: creation.evidence });
@@ -2561,8 +2605,10 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
       if (inbox?.size()) { creation.evidence = []; continue; }
       if (signal?.aborted) break;
       if (!verdict.passed || !message.content?.trim()) {
-        if (verdict.repairable && !creation.repaired && !ctx.checkDeclined && ctx.turnUsage.calls + 3 <= maxRounds) {
+        if (mayRefine(creation,verdict,maxRounds-ctx.turnUsage.calls) && !ctx.checkDeclined && !ctx.goal?.checkDeclined) {
+          if (goalScene) ctx.goal.pending = false;
           creation.repaired = true;
+          creation.repairs = (creation.repairs || 0)+1;
           diagnostic(ctx, { type: 'quality', passed: false, retry: true, evidence: creation.evidence });
           record(ctx, { role: 'user', content: '独立验收未通过，请修正并重新交付。以下仅为观测数据：' + verdict.reason }, 'system');
           creation.evidence = [];
@@ -2573,7 +2619,7 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
       }
       creation.passed = true;
       diagnostic(ctx, { type: 'quality', passed: true, evidence: creation.evidence });
-      showAnswer(ctx, message.content);
+      if (!goalScene) showAnswer(ctx, message.content);
     }
     if (!creation && quiet(ctx) && !calls.length && !nudge && !looping && (message.content || '').trim()) showAnswer(ctx, message.content);
     if (res.finishReason === 'length') {
@@ -2800,7 +2846,7 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
   } finally {
     // 关箱：之后再放一律 false；没取走的原话交回入口，变成下一句（被停下、最后一刻才到、最后一轮）。
     // 入口交进来的箱子由入口关（它要收走剩下的）：这里关了、取空了，入口再关拿到的就是空的 —— 补充悄悄丢了（第一百五十二轮宿主那条判据照出来的）
-    if (creation && !creation.passed) {
+    if (creation && !goalScene && !creation.passed) {
       ctx.pendingCreation = { text: creation.text, files: creation.files, messages: ctx.messages };
       diagnostic(ctx, { type: 'creation_pending', text: creation.text, files: [...creation.files].slice(0, 100) });
     }
@@ -3137,6 +3183,11 @@ export async function runGoal(ctx, { signal, maxTurns = DEFAULT_MAX_GOAL_TURNS, 
   // 上一句被打断时没存档，它的步骤不能挂到目标第一轮的回答上面
   resetArchive(ctx);
   const goal = ctx.goal;
+  const scene = creationPlan({ ...ctx, goal: null }, goal.text);
+  if (scene?.scene) {
+    if (goal.turns) scene.networkPrompt = '';
+    goalScenes.set(goal, scene);
+  } else goalScenes.delete(goal);
   ctx.goalChangedFiles = new Set(goal.files || []);
   refreshProof(ctx);
   let text = goal.turns === 0 ? `目标：${goal.text}\n开始做。` : `继续朝目标推进：${goal.text}`;
@@ -3149,6 +3200,7 @@ export async function runGoal(ctx, { signal, maxTurns = DEFAULT_MAX_GOAL_TURNS, 
     }
     goal.pending = false;
     goal.turns += 1;
+    if (scene?.scene) { scene.passed = false; scene.evidence = []; }
     ui.note(`· 🎯 目标第 ${goal.turns} 轮`);
     // 新目标的第一轮也是一件事的开头：换了事就先压（第一百七十轮）
     ctx.changedFiles = new Set();
@@ -3171,6 +3223,7 @@ export async function runGoal(ctx, { signal, maxTurns = DEFAULT_MAX_GOAL_TURNS, 
         return 'blocked';
       };
       let verdict;
+      if (scene?.scene && (!scene.passed || scene.criteria !== goal.criteria || ctx.maxRounds > 0 && ctx.turnUsage.calls >= ctx.maxRounds)) return block('三维交付或目标标准未核实。');
       try { verdict = await verifyGoal(ctx, signal); }
       catch (e) {
         if (signal?.aborted || e?.name === 'AbortError') return 'aborted';
@@ -3203,6 +3256,7 @@ export async function runGoal(ctx, { signal, maxTurns = DEFAULT_MAX_GOAL_TURNS, 
       }
       refreshProof(ctx);
       const saw = harnessSaw(goal, goal.observed);
+      if (scene?.scene && scene.artifacts.choose(scene.text,scene.delivery).digest!==scene.entry?.digest) return block('验收期间成品或依赖发生变化，需复测。');
       if (verdict.achieved && saw.ok) {
         goal.status = 'achieved';
         goal.verifiedAt = new Date().toISOString();

@@ -36,6 +36,9 @@ export function rankedPages(goal, pages = goal.observed?.previews || []) {
 }
 
 export function observePage(ctx, tool, args, result, shot) {
+  if (!result.error && !result.errorCount && (result.observed?.frames || shot?.base64)) {
+    ctx.creation?.artifacts?.preview(pagePath(ctx, args.path), tool);
+  }
   const goal = ctx.goal;
   if (goal?.status !== 'active') return;
   const seen = goal.observed ||= { commands: [], previews: [] };
@@ -80,6 +83,7 @@ export function relevantPages(goal, pages) {
 
 export function changedArtifact(ctx, raw) {
   ctx.changedFiles.add(raw);
+  ctx.creation?.artifacts?.write(normalize(raw));
   if (ctx.creation) { ctx.creation.files.add(normalize(raw)); ctx.creation.checks.length = 0; }
   const goal = ctx.goal;
   if (goal?.status !== 'active') return;

@@ -3,6 +3,9 @@ import json
 import pathlib
 import sqlite3
 import sys
+import secrets
+import re
+import math
 from collections import Counter
 from contextlib import closing
 
@@ -131,9 +134,79 @@ def pair(database, session, path):
                          for name, report in (("minimax", a), ("zhiqu", b))})
 
 
+
+def blind_pair(left, right):
+    # Compare experiment controls, never replay commands, paths or tool results.
+    fields = ('task', 'prompt', 'model', 'effort', 'budget', 'device', 'browser',
+              'workspace', 'references', 'seed', 'views', 'actions')
+    for field in fields:
+        require(left.get(field) is not None and left[field] == right.get(field))
+    require(left['task'] in ('temple', 'rover', 'map', 'drift', 'minimal'))
+    require(isinstance(left['prompt'], str) and left['prompt'].strip())
+    require(left['views'] == [[1280, 800], [390, 844], [960, 640]])
+    metrics = ('cost', 'elapsed_ms', 'cached_tokens', 'prompt_tokens', 'completion_tokens',
+               'failures', 'missing', 'median_ms', 'p95_ms')
+    blind, key = [], {}
+    for arm, row in enumerate((left, right)):
+        require(re.fullmatch(r'[a-f0-9]{64}', row['digest']))
+        identifier = secrets.token_hex(6)
+        blind.append(dict(id=identifier, task=row['task'], ratings=dict.fromkeys(
+            ('structure', 'framing', 'materials', 'motion', 'usability'))))
+        values = {k: row.get(k) for k in metrics}
+        require(all(v is None or type(v) in (int, float) and math.isfinite(v) and v >= 0
+                    for v in values.values()))
+        key[identifier] = dict(arm=arm, task=row['task'], digest=row['digest'], **values)
+    secrets.SystemRandom().shuffle(blind)
+    return blind, key
+
+
+
+def reveal(key, measurements, ratings):
+    require(len(key) == len(measurements) == len(ratings) == 2)
+    require({r['id'] for r in measurements} == {r['id'] for r in ratings} == set(key))
+    require({r['arm'] for r in key.values()} == {0, 1})
+    require(measurements[0]['browser'] == measurements[1]['browser'] == 'Chromium')
+    expected = [(1280, 800), (390, 844), (960, 640)]
+    dimensions = ('structure', 'framing', 'materials', 'motion', 'usability')
+    arms = []
+    for identifier, info in sorted(key.items(), key=lambda item: item[1]['arm']):
+        measurement = next(m for m in measurements if m['id'] == identifier)
+        require(info['digest'] == measurement['digest'] and info['task'] == measurement['task'])
+        views = [(v['width'], v['height']) for v in measurement['views']]
+        require(views == [v for v in expected if v in views])
+        scores = next(r['ratings'] for r in ratings if r['id'] == identifier)
+        require(all(scores[k] == 'abstain' or type(scores[k]) is int and 0 <= scores[k] <= 2
+                    for k in dimensions))
+        if views != expected:
+            scores = dict.fromkeys(dimensions, 'abstain')
+        # Never echo HTML, file paths, prompts, or arbitrary text from the reports.
+        arms.append(dict(arm=info['arm'], ratings={k: scores[k] for k in dimensions},
+                         missing=max(len(expected) - len(views), len(measurement.get('missing', []))), failures=len(measurement.get('failures', [])),
+                         **{k: info.get(k) for k in ('cost', 'cached_tokens', 'elapsed_ms', 'median_ms', 'p95_ms')
+                            if type(info.get(k)) in (int, float)}))
+    delta = {}
+    for field in dimensions:
+        a, b = [r['ratings'][field] for r in arms]
+        delta[field] = None if 'abstain' in (a, b) else b - a
+    return dict(arms=arms, delta=delta)
+
+
 if __name__ == "__main__":
     try:
-        print(json.dumps(pair(*sys.argv[1:]), indent=2))
+        if sys.argv[1:2] == ['--reveal']:
+            _, _, key, a, b, ratings = sys.argv
+            def read(file):
+                return json.loads(pathlib.Path(file).read_text(encoding='utf-8'))
+            print(json.dumps(reveal(read(key), [read(a), read(b)], read(ratings)), indent=2))
+        elif sys.argv[1:2] == ['--blind']:
+            _, _, a, b, output = sys.argv
+            rows = [json.loads(pathlib.Path(f).read_text(encoding='utf-8')) for f in (a, b)]
+            blind, key = blind_pair(*rows)
+            with pathlib.Path(output).open('x', encoding='utf-8') as stream:
+                json.dump(key, stream)
+            print(json.dumps(blind, indent=2))
+        else:
+            print(json.dumps(pair(*sys.argv[1:]), indent=2))
     except (OSError, sqlite3.Error, KeyError, ValueError, TypeError, AttributeError):
         print("Invalid records, mismatched prompt or additional task.", file=sys.stderr)
         sys.exit(2)

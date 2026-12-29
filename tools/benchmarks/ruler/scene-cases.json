@@ -1,0 +1,7 @@
+[
+  {"task":"temple","prompt":"制作单文件三维山间寺庙，雪松分枝贴雪、侧视檐口，切换雪景樱花红枫，敲钟时鸟群按距离起飞再回巢。","objects":["雪松","大殿","钟亭"],"actions":["雪景","樱花","红枫","雪景","敲钟","敲钟"],"good":{"branchVisible":true,"snowEdge":true,"narrowVisible":true,"reversible":true,"returnHome":true},"bad":{"branchVisible":false,"snowEdge":false,"narrowVisible":false,"triangles":900000}},
+  {"task":"rover","prompt":"制作单文件三维火星车，按地形网格核对轮胎接地，展示钻头、连杆和任务回放。","objects":["钻头","连杆"],"actions":["播放任务回放","钻头","侧视"],"good":{"groundMesh":true,"tipVisible":true,"linkage":true,"realReplay":true},"bad":{"groundMesh":false,"tipVisible":false,"realReplay":false,"selfReported":true}},
+  {"task":"map","prompt":"制作单文件三维旅行地图，真实高程、独立坐标、逐站照片与图钉切换，支持自动导览。","objects":["地形"],"actions":["自动导览","下一站"],"good":{"dem":true,"independentSource":true,"photos":true,"pinChanges":true},"bad":{"dem":false,"independentSource":false,"photos":false,"pinChanges":false}},
+  {"task":"drift","prompt":"制作单文件三维赛车漂移场景，W 加速、A 转向、空格漂移，车轮随运动变化。","objects":["车轮"],"actions":["w","w+a+Space"],"good":{"live":true,"turn":true,"wheelMotion":true},"bad":{"live":false,"turn":false,"wheelMotion":false}},
+  {"task":"minimal","prompt":"制作极简单文件三维山景，保留低多边形轮廓。","objects":[],"actions":[],"good":{"visible":true,"simplified":true,"triangles":8},"bad":{"visible":false,"simplified":true,"triangles":80000}}
+]

@@ -261,7 +261,8 @@ export class WorkState {
     if (same >= 0) list[same] = entry; else list.push(entry);
     if (list.length > MAX_NOTES) list.splice(0, list.length - MAX_NOTES);
     if (kind === 'temp' && where) this.created(where);
-    if (CAUSE_KINDS.has(kind) && said.length >= CAUSE_MIN) this.clearHold(where);
+    if (CAUSE_KINDS.has(kind) && said.length >= CAUSE_MIN &&
+        (!this.data.refinements?.length || !/精修|打磨|polish/i.test(said) || /因为|导致|根因|原因|because|caused/i.test(said))) this.clearHold(where);
     this.save();
     return { content: `记下了（${KIND_LABEL[kind]}，这一类现在 ${list.length} 条）。`, summary: `${KIND_LABEL[kind]}：${clip(said, 60)}` };
   }
@@ -285,7 +286,7 @@ export class WorkState {
   /**
    * 改了一个文件。line：这次改动从第几行起（不知道就不给）。返回要不要提醒「这一处改了 N 回」（到 CHURN_WARN 里的数时各一次）。
    */
-  edited(rel, { creating = false, added = 0, removed = 0, line = null } = {}) {
+  edited(rel, { creating = false, added = 0, removed = 0, line = null, refinement } = {}) {
     const d = this.data;
     const f = d.files[rel] || { edits: 0, added: 0, removed: 0 };
     f.edits += 1; f.added += added; f.removed += removed; f.at = this.stamp();
@@ -298,8 +299,19 @@ export class WorkState {
     if (Number.isInteger(line) && line > 0 && !creating) {
       const from = Math.floor((line - 1) / CHURN_SPAN) * CHURN_SPAN + 1;
       const key = `${rel}:${from}`;
-      d.churn[key] = (d.churn[key] || 0) + 1;
-      if (CHURN_WARN.includes(d.churn[key])) {
+      let increment = true;
+      if (refinement?.before && refinement.after && refinement.before !== refinement.after && refinement.from===line) {
+        const history = d.refinements ||= [];
+        const region = history.filter(h=>h.key===key && h.view===refinement.view && h.task===refinement.task);
+        const related = region.filter(h=>h.target===refinement.target || h.from===line);
+        // Distinct locations and distinct material targets can share a pass. A
+        // repeated value, a repeated failure or an overlapping line never can.
+        if (region.length && !related.length && !region.some(h=>h.value===refinement.value)) increment=false;
+        history.push({...refinement,key});
+        if (history.length>40) history.shift();
+      }
+      if (increment) d.churn[key] = (d.churn[key] || 0) + 1;
+      if (increment && CHURN_WARN.includes(d.churn[key])) {
         if (!d.hold) d.hold = {};
         d.hold[key] = true;
         warn = { rel, from, to: from + CHURN_SPAN - 1, count: d.churn[key] };

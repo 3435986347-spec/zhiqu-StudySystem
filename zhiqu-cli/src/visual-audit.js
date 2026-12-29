@@ -1,5 +1,10 @@
 // 在独立临时浏览器中测量。页面不能通过改写 JS 内置函数伪造截图或几何结果。
-import { randomInt } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { pathToFileURL } from 'node:url';
+import { inspectScene, installAudioTrace } from './scene-audit.js';
+import { randomInt, createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PreviewSession, isWebKitHelper, serveDir, decodePng, encodePng, analyzePng, pixelDiff, pixelShimmer, forContext } from './tools/preview.js';
 
@@ -146,15 +151,52 @@ export function photoSheets(photos) {
 }
 
 async function capture(local, file, width, height, plan, signal) {
+  const scene = plan.scene && plan.probes !== false;
+  const embedded = width===960;
+  let temp;
   const browser = new PreviewSession({ chrome: local.chrome, root: local.root });
   const stop = () => browser.killBrowser().catch(() => {});
   signal?.addEventListener('abort', stop, { once: true });
   try {
     signal?.throwIfAborted();
     await browser.ensure(width, height);
-    browser.site = await serveDir(local.root);
-    const { url } = await browser.pageUrl(file);
+    const standalone = scene && plan.single;
+    let url;
+    if (standalone) {
+      const source = local.guard.resolveReadable(file).path;
+      if (!source) throw new Error('交付文件不可用');
+      temp=fs.mkdtempSync(path.join(os.tmpdir(),'zhiqu-single-'));
+      const copy=path.join(temp,'index.html');
+      fs.copyFileSync(source,copy);
+      url=pathToFileURL(copy).href;
+    } else {
+      browser.site = await serveDir(local.root);
+      url=(await browser.pageUrl(file)).url;
+    }
     const cdp = browser.cdp;
+    const contexts=new Map(), audio={state:null};
+    if (scene) {
+      cdp.on('Runtime.executionContextCreated',({context})=>{
+        if (context.auxData?.isDefault) contexts.set(context.auxData.frameId,context.id);
+      });
+      for (const event of ['contextCreated','contextChanged']) cdp.on('WebAudio.'+event,({context})=>{audio.state=context.contextState;});
+      await cdp.call('WebAudio.enable').catch(()=>{});
+      await cdp.call('Page.addScriptToEvaluateOnNewDocument',{source:'('+installAudioTrace.toString()+')()'});
+      await cdp.call('Page.setDownloadBehavior',{behavior:'deny'});
+      await cdp.call('Network.enable');
+      await cdp.call('Network.setBlockedURLs',{urls:['ws:*','wss:*','ftp:*']});
+    }
+    let blocked=0;
+    let target=embedded ? 'data:text/html;charset=utf-8,'+encodeURIComponent('<style>*{margin:0;border:0}iframe{display:block;width:100vw;height:100vh}</style><iframe src="'+url.replaceAll('"','%22')+'"></iframe>') : url;
+    if (embedded && standalone) {
+      const wrapper=path.join(temp,'frame.html');
+      fs.writeFileSync(wrapper,decodeURIComponent(target.split(',').slice(1).join(',')));
+      target=pathToFileURL(wrapper).href;
+    }
+    const current=async()=>{
+      const tree=(await cdp.call('Page.getFrameTree')).frameTree;
+      return embedded ? tree.childFrames?.[0]?.frame : tree.frame;
+    };
     const origin = new URL(url).origin;
     const resources = new Set();
     let errors = 0;
@@ -164,22 +206,27 @@ async function capture(local, file, width, height, plan, signal) {
       let dest;
       try { dest = new URL(request.url); decodeURIComponent(dest.pathname); }
       catch { cdp.call('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }).catch(() => {}); return; }
-      const allow = dest.origin === origin && request.method === 'GET';
-      if (allow) resources.add(decodeURIComponent(dest.pathname.slice(1)));
+      const allow = request.method === 'GET' && (standalone ? dest.href===url || dest.href===target : dest.origin===origin);
+      if (!allow && !dest.pathname.endsWith('/favicon.ico')) blocked++;
+      if (allow) resources.add(standalone ? file : decodeURIComponent(dest.pathname.slice(1)));
       cdp.call(allow ? 'Fetch.continueRequest' : 'Fetch.failRequest', allow ? { requestId } : { requestId, errorReason: 'BlockedByClient' }).catch(() => {});
     });
     await cdp.call('Fetch.enable');
     signal?.throwIfAborted();
     const loaded = cdp.once('Page.loadEventFired', 8000);
-    await cdp.call('Page.navigate', { url });
+    await cdp.call('Page.navigate', { url:target });
     if (!await loaded) throw new Error('页面加载超时');
     await delay(450, undefined, { signal });
-    const frame = (await cdp.call('Page.getFrameTree')).frameTree.frame;
+    if (embedded) {
+      // Only focus the harness-owned wrapper's frame. No synthetic click inside the page.
+      await cdp.call('Runtime.evaluate', {expression:'document.querySelector("iframe")?.focus()'});
+    }
+    const frame = await current();
     if (frame.url !== url) throw new Error('页面已跳转');
     const { executionContextId } = await cdp.call('Page.createIsolatedWorld', { frameId: frame.id });
     const read = async (fn, arg) => {
       const { result, exceptionDetails } = await cdp.call('Runtime.evaluate', { contextId: executionContextId,
-        returnByValue: true, expression: '(' + fn.toString() + ')(' + JSON.stringify(arg) + ')' }, 4000);
+        returnByValue: true, awaitPromise:true, expression: '(' + fn.toString() + ')(' + JSON.stringify(arg) + ')' }, 4000);
       if (exceptionDetails) throw new Error('浏览器采样失败');
       return result.value;
     };
@@ -189,6 +236,7 @@ async function capture(local, file, width, height, plan, signal) {
         Number(getComputedStyle(el).opacity) > .05 && (el.id || el.getAttribute('aria-busy') === 'true' || /加载|loading/i.test(el.innerText)));
     const deadline = performance.now() + 5000;
     while (performance.now() < deadline && await read(loading)) await delay(200, undefined, { signal });
+    if (scene && await read(loading)) throw new Error('加载遮罩超时');
     const dom = await read(measure, plan.photo && width > 600);
     if (dom.path !== url || dom.width !== width || dom.height !== height) throw new Error('视口或页面不符');
     const tour = /自动导览|自动播放|自动游览/.test(plan.text);
@@ -208,9 +256,11 @@ async function capture(local, file, width, height, plan, signal) {
       png ||= buf;
       if (trigger && i) lastFrame = buf;
     }
-    const last = (await cdp.call('Page.getFrameTree')).frameTree.frame;
+    const details = scene ? await inspectScene({browser,contextId:contexts.get(frame.id),read,plan,local,width,height,signal,initial:frames[0],audio}) : null;
+    const last = await current();
     if (last.url !== url || last.loaderId !== frame.loaderId) throw new Error('采样期间页面已更换');
     const issues = [];
+    if (scene && blocked) issues.push('拦截外部依赖 '+blocked);
     if (replay && !trigger) issues.push('未能确认回放控件');
     if (dom.canvasCovered >= .4) issues.push('窄屏画布遮挡约 ' + Math.round(dom.canvasCovered * 100) + '%');
     if (tour && !trigger) issues.push('未能确认导览播放控件');
@@ -222,29 +272,40 @@ async function capture(local, file, width, height, plan, signal) {
     if (motion?.issue) issues.push(motion.issue);
     const photos = plan.photo && width > 600
       ? await collectPhotos(browser, read, trigger ? await read(measure, true) : dom, plan, signal, issues) : [];
-    return { image: imagePart(png), action: lastFrame && imagePart(lastFrame), photos, resources, observation: { width, height, file, issues, motion, trigger, canvasCovered: dom.canvasCovered, shot: local.saveShot(png) } };
+    return { details, image: imagePart(png), action: lastFrame && imagePart(lastFrame), photos, resources, observation: { hash:createHash('sha256').update(png).digest('hex'), mode:(embedded?'iframe-':'')+(standalone?'file':'http'), scene:details?.record, width, height, file, issues, motion, trigger, canvasCovered: dom.canvasCovered, shot: local.saveShot(png) } };
   } finally {
     signal?.removeEventListener('abort', stop);
-    await browser.close();
+    try { await browser.close(); } finally { if (temp) fs.rmSync(temp,{recursive:true,force:true}); }
   }
 }
 
 export async function visualAudit(local, file, plan, signal) {
-  const images = [], actions = [], photos = [], resources = new Set();
-  for (const [label, width, height] of [['桌面', 1280, 800], ['窄屏', 390, 844]]) {
+  const images = [], actions = [], photos = [], resources = new Set(), details=[];
+  for (const [label, width, height] of [['桌面', 1280, 800], ['窄屏', 390, 844], ...(plan.scene && plan.probes!==false ? [['内嵌',960,640]] : [])]) {
     signal?.throwIfAborted();
     try {
       if (!local.chrome || isWebKitHelper(local.chrome)) throw new Error('缺少 Chromium');
       const view = await capture(local, file, width, height, plan, signal);
       images.push(view.image);
+      if (view.details) {
+        for (const {id,png} of view.details.images) {
+          if (details.length<16) details.push({id,image:imagePart(png)});
+        }
+        const {issues,unknown,visualIssues,visualUnknown}=view.details.record;
+        if (visualIssues.length || visualUnknown.length) plan.evidence.push({
+          label:label+'构图与近景',group:'visual',grade:visualIssues.length?'conflict':'unknown',optional:!plan.strict,
+          issues:[...visualIssues,...visualUnknown]});
+        if (issues.length || unknown.length || view.details.record.actions.some(a=>a.kind!=='camera')) plan.evidence.push({
+          label:label+'操作', group:'functional',grade:issues.length?'conflict':unknown.length?'unknown':'observed',issues:[...issues,...unknown]});
+      }
       if (view.action) actions.push(view.action);
       photos.push(...view.photos);
       for (const resource of view.resources) resources.add(resource);
-      plan.evidence.push({ label, grade: view.observation.issues.length ? 'conflict' : 'observed', ...view.observation });
+      plan.evidence.push({ label, group:'delivery', grade: view.observation.issues.length ? 'conflict' : 'observed', ...view.observation });
     } catch (e) {
       if (signal?.aborted) throw e;
-      plan.evidence.push({ label, grade: 'unknown', file, issues: ['无法检查首屏或动态画面'] });
+      plan.evidence.push({ label, group:'delivery', grade: 'unknown', file, issues: [e.message==='加载遮罩超时'?e.message:'无法检查首屏或动态画面'] });
     }
   }
-  return { images, actions, photos, resources };
+  return { images, actions, photos, resources, details };
 }

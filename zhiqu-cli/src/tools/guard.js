@@ -110,6 +110,19 @@ export class WorkspaceGuard {
     return this.extensions.has(key);
   }
 
+  // Explicit raster reference input only. Keep text tools' extension list intact.
+  resolveReference(rel) {
+    if (!/\.(png|jpe?g)$/i.test(rel) || isAbsoluteAnywhere(rel)) return { reason: Reason.EXTENSION_NOT_ALLOWED };
+    const c = this.candidate(rel);
+    if (!c.path) return c;
+    if (isSymlink(c.path)) return { reason: Reason.SYMLINK };
+    if (!this.containedAfterSymlinks(c)) return { reason: Reason.OUTSIDE_ROOT };
+    const st = statOrNull(c.path);
+    if (!st?.isFile()) return { reason: Reason.NOT_REGULAR_FILE };
+    if (st.size > Math.min(1000000,this.maxFileBytes)) return { reason: Reason.TOO_LARGE };
+    return { path: c.path, reason: Reason.OK };
+  }
+
   resolveReadable(rel) {
     const c = this.candidate(rel);
     if (!c.path) return c;
