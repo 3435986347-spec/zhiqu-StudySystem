@@ -101,7 +101,9 @@ function draftEnvironment({ root, workspaceName, commands, os, today, shell = nu
 }
 
 /** 有系统沙箱时那一行（命令行和网页同一个边界，同一种说法）。 */
-const SHELL_LINE = (boundary) => `- shell 跑一条 bash 命令，管道、重定向、&& 都能用。命令跑在系统沙箱里：${boundary}。被挡住了就换个做法，或者说清楚缺什么权限，不要换着花样绕。`
+const SHELL_LINE = (boundary, container = false) => (container
+  ? `- shell 跑一条 bash 命令，管道、重定向、&& 都能用。命令运行环境：${boundary}。被挡住了就换个做法，或者说清楚缺什么权限，不要换着花样绕。`
+  : `- shell 跑一条 bash 命令，管道、重定向、&& 都能用。命令跑在系统沙箱里：${boundary}。被挡住了就换个做法，或者说清楚缺什么权限，不要换着花样绕。`)
   + '要跑很久或者要一直跑的（dev server、watch）用 background: true，再用 shell_output 看、shell_stop 停，用完要停。'
   + '读文件、搜内容、改文件还是优先用 read_file / search / edit_file（改动有 diff、记得住），删文件用 delete_file。';
 
@@ -124,13 +126,13 @@ function directWriteEnvironment({ root, workspaceName, commands, os, today, shel
   ].join('\n');
 }
 
-export function environmentBlock({ root, workspaceName, mode, commands, platform = process.platform, today, draft = false, artifact = false, directWrite = false, shell = null, shellWrites = false }) {
+export function environmentBlock({ root, workspaceName, mode, commands, platform = process.platform, today, draft = false, artifact = false, directWrite = false, shell = null, shellWrites = false, containerShell = false }) {
   const os = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }[platform] || platform;
   if (artifact) return artifactEnvironment({ commands, os, today, shell, shellWrites });
   if (directWrite) return directWriteEnvironment({ root, workspaceName, commands, os, today, shell, shellWrites });
   if (draft) return draftEnvironment({ root, workspaceName, commands, os, today, shell, shellWrites });
   if (shell) {
-    return ['## 环境', `- 工作区：${root}（${workspaceName}）。所有路径都相对它。`, `- 系统：${os}；今天：${today}`, `- 当前档位：${MODE_TEXT[mode] || mode}`, SHELL_LINE(shell)].join('\n');
+    return ['## 环境', `- 工作区：${root}（${workspaceName}）。所有路径都相对它。`, `- 系统：${os}；今天：${today}`, `- 当前档位：${MODE_TEXT[mode] || mode}`, SHELL_LINE(shell, containerShell)].join('\n');
   }
   return [
     '## 环境',

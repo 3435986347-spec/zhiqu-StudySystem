@@ -115,6 +115,7 @@ export function parseArgs(argv) {
     else if (a === '--context-window') flags.contextWindow = next();
     else if (a === '--no-browser') flags.noBrowser = true;
     else if (a === '--allow-broad-root') flags.allowBroadRoot = true;
+    else if (a === '--unsafe-full-access') flags.unsafeFullAccess = true;
     else if (a === '--no-mcp') flags.noMcp = true;
     else if (a === '--remove') flags.remove = true;
     else if (a === '--goal') flags.goal = next();
@@ -142,6 +143,7 @@ const HELP = `zhiqu ${VERSION} —— 知趣·象限的命令行 coding agent
     --timeout <时长>          总时长上限，如 200ms / 30s / 10m / 1h（退出码 4）
     -o, --output <文件>       把结论也写进文件
     --ephemeral               不留会话
+    --unsafe-full-access      仅用于一次性容器：开放完整 shell、关闭扩展名与命令白名单（默认关闭；必须和 --mode auto 一起用）
     zhiqu exec resume --last "接着做" / zhiqu exec resume <id> "接着做"（不继承上次的档位）
     提示也可以从管道来；参数和管道都有时，管道里的当材料附在后面
     退出码：0 成功，1 失败，2 用法不对，3 轮数用完，4 金额 / 超时上限，130 被中断
@@ -180,6 +182,10 @@ export async function main(argv) {
   const cwd = process.cwd();
   if ((flags.maxCost != null || flags.timeout != null) && cmd !== 'exec') {
     process.stderr.write('zhiqu：--max-cost 和 --timeout 只能给 exec 使用\n');
+    return 2;
+  }
+  if (flags.unsafeFullAccess && cmd !== 'exec') {
+    process.stderr.write('zhiqu：--unsafe-full-access 只能给 exec 使用（仅用于一次性容器）\n');
     return 2;
   }
   if (cmd === 'exec') {
@@ -655,7 +661,9 @@ async function runAgent(cwd, flags) {
     // 直连供应商：agent 那一层有它就走它，没有就走 api（见 agent.callModelOnce）
     modelClient: settings.direct ? new DirectModel(settings.direct) : null,
     local: new LocalTools({ root, extensions: settings.extensions, commands: settings.allowedCommands, execTimeoutMs: settings.execTimeoutMs,
-      sandbox: detectSandbox(), sandboxNetwork: settings.sandboxNetwork, sandboxSockets: settings.sandboxSockets }),
+      sandbox: flags.exec && flags.unsafeFullAccess ? { kind: 'direct-container' } : detectSandbox(),
+      allowAllExtensions: Boolean(flags.exec && flags.unsafeFullAccess),
+      sandboxNetwork: settings.sandboxNetwork, sandboxSockets: settings.sandboxSockets }),
     snapshots: new WorkspaceSnapshots(root),
     exec: Boolean(flags.exec), execReadOnly: Boolean(flags.execReadOnly), archiveDisabled: Boolean(flags.ephemeral) || Boolean(settings.direct),
     decide: !flags.exec && ui.interactive ? (questions, opts) => ui.decide(questions, opts) : null,
@@ -686,6 +694,8 @@ async function runAgent(cwd, flags) {
   }
   if (!ctx.local.sandbox) {
     ui.note(`· ${process.platform === 'linux' ? '没有可用的 bubblewrap（装上 bwrap 才有）' : '这台机器没有可用的系统沙箱'}：没有 shell 工具，跑命令退回白名单。`);
+  } else if (ctx.local.sandbox.kind === 'direct-container') {
+    ui.note('· 一次性容器模式（--unsafe-full-access）：完整 shell，已关闭扩展名与命令白名单。');
   }
   if (settings.direct) {
     ctx.model = {

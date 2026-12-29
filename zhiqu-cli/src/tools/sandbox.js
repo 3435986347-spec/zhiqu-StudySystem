@@ -411,8 +411,9 @@ function shellEnv({ home, env, privateDir }) {
 }
 
 /** ask 档用户当场同意，或 Windows 桌面 auto 档明确要求时：本机直接执行；环境照样干净，令牌不给子进程。 */
-export function plainLaunch({ command, home = os.homedir(), env = process.env, privateDir = childHome() }) {
+export function plainLaunch({ command, home = os.homedir(), env = process.env, privateDir = childHome(), reap = true }) {
   const clean = shellEnv({ home: real(home), env, privateDir: real(privateDir) });
+  const body = reap ? reapJobs(command) : String(command);
   if (process.platform === 'win32') {
     const binary = env.ComSpec || process.env.ComSpec || 'C:\\Windows\\System32\\cmd.exe';
     const directory = fs.mkdtempSync(path.join(real(privateDir), 'windows-shell-'));
@@ -420,7 +421,7 @@ export function plainLaunch({ command, home = os.homedir(), env = process.env, p
     fs.writeFileSync(file, '@echo off\r\n@chcp 65001>nul\r\n' + String(command) + '\r\n', 'utf8');
     return { binary, args: ['/d', '/s', '/c', file], env: clean, cleanupDir: directory };
   }
-  return { binary: shellBinary(), args: ['-c', reapJobs(command)], env: clean };
+  return { binary: shellBinary(), args: ['-c', body], env: clean };
 }
 
 /**
@@ -554,6 +555,7 @@ export function directWriteRefusal(command, root) {
 
 /** 给人和模型看的一句话：现在关在什么里面。 */
 export function describeBoundary({ policy = WORKSPACE_WRITE, network = 'off', hosted = false, direct = false, kind = '' } = {}) {
+  if (kind === 'direct-container') return '一次性容器内的完整 shell（不是系统沙箱）：命令以当前用户直接运行，能读写容器内文件、能联网；扩展名与命令白名单已关闭';
   if (direct) return 'Windows 本机直接运行，不是系统沙箱；能联网。auto 档能写工作区；只读档不执行写文件。命令里写明的工作区外路径、以及 .git / .zhiqu，会被拒绝。程序自己算出来的路径挡不住。改代码仍用草稿工具，shell 用来跑测试和构建';
   if (hosted) {
     return `服务器上的隔离环境，工作目录是 ${HOSTED_WORK}（就是工作区）；${policy === READ_ONLY ? '工作区只读，只能写 /tmp' : '只能写工作区和 /tmp'}；${network === 'off' ? '不能联网' : '能联网'}；只有系统目录，读不到别的文件；`

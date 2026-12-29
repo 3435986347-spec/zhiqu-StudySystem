@@ -217,7 +217,10 @@ export function toolset(ctx) {
   // 撤回草稿（第一百五十六轮）：只有草稿模式有草稿，按 allowedTools 认 —— 下发的和能执行的同一份清单
   if (allowed && allowed.has('discard_draft') && !plan) for (const t of draftSchemas()) out.push({ schema: t, kind: 'local' });
   // plan 档连只读 shell 也不给：计划只要读 / 搜 / 查，模型不该为了写计划去跑命令或重定向写文件（第三百零五轮）。
-  if (sandboxed && !plan) for (const t of shellSchemas({ background: offeredBackground(ctx), preview: ctx.local && !ctx.local.hosted && ctx.local.chrome, direct: ctx.local.sandbox.kind === 'direct-windows' })) out.push({ schema: t, kind: 'local' });
+  if (sandboxed && !plan) {
+    const kind = ctx.local.sandbox.kind;
+    for (const t of shellSchemas({ background: offeredBackground(ctx), preview: ctx.local && !ctx.local.hosted && ctx.local.chrome, direct: kind === 'direct-windows', container: kind === 'direct-container' })) out.push({ schema: t, kind: 'local' });
+  }
   // 预览截图（第一百三十四轮）：只在宿主机这一份给 —— 服务器 / 桌面后端那份（hosted）跑不了浏览器。
   // plan 档不给：它要起浏览器，是「动手」不是「想一想」。
   if (!plan && ctx.local && !ctx.local.hosted && ctx.local.chrome) {
@@ -307,8 +310,9 @@ export function systemText(ctx) {
   const frozen = frozenEnv(ctx);
   const env = environmentBlock({
     root: ctx.local.root, workspaceName: path.basename(ctx.local.root), mode: frozen.mode, commands: ctx.local.commands,
-    shell: ctx.local.sandbox ? describeBoundary({ policy: shellPolicy(ctx), network: ctx.local.sandboxNetwork, hosted: ctx.local.hosted, direct: ctx.local.sandbox.kind === 'direct-windows' }) : null,
+    shell: ctx.local.sandbox ? describeBoundary({ policy: shellPolicy(ctx), network: ctx.local.sandboxNetwork, hosted: ctx.local.hosted, direct: ctx.local.sandbox.kind === 'direct-windows', kind: ctx.local.sandbox.kind }) : null,
     shellWrites: Boolean(ctx.local.sandbox) && shellPolicy(ctx) === WORKSPACE_WRITE,
+    containerShell: Boolean(ctx.local.sandbox && ctx.local.sandbox.kind === 'direct-container'),
     today: frozen.today, artifact: Boolean(ctx.local.artifact),
     // 草稿工具在 auto 直写时 drafts 只是一个空 Map：按 directWrite 发「直接落盘」那一段，别再发草稿那段（第二百六十四轮）
     draft: Boolean(ctx.local.drafts) && !ctx.local.directWrite, directWrite: Boolean(ctx.local.directWrite),

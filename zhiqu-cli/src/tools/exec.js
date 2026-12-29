@@ -128,7 +128,7 @@ function trimUtf8Start(buf) {
  * control（第二百四十轮）：调用方拿到 control.detach(adopt) —— 用户按 Ctrl+B 时把还在跑的进程交给后台任务（jobs.adopt），
  * 前台这边立刻回 { detached: true, jobId }，不杀、不再计时；之后的输出、退出都转给后台那一份。
  */
-export function runProcess({ binary, args, cwd, env, timeoutMs, outputLimit = DEFAULT_OUTPUT_LIMIT, signal, onOutput, separateStderr = false, cleanupDir, control }) {
+export function runProcess({ binary, args, cwd, env, timeoutMs, outputLimit = DEFAULT_OUTPUT_LIMIT, signal, onOutput, separateStderr = false, cleanupDir, control, keepDescendants = false }) {
   return new Promise((resolve) => {
     const cleanup = () => { if (cleanupDir) try { fs.rmSync(cleanupDir, { recursive: true, force: true }); } catch { /* 临时目录稍后会再清 */ } };
     const started = monotonic();
@@ -196,9 +196,16 @@ export function runProcess({ binary, args, cwd, env, timeoutMs, outputLimit = DE
     // 沙箱里的 trap 只认外层 bash 的作业表，子 shell 起的（( cmd & )、sh -c "cmd &"、nohup）不在表里；高负载下刚 fork 的偶尔也还没登记。
     // 退出之后再排空 DRAIN_MS，然后按进程组杀掉剩下的 —— close 随后就到。后台命令（background: true）走 jobs.js，不经过这里
     let drainTimer = null;
-    child.on('exit', () => {
+    let exitTimer = null;
+    child.on('exit', (code, sig) => {
       terminated = true;
       if (handed) return;   // 后台任务不排空、不杀它留下的进程（和 jobs.start 起的一样）
+      if (keepDescendants) {
+        // 一次性容器模式：不杀进程组，让 shell 里 nohup / & 起的服务继续活着；
+        // 管道若还被那个服务攥着，稍等一下就不等了（关掉读端，主进程照常退出）。
+        exitTimer = setTimeout(() => finish(code, sig, true), DRAIN_MS);
+        return;
+      }
       drainTimer = setTimeout(() => { if (posix) { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* 进程组已经没了 */ } } }, DRAIN_MS);
     });
     const collectedOutput = () => {
@@ -221,24 +228,35 @@ export function runProcess({ binary, args, cwd, env, timeoutMs, outputLimit = DE
         control.detach = null;
         clearTimeout(timer);
         if (drainTimer) clearTimeout(drainTimer);
+        if (exitTimer) clearTimeout(exitTimer);
         if (signal) signal.removeEventListener('abort', onAbort);
         settled = true;
         resolve({ detached: true, jobId: sink.id, exitCode: null, output: so, stderr, truncated, timedOut: false, aborted: false, millis: Math.round(monotonic() - started) });
         return { id: sink.id };
       };
     }
-    child.on('close', (code, sig) => {
-      if (handed) { handed.close(code); return; }
+    function finish(code, sig, fromExit = false) {
+      if (settled) return;
       settled = true;
       if (control) control.detach = null;
       if (drainTimer) clearTimeout(drainTimer);   // 退出码就是主进程的（close 带的是 exit 时的码，被清掉的只是它留下的后台进程）
+      if (exitTimer) clearTimeout(exitTimer);
       cleanup();
       clearTimeout(timer);
       if (signal) signal.removeEventListener('abort', onAbort);
       let output = collectedOutput();
       if (timedOut) output += `\n【超时：超过 ${timeoutMs}ms，已强制结束】`;
       if (aborted) output += '\n【用户中断了这条命令】';
+      if (fromExit) {
+        // 主进程已经退出，是它留下的后台进程还攥着管道：关掉读端，主进程不再等 close。
+        try { if (child.stdout) child.stdout.destroy(); } catch { /* 已经关了 */ }
+        try { if (child.stderr) child.stderr.destroy(); } catch { /* 已经关了 */ }
+      }
       resolve({ exitCode: code == null ? -1 : code, signal: sig, output, stderr: Buffer.concat(errors).toString('utf8'), truncated, timedOut, aborted, millis: Math.round(monotonic() - started) });
+    }
+    child.on('close', (code, sig) => {
+      if (handed) { handed.close(code); return; }
+      finish(code, sig);
     });
   });
 }

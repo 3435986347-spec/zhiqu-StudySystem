@@ -113,6 +113,10 @@ export async function prepareExec(flags, { stdin = process.stdin } = {}) {
   if (mode === 'ask') return { error: 'exec 没有人能回答确认，不能用 ask：只读就不用给 --mode，要写给 --mode auto' };
   out.mode = mode;
   out.execReadOnly = mode === 'plan';
+  if (flags.unsafeFullAccess) {
+    if (mode !== 'auto') return { error: '--unsafe-full-access 会开放完整 shell，必须同时给 --mode auto' };
+    out.unsafeFullAccess = true;
+  }
   if (flags.outputSchema) {
     let schema;
     try {

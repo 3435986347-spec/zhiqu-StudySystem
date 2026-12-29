@@ -181,14 +181,15 @@ export function shellSeconds(value) {
 }
 
 /** shell 工具：系统沙箱或 Windows auto 档的明确本机直接通道，下发了就不再给 run_command（见 agent.js 的 toolset）。 */
-export function shellSchemas({ background = true, preview = false, direct = false } = {}) {
+export function shellSchemas({ background = true, preview = false, direct = false, container = false } = {}) {
   const shellKind = direct ? 'Windows cmd' : 'bash';
-  const boundary = direct ? 'Windows 本机直接运行，不是系统沙箱，边界见「环境」一节。' : '命令跑在系统沙箱里，边界见「环境」一节。';
+  const boundary = container ? '命令在一次性容器内直接运行（没有系统沙箱），边界见「环境」一节。'
+    : direct ? 'Windows 本机直接运行，不是系统沙箱，边界见「环境」一节。' : '命令跑在系统沙箱里，边界见「环境」一节。';
   const tools = [
     fn('shell', `在工作区里运行一条 ${shellKind} 命令：管道、重定向、&& 都能用。用来跑测试、构建、查 git、搜东西。${boundary}`
       // 第一百六十九轮：用户那段会话里 158 / 201 次 shell 在用 Python 的 str.replace 改源码（找不到原文不报错）
       + '改已有的源码用 apply_patch / edit_file，不要在这里用 python / sed / perl 替换字符串：找不到原文时它们不报错、什么都不做。'
-      + (direct ? '' : preview ? '不要在这里起浏览器或 headless-gl（沙箱里起不来）；看页面用 preview_page。' : '不要在这里起浏览器或 headless-gl（沙箱里起不来）。'),
+      + (direct || container ? '' : preview ? '不要在这里起浏览器或 headless-gl（沙箱里起不来）；看页面用 preview_page。' : '不要在这里起浏览器或 headless-gl（沙箱里起不来）。'),
       { command: { type: 'string', description: '一整条 shell 命令，字符串' },
         cwd: { type: 'string', description: '在哪个子目录里运行，默认工作区根' },
         timeout_seconds: { type: 'number', description: `最多跑多久，默认 ${DEFAULT_SHELL_SECONDS}，最多 ${MAX_SHELL_SECONDS}。到点连子进程一起杀` },
@@ -444,7 +445,7 @@ const lineCount = (s) => (s === '' ? 0 : s.split('\n').length - (s.endsWith('\n'
 
 export class LocalTools {
   /** sandbox：detectSandbox() 的结果；没给（null）就没有 shell，退回白名单的 run_command。sandboxNetwork 只由用户级配置和命令行参数定 */
-  constructor({ root, extensions, maxFileBytes, commands, execTimeoutMs = 120_000, sandbox = null, sandboxNetwork = 'off', sandboxSockets = [], home, rg, extraRoots = [] } = {}) {
+  constructor({ root, extensions, maxFileBytes, commands, execTimeoutMs = 120_000, sandbox = null, sandboxNetwork = 'off', sandboxSockets = [], home, rg, extraRoots = [], allowAllExtensions = false } = {}) {
     this.sandbox = sandbox;
     this.sandboxNetwork = sandboxNetwork;
     this.sandboxSockets = sandboxSockets;
@@ -453,10 +454,10 @@ export class LocalTools {
     // 沙箱要挡的家目录（第一百二十九轮）：不给就是这个进程的 HOME（命令行）。桌面外壳起的宿主自己的 HOME 是一个空目录，
     // 照它算会挡错地方 —— 家目录下的工具链读不到、工作区就是家目录时 ~/.ssh 漏出去 —— 所以外壳把真的家目录交过来
     this.home = home;
-    this.jobs = new ShellJobs();
+    this.jobs = new ShellJobs({ persist: Boolean(sandbox && sandbox.kind === 'direct-container') });
     this.guard = new WorkspaceGuard(root, {
       extensions: extensions || DEFAULT_EXTENSIONS, maxFileBytes: maxFileBytes || DEFAULT_MAX_FILE_BYTES,
-      extraRoots: extraRoots || [],
+      extraRoots: extraRoots || [], allowAllExtensions,
     });
     this.root = this.guard.root;
     this.givenRoot = path.resolve(root);   // 给的那个写法（macOS 上 /tmp 和 /private/tmp 是同一处）：判绝对路径在不在工作区里两种都认
@@ -1496,16 +1497,18 @@ export class LocalTools {
    * 这里立刻回「已转到后台」，进程接着跑、进 /ps，模型用 shell_output 接着看。
    */
   async commitShell(prep, { policy = WORKSPACE_WRITE, unsandboxed = false, plainOptions = {}, signal, onOutput, control } = {}) {
-    if (!unsandboxed) {
+    const directContainer = Boolean(this.sandbox && this.sandbox.kind === 'direct-container');
+    const plain = unsandboxed || directContainer;
+    if (!plain) {
       const why = browserInSandbox(prep.command);
       if (why) return { content: `$ ${prep.command}\n${why}`, summary: '没有运行', exitCode: 126, output: why, blocked: false, refused: true };
     }
-    const launch = unsandboxed ? plainLaunch({ command: prep.command, ...plainOptions })
+    const launch = plain ? plainLaunch({ command: prep.command, ...plainOptions, reap: !directContainer })
       : sandboxedLaunch(this.sandbox, { command: prep.command, root: this.root, cwd: prep.cwd, policy, network: this.sandboxNetwork, home: this.home, sockets: this.sandboxSockets });
     const timeoutMs = this.shellTimeoutMs(prep);
     const inner = {};
     if (control) control.background = () => (inner.detach ? inner.detach((o) => this.jobs.adopt({ ...o, command: prep.command })) : { error: '这条命令已经结束了' });
-    const r = await runProcess({ binary: launch.binary, args: launch.args, cwd: prep.cwd, env: launch.env, timeoutMs, signal, onOutput, cleanupDir: launch.cleanupDir, control: inner });
+    const r = await runProcess({ binary: launch.binary, args: launch.args, cwd: prep.cwd, env: launch.env, timeoutMs, signal, onOutput, cleanupDir: launch.cleanupDir, control: inner, keepDescendants: directContainer });
     if (control) control.background = null;
     if (r.detached) {
       const secs = (r.millis / 1000).toFixed(1);
@@ -1520,21 +1523,23 @@ export class LocalTools {
           + `\n转之前的输出：\n${r.output || '（还没有输出）'}`,
       };
     }
-    return shellOutcome(prep, r, { boundary: describeBoundary({ policy, network: this.sandboxNetwork }), sandboxed: !unsandboxed });
+    return shellOutcome(prep, r, { boundary: describeBoundary({ policy, network: this.sandboxNetwork, kind: this.sandbox && this.sandbox.kind }), sandboxed: !plain });
   }
 
   /** background: true。起完等一小会儿：立刻失败的（端口被占、命令写错）当场看得到 */
   async startJob(prep, { policy = WORKSPACE_WRITE, unsandboxed = false, plainOptions = {}, signal } = {}) {
-    if (!unsandboxed) {
+    const directContainer = Boolean(this.sandbox && this.sandbox.kind === 'direct-container');
+    const plain = unsandboxed || directContainer;
+    if (!plain) {
       const why = browserInSandbox(prep.command);
       if (why) return { error: why };
     }
-    const launch = unsandboxed ? plainLaunch({ command: prep.command, ...plainOptions })
+    const launch = plain ? plainLaunch({ command: prep.command, ...plainOptions, reap: !directContainer })
       : sandboxedLaunch(this.sandbox, { command: prep.command, root: this.root, cwd: prep.cwd, policy, network: this.sandboxNetwork, home: this.home, sockets: this.sandboxSockets });
     const started = this.jobs.start({ ...launch, cwd: prep.cwd, command: prep.command });
     if (started.error) return { error: started.error };
     const snap = await this.jobs.read(started.id, { waitMs: START_WAIT_MS, signal });
-    return { id: started.id, content: describeJob(snap, { boundary: describeBoundary({ policy, network: this.sandboxNetwork, direct: unsandboxed }) }), snap, policy };
+    return { id: started.id, content: describeJob(snap, { boundary: describeBoundary({ policy, network: this.sandboxNetwork, direct: unsandboxed, kind: this.sandbox && this.sandbox.kind }) }), snap, policy };
   }
 
   async readJob(args = {}, { signal } = {}) {

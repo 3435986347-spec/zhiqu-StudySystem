@@ -53,10 +53,11 @@ function isAbsoluteAnywhere(p) {
 }
 
 export class WorkspaceGuard {
-  constructor(root, { extensions = DEFAULT_EXTENSIONS, maxFileBytes = DEFAULT_MAX_FILE_BYTES, extraRoots = [] } = {}) {
+  constructor(root, { extensions = DEFAULT_EXTENSIONS, maxFileBytes = DEFAULT_MAX_FILE_BYTES, extraRoots = [], allowAllExtensions = false } = {}) {
     // root 存 realpath：包含性检查要在「软链都解开之后」的世界里做。
     // macOS 上 /tmp 其实是 /private/tmp —— 只解候选路径不解 root 的话，正常文件全会被判成「超出工作区」。
     this.root = realOrNormal(path.resolve(root));
+    this.allowAllExtensions = Boolean(allowAllExtensions);
     this.extensions = new Set(extensions.map((e) => String(e).trim().toLowerCase()).filter(Boolean));
     this.maxFileBytes = maxFileBytes;
     // 加进来的目录（/add-dir）：{ dir, writable }。writable 只有用户明说 --write 才是真的。
@@ -104,6 +105,7 @@ export class WorkspaceGuard {
   }
 
   extensionAllowed(file) {
+    if (this.allowAllExtensions) return true;
     const name = path.basename(file).toLowerCase();
     const dot = name.lastIndexOf('.');
     const key = dot >= 0 && dot < name.length - 1 ? name.slice(dot + 1) : name;

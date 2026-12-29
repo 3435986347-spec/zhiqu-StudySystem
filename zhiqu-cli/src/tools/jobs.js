@@ -6,6 +6,8 @@
 //   - unref：不然命令行答完了也退不出去。退出时全部收掉（process 'exit'），不留在用户电脑上。
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { monotonic } from '../clock.js';
 import { childEnv } from './exec.js';
 import { looksBlocked } from './sandbox.js';
@@ -29,12 +31,15 @@ export function describeJob(snap, { boundary = '' } = {}) {
 }
 
 export class ShellJobs {
-  constructor({ maxJobs = MAX_JOBS, keepBytes = KEEP_BYTES, readBytes = READ_BYTES } = {}) {
+  constructor({ maxJobs = MAX_JOBS, keepBytes = KEEP_BYTES, readBytes = READ_BYTES, persist = false } = {}) {
     this.jobs = new Map();
     this.seq = 0;
     this.maxJobs = maxJobs;
     this.keepBytes = keepBytes;
     this.readBytes = readBytes;
+    // 一次性容器模式（--unsafe-full-access）：后台服务要活到 zhiqu 退出之后（验收脚本还要连它）。
+    // 不用管道（父进程一退就读端关闭，服务写日志会 EPIPE），改写到临时文件，也不在 process 'exit' 时收掉。
+    this.persist = Boolean(persist);
     this.onExit = () => this.stopAll();
   }
 
@@ -49,15 +54,27 @@ export class ShellJobs {
     }
     let child;
     const posix = process.platform !== 'win32';
+    const logPath = this.persist ? path.join(os.tmpdir(), `zhiqu-job-${process.pid}-${Date.now()}-${this.seq + 1}.log`) : null;
     try {
-      child = spawn(binary, args, { cwd, env: { ...childEnv(binary, cwd), ...env }, stdio: ['ignore', 'pipe', 'pipe'], detached: posix, windowsHide: true, shell: false });
+      if (logPath) {
+        const fd = fs.openSync(logPath, 'a', 0o600);
+        try {
+          child = spawn(binary, args, { cwd, env: { ...childEnv(binary, cwd), ...env }, stdio: ['ignore', fd, fd], detached: posix, windowsHide: true, shell: false });
+        } finally {
+          try { fs.closeSync(fd); } catch { /* 已经关了 */ }
+        }
+      } else {
+        child = spawn(binary, args, { cwd, env: { ...childEnv(binary, cwd), ...env }, stdio: ['ignore', 'pipe', 'pipe'], detached: posix, windowsHide: true, shell: false });
+      }
     } catch (e) {
       if (cleanupDir) try { fs.rmSync(cleanupDir, { recursive: true, force: true }); } catch { /* 临时目录稍后再清 */ }
       return { error: `启动失败：${e.message}` };
     }
-    const job = this.register({ child, posix, command, cleanupDir });
-    child.stdout.on('data', job.take);
-    child.stderr.on('data', job.take);
+    const job = this.register({ child, posix, command, cleanupDir, logPath });
+    if (!logPath) {
+      child.stdout.on('data', job.take);
+      child.stderr.on('data', job.take);
+    }
     child.on('error', job.fail);
     child.on('close', job.close);
     return { id: job.id };
@@ -77,9 +94,9 @@ export class ShellJobs {
     return { id: job.id, take: job.take, close: job.close, fail: job.fail };
   }
 
-  register({ child, posix, command, cleanupDir, started = monotonic() }) {
+  register({ child, posix, command, cleanupDir, started = monotonic(), logPath = null }) {
     const id = `job-${++this.seq}`;
-    const job = { id, command, child, posix, cleanup: () => { if (cleanupDir) try { fs.rmSync(cleanupDir, { recursive: true, force: true }); } catch { /* 稍后清理 */ } }, buf: Buffer.alloc(0), total: 0, cursor: 0, started, exit: null, stopped: false, ended: null, waiters: new Set() };
+    const job = { id, command, child, posix, logPath, cleanup: () => { if (cleanupDir) try { fs.rmSync(cleanupDir, { recursive: true, force: true }); } catch { /* 稍后清理 */ } }, buf: Buffer.alloc(0), total: 0, cursor: 0, started, exit: null, stopped: false, ended: null, waiters: new Set() };
     const wake = () => { for (const w of job.waiters) w(); };
     job.take = (data) => {
       job.total += data.length;
@@ -92,7 +109,7 @@ export class ShellJobs {
     try { child.unref(); } catch { /* 替身进程没有 unref */ }
     try { if (child.stdout) child.stdout.unref(); } catch { /* 同上 */ }
     try { if (child.stderr) child.stderr.unref(); } catch { /* 同上 */ }
-    if (this.jobs.size === 0) process.on('exit', this.onExit);
+    if (!this.persist && this.jobs.size === 0) process.on('exit', this.onExit);
     this.jobs.set(id, job);
     return job;
   }
@@ -113,6 +130,28 @@ export class ShellJobs {
   }
 
   snapshot(job) {
+    if (job.logPath) {
+      let size = 0;
+      try { size = fs.statSync(job.logPath).size; } catch { /* 还没写或已经被清掉 */ }
+      const base = Math.max(0, size - this.keepBytes);
+      const from = Math.max(job.cursor, base);
+      const skipped = from - job.cursor;
+      const end = Math.min(from + this.readBytes, size);
+      let output = '';
+      if (end > from) {
+        try {
+          const fd = fs.openSync(job.logPath, 'r');
+          try {
+            const buf = Buffer.alloc(end - from);
+            const n = fs.readSync(fd, buf, 0, end - from, from);
+            output = buf.subarray(0, n).toString('utf8');
+          } finally { fs.closeSync(fd); }
+        } catch { /* 读不了就当这段没有输出 */ }
+      }
+      job.cursor = end;
+      return { id: job.id, command: job.command, running: job.exit == null, exitCode: job.exit, stopped: job.stopped, output, skipped, more: size - end,
+        millis: (job.ended ?? monotonic()) - job.started };
+    }
     const base = job.total - job.buf.length;
     const from = Math.max(job.cursor, base);
     const skipped = from - job.cursor;
@@ -164,12 +203,27 @@ export class ShellJobs {
    * 不移动 cursor —— 模型用 shell_output 读的是另一份进度，界面看一眼不能把输出抢走。
    */
   runningViews() {
-    return this.running().map((job) => ({
-      id: job.id,
-      command: job.command || job.id,
-      millis: (job.ended ?? monotonic()) - job.started,
-      running: true,
-      output: job.buf.toString('utf8'),
-    }));
+    return this.running().map((job) => {
+      let output = job.buf.toString('utf8');
+      if (job.logPath) {
+        try {
+          const size = fs.statSync(job.logPath).size;
+          const from = Math.max(0, size - this.keepBytes);
+          const fd = fs.openSync(job.logPath, 'r');
+          try {
+            const buf = Buffer.alloc(size - from);
+            const n = fs.readSync(fd, buf, 0, size - from, from);
+            output = buf.subarray(0, n).toString('utf8');
+          } finally { fs.closeSync(fd); }
+        } catch { output = ''; }
+      }
+      return {
+        id: job.id,
+        command: job.command || job.id,
+        millis: (job.ended ?? monotonic()) - job.started,
+        running: true,
+        output,
+      };
+    });
   }
 }
