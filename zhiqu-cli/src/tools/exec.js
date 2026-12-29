@@ -128,17 +128,29 @@ function trimUtf8Start(buf) {
  * control（第二百四十轮）：调用方拿到 control.detach(adopt) —— 用户按 Ctrl+B 时把还在跑的进程交给后台任务（jobs.adopt），
  * 前台这边立刻回 { detached: true, jobId }，不杀、不再计时；之后的输出、退出都转给后台那一份。
  */
-export function runProcess({ binary, args, cwd, env, timeoutMs, outputLimit = DEFAULT_OUTPUT_LIMIT, signal, onOutput, separateStderr = false, cleanupDir, control, keepDescendants = false }) {
+export function runProcess({ binary, args, cwd, env, timeoutMs, outputLimit = DEFAULT_OUTPUT_LIMIT, signal, onOutput, separateStderr = false, cleanupDir, control, keepDescendants = false, outputFile = null }) {
   return new Promise((resolve) => {
     const cleanup = () => { if (cleanupDir) try { fs.rmSync(cleanupDir, { recursive: true, force: true }); } catch { /* 临时目录稍后会再清 */ } };
     const started = monotonic();
     const posix = process.platform !== 'win32';
     let child;
     try {
-      child = spawn(binary, args, {
-        cwd, env: { ...childEnv(binary, cwd), ...env }, stdio: ['ignore', 'pipe', 'pipe'], detached: posix, windowsHide: true,
-        shell: false,
-      });
+      let stdio = ['ignore', 'pipe', 'pipe'];
+      let outFd = null;
+      if (outputFile) {
+        // 一次性容器模式：stdout/stderr 直接落到文件，不经过管道 ——
+        // shell 里 `&` 起、又不重定向输出的服务在父进程退出后继续写日志也不会 EPIPE。
+        outFd = fs.openSync(outputFile, 'w', 0o600);
+        stdio = ['ignore', outFd, outFd];
+      }
+      try {
+        child = spawn(binary, args, {
+          cwd, env: { ...childEnv(binary, cwd), ...env }, stdio, detached: posix, windowsHide: true,
+          shell: false,
+        });
+      } finally {
+        if (outFd != null) { try { fs.closeSync(outFd); } catch { /* 已经关了 */ } }
+      }
     } catch (e) {
       cleanup();
       resolve({ exitCode: -1, output: `启动失败：${e.message}`, truncated: false, timedOut: false, aborted: false, millis: 0 });
@@ -172,13 +184,15 @@ export function runProcess({ binary, args, cwd, env, timeoutMs, outputLimit = DE
         truncated = true;
       }
     };
-    child.stdout.on('data', take);
     const errors = [];
     let errorSize = 0;
-    child.stderr.on('data', !separateStderr ? take : (buf) => {
-      if (handed) { handed.take(buf); return; }
-      if (errorSize < STDERR_KEEP_BYTES) { errors.push(buf); errorSize += buf.length; }
-    });
+    if (child.stdout) child.stdout.on('data', take);
+    if (child.stderr) {
+      child.stderr.on('data', !separateStderr ? take : (buf) => {
+        if (handed) { handed.take(buf); return; }
+        if (errorSize < STDERR_KEEP_BYTES) { errors.push(buf); errorSize += buf.length; }
+      });
+    }
     let timedOut = false;
     let aborted = false;
     const kill = () => {
@@ -208,7 +222,20 @@ export function runProcess({ binary, args, cwd, env, timeoutMs, outputLimit = DE
       }
       drainTimer = setTimeout(() => { if (posix) { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* 进程组已经没了 */ } } }, DRAIN_MS);
     });
+    const fileOutput = () => {
+      let buf;
+      try { buf = fs.readFileSync(outputFile); } catch { return ''; }
+      if (buf.length <= outputLimit) return buf.toString('utf8');
+      const headLimit = Math.min(OUTPUT_HEAD, Math.floor(outputLimit / 4));
+      const tailLimit = outputLimit - headLimit;
+      const head = trimUtf8End(buf.subarray(0, headLimit));
+      const end = trimUtf8Start(buf.subarray(buf.length - tailLimit));
+      const dropped = buf.length - head.length - end.length;
+      return `${head.toString('utf8')}\n…（中间省略了 ${dropped} 字节；要看全文就把输出重定向到文件再分段读）…\n${end.toString('utf8')}`
+        + `\n【输出超过 ${outputLimit} 字节，只留了开头 ${head.length} 和结尾 ${end.length} 字节】`;
+    };
     const collectedOutput = () => {
+      if (outputFile) return fileOutput();
       if (!truncated) return Buffer.concat([...chunks, ...tail]).toString('utf8');
       // 前台正常结束与转后台走同一条截断规则，不能把不相邻的头尾悄悄拼起来。
       const head = trimUtf8End(Buffer.concat(chunks));

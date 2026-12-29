@@ -105,3 +105,55 @@ test('一次性容器模式：startJob 起的 HTTP 服务在 zhiqu 退出后仍�
   assert.equal(ok, true, 'zhiqu 退出后 HTTP 服务不可访问');
   assert.equal(alive, true, 'zhiqu 退出后 startJob 的进程被收掉了');
 });
+
+// shell 里用 & 起一个不重定向输出、每次请求都写日志的 HTTP 服务：
+// 工具调用要立刻返回；zhiqu 退出后连续请求仍正常（不能因为父进程退出、管道读端关闭而 EPIPE 死掉）。
+test('一次性容器模式：& 起的不重定向输出、持续写日志的 HTTP 服务在 zhiqu 退出后连续请求仍正常', async () => {
+  const root = tmpdir();
+  const pidFile = path.join(root, 'logsvc.pid');
+  const port = 19000 + Math.floor(Math.random() * 1000);
+  write(root, 'server.py', `
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        print("request", self.path, flush=True)
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"ok")
+    def log_message(self, *args):
+        print("log", *args, flush=True)
+HTTPServer(("127.0.0.1", ${port}), H).serve_forever()
+`);
+  const script = path.join(root, 'run-bg.mjs');
+  write(root, 'run-bg.mjs', `
+    import { LocalTools } from ${JSON.stringify(new URL('../src/tools/local.js', import.meta.url).href)};
+    const t = new LocalTools({ root: ${JSON.stringify(root)}, sandbox: { kind: 'direct-container' }, allowAllExtensions: true });
+    const prep = t.prepareShell({ command: "python3 server.py & echo $! > ${pidFile}" });
+    const started = Date.now();
+    const r = await t.commitShell(prep, { policy: 'workspace-write' });
+    if (r.exitCode !== 0) process.exit(3);
+    if (Date.now() - started > 3000) process.exit(4);
+  `);
+  const t0 = Date.now();
+  execFileSync(process.execPath, [script], { cwd: root, timeout: 10000 });
+  assert.ok(Date.now() - t0 < 5000, '工具调用没有立刻返回');
+  let pid = 0;
+  for (let i = 0; i < 30 && !pid; i++) {
+    try { pid = Number(fs.readFileSync(pidFile, 'utf8').trim()); } catch { await new Promise((r) => setTimeout(r, 50)); }
+  }
+  assert.ok(pid > 1, '后台服务没有写出 pid');
+  // 连续 3 次请求：每次服务都会往 stdout/stderr 写日志
+  for (let i = 0; i < 3; i++) {
+    let ok = false;
+    for (let j = 0; j < 30 && !ok; j++) {
+      try { const res = await fetch(`http://127.0.0.1:${port}/ping${i}`); ok = res.ok; } catch { await new Promise((r) => setTimeout(r, 100)); }
+    }
+    assert.equal(ok, true, `第 ${i + 1} 次请求失败（服务可能因 EPIPE 退出）`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  let alive = true;
+  try { process.kill(pid, 0); } catch { alive = false; }
+  try { process.kill(pid, 'SIGKILL'); } catch { /* 已经退出 */ }
+  assert.equal(alive, true, 'zhiqu 退出后写日志的 HTTP 服务死了');
+});

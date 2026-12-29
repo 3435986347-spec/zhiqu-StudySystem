@@ -1508,7 +1508,8 @@ export class LocalTools {
     const timeoutMs = this.shellTimeoutMs(prep);
     const inner = {};
     if (control) control.background = () => (inner.detach ? inner.detach((o) => this.jobs.adopt({ ...o, command: prep.command })) : { error: '这条命令已经结束了' });
-    const r = await runProcess({ binary: launch.binary, args: launch.args, cwd: prep.cwd, env: launch.env, timeoutMs, signal, onOutput, cleanupDir: launch.cleanupDir, control: inner, keepDescendants: directContainer });
+    const shellLog = directContainer ? path.join(os.tmpdir(), `zhiqu-shell-${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.log`) : null;
+    const r = await runProcess({ binary: launch.binary, args: launch.args, cwd: prep.cwd, env: launch.env, timeoutMs, signal, onOutput, cleanupDir: launch.cleanupDir, control: inner, keepDescendants: directContainer, outputFile: shellLog });
     if (control) control.background = null;
     if (r.detached) {
       const secs = (r.millis / 1000).toFixed(1);
