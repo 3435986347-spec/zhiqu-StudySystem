@@ -153,6 +153,19 @@ export function observeScene(task, data) {
     case 'drift': return {
       live:d.times && d.times.length>=3 && d.times.every((t,i)=>!i || t>d.times[i-1]) && movement(d.pixels),
       turn:movement(d.heading),wheelMotion:movement(d.angles) && aligned(d.angles,d.heading,5)};
+    case 'vase': {
+      const series=(values,n)=>Array.isArray(values)&&values.length>=n&&values.every(Number.isFinite);
+      const ready=Number.isInteger(d.initial)&&Number.isInteger(d.total)&&d.initial>=0&&d.total>d.initial;
+      const [start,selected,returned,mid,complete,reset]=d.counts||[];
+      return {
+        placement:ready&&series(d.counts,6)?start===d.initial&&selected===start+1&&returned===start&&(complete-start===1?mid===start||mid===complete:mid>start&&mid<complete)&&complete===d.total&&(reset===0||reset===start):undefined,
+        motion:series(d.motion,3)?movement(d.motion):undefined,
+        scatter:series(d.scatter,3)?d.scatter[1]>d.scatter[0]&&d.scatter[2]>d.scatter[0]:undefined,
+        framing:series(d.views,3)?d.views.every(v=>v>=.5&&v<=.7):undefined,
+        replay:ready&&Number.isInteger(reset)&&series(d.replay,3)?d.replay[0]===reset&&d.replay.at(-1)===d.total&&(d.total-reset===1||d.replay.some(v=>v>reset&&v<d.total)):undefined,
+        surface:d.surface,pattern:d.pattern,material:d.material,paused:d.paused
+      };
+    }
     case 'minimal': return {
       visible:d.contrast==null?undefined:d.contrast>.01,simplified:d.layers==null?undefined:d.layers<=3};
     default: throw Error('未知场景');
@@ -182,8 +195,13 @@ export async function measureScene(root,task,id) {
   const start=Date.now();
   await visualAudit(local,file,plan);
   const views=plan.evidence.filter(e=>e.width).map(e=>({width:e.width,height:e.height,mode:e.mode,shot:e.shot,
-    shots:e.scene?.shots,actions:e.scene?.actions.map(a=>({name:a.name,changed:a.changed,shimmer:a.shimmer})),
+    shots:e.scene?.shots,warnings:e.scene?.warnings,actions:e.scene?.actions.map(a=>({
+      name:a.name,changed:a.changed,status:a.status,relativeMotion:a.relativeMotion,shimmer:a.shimmer,
+      frames:a.samples?.map(({id,ms,progress,projection,delta,pieces})=>({id,ms,progress,projection,delta,
+        positions:pieces?.slice(0,8).map(p=>[p.id,...p.xyz])}))
+    })),
     frameTime:e.scene?.metrics?.timing,submitted:e.scene?.metrics?.submitted}));
+  if(createHash('sha256').update(fs.readFileSync(source.path)).digest('hex')!==digest) throw Error('测量期间样本变更');
   return {task,id,digest,browser:'Chromium',views,elapsed_ms:Date.now()-start,
     missing:plan.evidence.filter(e=>e.grade==='unknown').map(e=>e.label),
     failures:plan.evidence.filter(e=>e.grade==='conflict').map(e=>e.label),

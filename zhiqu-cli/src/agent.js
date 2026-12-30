@@ -19,8 +19,9 @@ import { checkSchema, localSchemas, previewSchema, READ_TOOLS, shellSchemas, vie
 import { VERSION } from './version.js';
 import { rssMb } from './exitlog.js';
 import { changedArtifact, goalShot, observePage, refreshProof, watchFiles } from './goal-proof.js';
+import { recordSourceChoice, recordMeasurement } from './scene-references.js';
 import { mayRefine } from './scene-plan.js';
-import { sceneReferences, creationPlan, budgetFor, builtinVisual, researchRequest, parseResearch, reviewCreation, version as artifactVersion } from './creation.js';
+import { projectBrief, sceneReferences, creationPlan, budgetFor, builtinVisual, researchRequest, parseResearch, reviewCreation, version as artifactVersion } from './creation.js';
 import { evidencePlan } from './evidence.js';
 import { autorunNote, autorunReason } from './autorun.js';
 import { changeLine, diffSnapshots, dropUnchanged, editNudge, firstDiffLine, hashFiles, inlineEdit, mentionedFiles, NOOP_REPLACE, NUDGE_EVERY, readTexts, snapshot, usesReplace } from './tools/shell-writes.js';
@@ -1514,6 +1515,7 @@ async function runTool(ctx, call, offered, signal, batch) {
     const content = formatDecisionResult(normalized.questions, outcome && outcome.cancelled === true ? { cancelled: true, answers: [] } : checked);
     const cancelled = Boolean(outcome && outcome.cancelled === true);
     if (!cancelled) {
+      if (ctx.creation?.scene) recordSourceChoice(ctx.creation,normalized.questions,checked.answers);
       const asked = normalized.questions.map((q) => [q.question, ...(q.options || []).map((o) => o.label)].join(' ')).join('\n');
       ctx.riskAsked = `${ctx.riskAsked || ''}\n${asked}`;
     }
@@ -1544,6 +1546,9 @@ async function runTool(ctx, call, offered, signal, batch) {
       const r = await batch.read(name, args, share, () => name === 'list_files' ? local.listFiles(args) : name === 'read_file' ? local.readFile(args, { maxChars: cap }) : name === 'glob' ? local.glob(args) : local.search(args));
       if (r.error) { ui.result(r.error, false); stepNote(stepTarget, { ok: false, summary: r.error }); return r.error; }
       ui.result(r.summary);
+      if (name==='read_file' && ctx.creation?.scene && typeof args.path==='string') {
+        recordMeasurement(ctx.creation,args.path,r.content,artifactVersion(local,args.path));
+      }
       // 刚才在看哪一段：压缩之后把它还回去（第一百三十八轮）
       if (name === 'read_file' && typeof args.path === 'string') workOf(ctx).focus(args.path.replace(/^\.\//, ''), args.offset, args.limit);
       // list_files 的头一行是「src：」这样的说明，search 没有（review：原来一律去掉头一行，搜索的第一条命中没了）
@@ -2462,7 +2467,7 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
         }
         diagnostic(ctx, { type: 'research', decision, budget });
         record(ctx, { role: 'user', content: '实施前的路线比较与选择（建议，资料仍需实查）' + JSON.stringify(decision) +
-          (creation.scene ? '。建议按以下轮数安排，优先保证点名部件和最终验收 ' + JSON.stringify(budget.allocation) : '') +
+          (creation.scene ? projectBrief(creation,ctx.filesAtStart)+'优先顺序 '+budget.priority.join('、')+'。建议按以下轮数安排，优先保证点名部件和最终验收 ' + JSON.stringify(budget.allocation) : '') +
           '。交付后将独立验收。' + (creation.geo ? '地标数据用 {name,lat,lng,geoSource} 保留点名、经纬度及真实 HTTPS 数据源，照片用 img 的 alt 标目标，data-source 保留来源。' : '') }, 'system');
       }
     }
@@ -2607,6 +2612,13 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
       if (!verdict.passed || !message.content?.trim()) {
         if (mayRefine(creation,verdict,maxRounds-ctx.turnUsage.calls) && !ctx.checkDeclined && !ctx.goal?.checkDeclined) {
           if (goalScene) ctx.goal.pending = false;
+          if (creation.scene) {
+            creation.defects=verdict.repairs || [];
+            const retryBudget=budgetFor(creation,turnWindow,maxRounds-ctx.turnUsage.calls);
+            creation.budget.priority=retryBudget.priority;
+            creation.budget.allocation=retryBudget.allocation;
+            verdict.reason+='。优先顺序 '+retryBudget.priority.join('、')+'。按剩余轮次安排 '+JSON.stringify(retryBudget.allocation)+'。修复后同机位重拍并重跑功能。';
+          }
           creation.repaired = true;
           creation.repairs = (creation.repairs || 0)+1;
           diagnostic(ctx, { type: 'quality', passed: false, retry: true, evidence: creation.evidence });

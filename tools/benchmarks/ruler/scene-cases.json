@@ -3,5 +3,6 @@
   {"task":"rover","prompt":"制作单文件三维火星车，按地形网格核对轮胎接地，展示钻头、连杆和任务回放。","objects":["钻头","连杆"],"actions":["播放任务回放","钻头","侧视"],"good":{"groundMesh":true,"tipVisible":true,"linkage":true,"realReplay":true},"bad":{"groundMesh":false,"tipVisible":false,"realReplay":false,"selfReported":true}},
   {"task":"map","prompt":"制作单文件三维旅行地图，真实高程、独立坐标、逐站照片与图钉切换，支持自动导览。","objects":["地形"],"actions":["自动导览","下一站"],"good":{"dem":true,"independentSource":true,"photos":true,"pinChanges":true},"bad":{"dem":false,"independentSource":false,"photos":false,"pinChanges":false}},
   {"task":"drift","prompt":"制作单文件三维赛车漂移场景，W 加速、A 转向、空格漂移，车轮随运动变化。","objects":["车轮"],"actions":["w","w+a+Space"],"good":{"live":true,"turn":true,"wheelMotion":true},"bad":{"live":false,"turn":false,"wheelMotion":false}},
-  {"task":"minimal","prompt":"制作极简单文件三维山景，保留低多边形轮廓。","objects":[],"actions":[],"good":{"visible":true,"simplified":true,"triangles":8},"bad":{"visible":false,"simplified":true,"triangles":80000}}
+  {"task":"minimal","prompt":"制作极简单文件三维山景，保留低多边形轮廓。","objects":[],"actions":[],"good":{"visible":true,"simplified":true,"triangles":8},"bad":{"visible":false,"simplified":true,"triangles":80000}},
+  {"task":"vase","prompt":"制作单文件三维青花瓷瓶，点击碎片归位、再点退回，长按暂停并恢复，全部放置时群飞环绕、逐片入槽成器，散落复位后可重播。检查纹样、釉面和示意剖面。","objects":["瓷瓶"],"actions":["开始复原","点选","退回","长按","恢复","群飞","成器","散落","复位","重播"],"good":{"placement":true,"motion":true,"scatter":true,"framing":true,"replay":true,"surface":true,"pattern":true,"material":true,"paused":true},"bad":{"motion":false,"scatter":false,"triangles":100000}}
 ]

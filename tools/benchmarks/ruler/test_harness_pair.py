@@ -54,6 +54,11 @@ class Pair(unittest.TestCase):
         self.assertNotIn('private', json.dumps(blind))
         self.assertNotIn('cost', json.dumps(blind))
         self.assertEqual(len(key), 2)
+        try:
+            samples, _ = hp.blind_pair(dict(a, task='vase'), dict(b, task='vase'))
+        except ValueError:
+            samples = []
+        self.assertEqual([row['task'] for row in samples], ['vase', 'vase'])
         for field in ['prompt','budget','device','references','browser','views','actions','seed']:
             with self.assertRaises(ValueError):
                 hp.blind_pair(a, dict(b, **{field:'mismatch'}))

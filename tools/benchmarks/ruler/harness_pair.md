@@ -37,3 +37,5 @@ python3 harness_pair.py --reveal private-key.json first.json second.json ratings
 ```
 
 delta 按 B 减 A 计算。任意一侧弃权则对应项为 null。视口缺测时整份样本弃权，编号、任务、摘要、浏览器或视口尺寸不匹配时拒绝揭盲。评审仍须单独检查可见结构、动画和操作因果，数值回放不替代人工判读。
+
+第六组使用 `TASK=vase`。按[瓷瓶盲评说明](scene-blind.md)逐阶段记录，辅助检查与 ratings.json 的五项盲评分开。散落后核对编号是否回桌，区分全部回桌与恢复初始局部拼合，重播须从实际复位数开始。只剩一片时可用片体中途轨迹核实入槽。

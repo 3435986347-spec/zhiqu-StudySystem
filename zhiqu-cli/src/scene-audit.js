@@ -1,17 +1,21 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { createHash } from 'node:crypto';
-import { decodePng, analyzePng, pixelDiff, pixelShimmer } from './tools/preview.js';
+import { cropPng, decodePng, analyzePng, pixelDiff, pixelShimmer } from './tools/preview.js';
+import {assembly} from './scene-plan.js';
+import {inspectAssembly,pageState,canvasPoint} from './scene-assembly.js';
 import { frameTimes, sceneReader, visibility, suspicions } from './tools/scene-metrics.js';
 
 // Runs in an isolated world. Only ordinary, visible controls can generate input.
 function control({ name, kind }) {
-  const aliases = {雪景:['雪景','冬季','冬雪','snow'], 樱花:['樱花','春季','春樱','blossom'], 红枫:['红枫','秋枫','枫叶','秋季','maple'],
+  const aliases = {开始复原:['开始复原','开始修复','开始拼合'],点选:['点选','放置一片'],退回:['退回','撤销放置'],
+    群飞:['全部放置','全部归位','一键复原','群飞','自动拼合'],恢复:['恢复','继续复原','继续播放'],散落:['散落','全部散落'],重播:['重播','重演','重新播放'],
+    雪景:['雪景','冬季','冬雪','snow'], 樱花:['樱花','春季','春樱','blossom'], 红枫:['红枫','秋枫','枫叶','秋季','maple'],
     敲钟:['敲响铜钟','敲响钟声','敲钟','鸣钟','撞钟','ringbell'], 侧视:['侧视','侧面','侧景','side']};
   const options = aliases[name] || [name,name+'近景',name+'特写',name+'林'];
   for (const el of document.querySelectorAll('button,[role=button]')) {
     if (el.disabled || !el.checkVisibility?.({opacityProperty:true,visibilityProperty:true}) && (Number(getComputedStyle(el).opacity)===0 || getComputedStyle(el).visibility==='hidden') || el.closest('form,a,[role=tablist],[role=tab]')) continue;
-    if (kind==='camera' && !el.hasAttribute('data-cam') && /删除|上传|授权|购买|发布|提交|支付|下载|delete|submit|upload/i.test(el.innerText)) continue;
-    const labels = [el.innerText,el.getAttribute('aria-label'),el.title].filter(Boolean)
+    if (/删除|上传|授权|购买|发布|提交|支付|下载|delete|submit|upload/i.test([el.innerText,el.title,el.getAttribute('aria-label')].join(' '))) continue;
+    const labels = [el.innerText,kind==='assembly'&&el.firstElementChild?.innerText,el.getAttribute('aria-label'),el.title].filter(Boolean)
       .map(s=>s.replace(/[^\p{L}\p{N}]/gu,'').toLowerCase());
     if (!options.some(v=>labels.includes(v.toLowerCase()))) continue;
     const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
@@ -46,7 +50,7 @@ export async function inspectScene({browser,contextId,read,plan,local,width,heig
   const cdp=browser.cdp;
   const actions=[],shots=[],images=[],issues=[],unknown=[];
   const visualIssues=[],visualUnknown=[];
-  const names=plan.objects.filter(o=>o.role!=='background').map(o=>o.name);
+  const names=plan.objects.filter(o=>o.role!=='background').sort((a,b)=>Number(b.role==='primary')-Number(a.role==='primary')).map(o=>o.name);
   const sample=await sceneReader(cdp,contextId);
   const main=async fn=>{
     try {
@@ -54,9 +58,9 @@ export async function inspectScene({browser,contextId,read,plan,local,width,heig
       return result.value ?? null;
     } catch { return null; }
   };
-  const metricsAt=async()=>{
-    const metrics=await sample(names).catch(()=>null);
-    const timing=await read(frameTimes).catch(()=>null);
+  const metricsAt=async(fast=false)=>{
+    const metrics=await sample(names,fast).catch(()=>null);
+    const timing=fast?null:await read(frameTimes).catch(()=>null);
     if (!metrics) return {inventory:null,submitted:null,timing};
     const projection=await read(visibility,metrics.boxes);
     return { ...metrics, boxes:undefined, projection,timing };
@@ -75,17 +79,44 @@ export async function inspectScene({browser,contextId,read,plan,local,width,heig
     const {data}=await cdp.call('Page.captureScreenshot',{format:'png'},6000);
     return Buffer.from(data,'base64');
   };
-  const save=(name,png,action)=>{
+  const save=(name,png,action,extra={})=>{
     const shot=local.saveShot(png);
     if (!shot) { unknown.push(name+' 截图未保存'); return; }
     const id=width+'-'+(shots.length+1);
     const hash=createHash('sha256').update(png).digest('hex');
-    shots.push({ id,name,shot,hash,action });
-    images.push({id,png});
+    shots.push({ id,name,shot,hash,action,...extra });
+    images.push({id,png,name,action,...extra});
+    return id;
   };
   const perform=async(name,kind)=>{
     const missing=kind==='camera'?visualUnknown:unknown, failures=kind==='camera'?visualIssues:issues;
     const point=kind==='drive'?null:await read(control,{name,kind});
+    if (kind==='camera'&&!point&&name!=='侧视') {
+      if (shots.some(s=>s.sourceId && s.name==='成器局部') && plan.objects.some(o=>o.role==='primary'&&o.name===name)) return;
+      const before=await metricsAt(true);
+      const hit=await read(canvasPoint,[]);
+      if (hit) {
+        const prev=decodePng(await snap());
+        const input={type:'wheel',...hit,deltaY:-220};
+        await cdp.call('Input.dispatchMouseEvent',{...input,type:'mouseWheel',deltaX:0},2500);
+        await delay(500,undefined,{signal});
+        const png=await snap(),after=await metricsAt(true);
+        const changed=pixelDiff(prev,decodePng(png),10).share>.001;
+        const projection=m=>m.projection?.find(p=>p.name===name);
+        const target=projection(after);
+        const zoom=target && target.heightRatio>projection(before)?.heightRatio*1.05;
+        const moved=before.camera&&after.camera&&JSON.stringify(before.camera)!==JSON.stringify(after.camera);
+        const observed=changed&&(zoom||moved)&&analyzePng(png).share<.997;
+        actions.push({name,kind,input,changed,status:observed?'observed':'unknown',metrics:after});
+        if (!observed) {missing.push(name+' 缺少相机变化与清晰特写');return;}
+        const sourceId=save(name,png,actions.length);
+        const [x,y,r,b]=target?.box||[width*.25,height*.1,width*.75,height*.9];
+        const crop=cropPng(png,{x,y,w:r-x,h:b-y});
+        if (sourceId&&crop&&crop.source.w>=48&&crop.source.h>=48&&analyzePng(crop.png).share<.997) save(name+'局部',crop.png,actions.length,{sourceId,crop:crop.source});
+        else missing.push(name+' 局部空白或无法取证');
+        return;
+      }
+    }
     const input=kind==='drive'?{type:'hold',keys:['w','a','Space'],ms:640}:point ? {type:'click',...point} : null;
     if (!input) { missing.push(name+' 缺少可见操作入口'); return; }
     const reference=decodePng(await snap());
@@ -135,6 +166,8 @@ export async function inspectScene({browser,contextId,read,plan,local,width,heig
     if (changed && analyzePng(png).share<.997 && (width===1280 || kind==='bell' || kind==='season' && name==='红枫')) save(name,png,actions.length);
     return action;
   };
+  const claims=new Set((await read(pageState)).claims);
+  if (assembly(plan.text)) await inspectAssembly({plan,width,height,read,control,snap,save,metricsAt,browser,actions,issues,unknown,warnings,claims,signal});
   if (/雪景|冬季/.test(plan.text) && /樱花|春樱/.test(plan.text) && /枫/.test(plan.text)) {
     for (const name of ['雪景','樱花','红枫','雪景']) await perform(name,'season');
   }
@@ -173,5 +206,5 @@ export async function inspectScene({browser,contextId,read,plan,local,width,heig
     for (const o of close.slice(plan.budget.closeups)) visualUnknown.push(o.name+' 近景预算不足');
     if (/檐|侧视|侧面|连杆/.test(plan.text)) await perform('侧视','camera');
   }
-  return {record:{metrics,warnings,actions,shots,visualIssues,visualUnknown,issues:[...new Set(issues)],unknown},images};
+  return {record:{metrics,claims:[...claims].slice(0,10),warnings,actions,shots,visualIssues,visualUnknown,issues:[...new Set(issues)],unknown},images};
 }

@@ -18,5 +18,9 @@
   "minimal":{
     "good":{"contrast":0.4,"layers":2,"triangles":8},
     "bad":{"contrast":0,"layers":2,"triangles":80000}
+  },
+  "vase": {
+    "good": {"initial":0,"total":30,"counts":[0,1,0,11,30,0],"motion":[1,4,2],"scatter":[1,2,6],"views":[0.6,0.52,0.62],"replay":[0,8,30],"surface":true,"pattern":true,"material":true,"paused":true},
+    "bad": {"initial":2,"total":30,"counts":[2,3,2,15,30,0],"motion":[3,3,3],"scatter":[1,1,1],"views":[0.6,0.19,0.54],"replay":[0,30],"surface":false,"pattern":false,"material":false,"paused":false}
   }
 }

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
+import { assembly } from './scene-plan.js';
 import { inspectScene, installAudioTrace } from './scene-audit.js';
 import { randomInt, createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -150,6 +151,34 @@ export function photoSheets(photos) {
   return sheets;
 }
 
+// One chronological contact sheet per viewport (up to twelve frames per
+// sheet). Keep finished objects and close-ups at their original resolution.
+export function assemblyDetails(frames) {
+  const details=[];
+  const timeline=[];
+  for (const {name,png,id,sourceId} of frames) {
+    if (name==='成器'||name==='成器局部'||sourceId) {
+      details.push({id,image:imagePart(png)});
+      continue;
+    }
+    const source=decodePng(png);
+    const scale=Math.min(320/source.width,200/source.height);
+    const w=Math.max(1,Math.floor(source.width*scale)),h=Math.max(1,Math.floor(source.height*scale));
+    const data=Buffer.alloc(320*200*3,32);
+    for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
+      const offset=(Math.floor(y/scale)*source.width+Math.floor(x/scale))*source.channels;
+      const target=((Math.floor((200-h)/2)+y)*320+Math.floor((320-w)/2)+x)*3;
+      for (let i=0;i<3;i++) data[target+i]=source.data[offset+i];
+    }
+    timeline.push({id,frame:{width:320,height:200,channels:3,data}});
+  }
+  for (const [index,image] of photoSheets(timeline).entries()) {
+    const ids=timeline.slice(index*12,index*12+12).map(f=>f.id);
+    details.push({id:ids[0]+'-sheet',ids,image});
+  }
+  return details;
+}
+
 async function capture(local, file, width, height, plan, signal) {
   const scene = plan.scene && plan.probes !== false;
   const embedded = width===960;
@@ -193,6 +222,9 @@ async function capture(local, file, width, height, plan, signal) {
       fs.writeFileSync(wrapper,decodeURIComponent(target.split(',').slice(1).join(',')));
       target=pathToFileURL(wrapper).href;
     }
+    const wrapper=embedded&&!standalone?new URL('/__frame_'+randomInt(1e9),url).href:null;
+    const wrapperBody=wrapper?Buffer.from(decodeURIComponent(target.split(',').slice(1).join(','))).toString('base64'):null;
+    if (wrapper) target=wrapper;
     const current=async()=>{
       const tree=(await cdp.call('Page.getFrameTree')).frameTree;
       return embedded ? tree.childFrames?.[0]?.frame : tree.frame;
@@ -206,6 +238,10 @@ async function capture(local, file, width, height, plan, signal) {
       let dest;
       try { dest = new URL(request.url); decodeURIComponent(dest.pathname); }
       catch { cdp.call('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }).catch(() => {}); return; }
+      if (wrapper && dest.href===wrapper && request.method==='GET') {
+        cdp.call('Fetch.fulfillRequest',{requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'text/html; charset=utf-8'}],body:wrapperBody}).catch(()=>{});
+        return;
+      }
       const allow = request.method === 'GET' && (standalone ? dest.href===url || dest.href===target : dest.origin===origin);
       if (!allow && !dest.pathname.endsWith('/favicon.ico')) blocked++;
       if (allow) resources.add(standalone ? file : decodeURIComponent(dest.pathname.slice(1)));
@@ -240,7 +276,7 @@ async function capture(local, file, width, height, plan, signal) {
     const dom = await read(measure, plan.photo && width > 600);
     if (dom.path !== url || dom.width !== width || dom.height !== height) throw new Error('视口或页面不符');
     const tour = /自动导览|自动播放|自动游览/.test(plan.text);
-    const replay = !tour && /回放|replay/i.test(plan.text);
+    const replay = !(scene&&assembly(plan.text)) && !tour && /回放|replay/i.test(plan.text);
     const trigger = tour || replay ? await read(tourControl, replay ? 'replay' : 'play') : null;
     const times = [], frames = [];
     let png, lastFrame;
@@ -268,7 +304,7 @@ async function capture(local, file, width, height, plan, signal) {
     if (dom.overflow > 2) issues.push('横向溢出');
     if (dom.covered) issues.push('首屏遮挡风险');
     if (errors) issues.push('页面运行错误');
-    const motion = plan.motion ? motionRisk(trigger ? frames.slice(1) : frames, trigger ? times.slice(1) : times) : null;
+    const motion = plan.motion && !(scene&&assembly(plan.text)) ? motionRisk(trigger ? frames.slice(1) : frames, trigger ? times.slice(1) : times) : null;
     if (motion?.issue) issues.push(motion.issue);
     const photos = plan.photo && width > 600
       ? await collectPhotos(browser, read, trigger ? await read(measure, true) : dom, plan, signal, issues) : [];
@@ -288,8 +324,9 @@ export async function visualAudit(local, file, plan, signal) {
       const view = await capture(local, file, width, height, plan, signal);
       images.push(view.image);
       if (view.details) {
-        for (const {id,png} of view.details.images) {
-          if (details.length<16) details.push({id,image:imagePart(png)});
+        if (assembly(plan.text)) details.push(...assemblyDetails(view.details.images));
+        else for (const {id,png} of view.details.images) {
+          details.push({id,image:imagePart(png)});
         }
         const {issues,unknown,visualIssues,visualUnknown}=view.details.record;
         if (visualIssues.length || visualUnknown.length) plan.evidence.push({
@@ -307,5 +344,5 @@ export async function visualAudit(local, file, plan, signal) {
       plan.evidence.push({ label, group:'delivery', grade: 'unknown', file, issues: [e.message==='加载遮罩超时'?e.message:'无法检查首屏或动态画面'] });
     }
   }
-  return { images, actions, photos, resources, details };
+  return { images, actions, photos, resources, details:details.slice(0,16) };
 }

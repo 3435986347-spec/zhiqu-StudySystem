@@ -141,7 +141,8 @@ def blind_pair(left, right):
               'workspace', 'references', 'seed', 'views', 'actions')
     for field in fields:
         require(left.get(field) is not None and left[field] == right.get(field))
-    require(left['task'] in ('temple', 'rover', 'map', 'drift', 'minimal'))
+    cases = json.loads(pathlib.Path(__file__).with_name('scene-cases.json').read_text(encoding='utf-8'))
+    require(left['task'] in {case['task'] for case in cases})
     require(isinstance(left['prompt'], str) and left['prompt'].strip())
     require(left['views'] == [[1280, 800], [390, 844], [960, 640]])
     metrics = ('cost', 'elapsed_ms', 'cached_tokens', 'prompt_tokens', 'completion_tokens',

@@ -35,11 +35,11 @@ test('未交付的零分不算视觉平局，单独报告可比较的配对数',
   assert.deepEqual(summary(rows,{a:0,b:0,c:0,d:5},{a:{invalid:true},b:{invalid:true},c:{invalid:true},d:{invalid:false}}),
     {game:{aa:[],ab:[],unscoredPairs:2}});
 });
-test('五类离线正反例可回放，低面数不单独影响结论，弃权保留缺测',async()=>{
+test('六类离线正反例可回放，低面数不单独影响结论，弃权保留缺测',async()=>{
   const mod=await import('./quality-eval.mjs');
   assert.equal(typeof mod.replayScenes,'function');
   const rows=mod.replayScenes();
-  assert.deepEqual(rows.map(r=>r.task),['temple','rover','map','drift','minimal']);
+  assert.deepEqual(rows.map(r=>r.task),['temple','rover','map','drift','minimal','vase']);
   for (const row of rows) {
     assert.equal(row.good,'passed');
     assert.equal(row.bad,'conflict');
@@ -55,4 +55,15 @@ test('回放必须有独立测量，故意篡改地形、冻结转向和自证�
   assert.equal(mod.observeScene('rover',{ground:[.2,.1],wheels:[.2,.5],residual:0}).groundMesh,false);
   assert.equal(mod.observeScene('drift',{times:[0,100,200],pixels:[1,1,1]}).live,false);
   assert.equal(mod.observeScene('map',{source:'one',reference:'one'}).independentSource,false);
+});
+test('瓷瓶按初始计数复位，三端和散落帧不可缺，旋转镜头不证明群飞',async()=>{
+  const m=await import('./quality-eval.mjs');
+  const observations={initial:3,total:30,counts:[3,4,3,10,30,3],motion:[2,4,5],scatter:[1,4,8],views:[.6,.6,.6],replay:[3,15,30],surface:true,pattern:true,material:true,paused:true};
+  const grade=over=>{try{return m.rateScene('vase',m.observeScene('vase',{...observations,...over}))}catch{return 'missing'}};
+  assert.deepEqual([grade({}),grade({initial:0}),grade({motion:[2,2,2]}),grade({views:[.6,.6]}),grade({scatter:[]})],['passed','conflict','conflict','unknown','unknown']);
+});
+test('只余一片可完成，散落可全回桌，重播从复位数量开始',async()=>{
+  const {observeScene}=await import('./quality-eval.mjs');
+  const o=observeScene('vase',{initial:29,total:30,counts:[29,30,29,29,30,0],replay:[0,10,30]});
+  assert.deepEqual([o.placement,o.replay],[true,true]);
 });
