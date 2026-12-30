@@ -44,7 +44,7 @@ export function validateScene({ routes, objects, references = [] }, plan) {
     normalized.push({ name:o.name, role: priority && o.role === 'background' ? 'secondary' : o.role,
       distance: priority ? 'near' : o.distance, ...Object.fromEntries(fields.map(k => [k, o[k]])) });
   }
-  if (!Array.isArray(references) || references.length > 4 || !references.every(r =>
+  if (!Array.isArray(references) || references.length > 4 || !references.every(r => r &&
     plan.references?.some(s => s.image && s.source === r.source) && ['observation','adopt','uncertainty'].every(k=>meaningful(r[k])))) return null;
   if (plan.references?.some(s=>s.image && !references.some(r=>r.source===s.source))) return null;
   return { phases:phasesFor(plan.text,normalized), objects: normalized, references: references.map(({source,observation,adopt,uncertainty}) => ({source,observation,adopt,uncertainty})) };

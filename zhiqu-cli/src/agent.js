@@ -21,7 +21,7 @@ import { rssMb } from './exitlog.js';
 import { changedArtifact, goalShot, observePage, refreshProof, watchFiles } from './goal-proof.js';
 import { recordSourceChoice, recordMeasurement } from './scene-references.js';
 import { mayRefine } from './scene-plan.js';
-import { projectBrief, sceneReferences, creationPlan, budgetFor, builtinVisual, researchRequest, parseResearch, reviewCreation, version as artifactVersion } from './creation.js';
+import { projectBrief, sceneReferences, creationPlan, budgetFor, builtinVisual, researchRequest, inspectResearch, reviewCreation, version as artifactVersion } from './creation.js';
 import { evidencePlan } from './evidence.js';
 import { autorunNote, autorunReason } from './autorun.js';
 import { changeLine, diffSnapshots, dropUnchanged, editNudge, firstDiffLine, hashFiles, inlineEdit, mentionedFiles, NOOP_REPLACE, NUDGE_EVERY, readTexts, snapshot, usesReplace } from './tools/shell-writes.js';
@@ -2436,7 +2436,7 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
       ctx.goal.blocker = reason;
     }
     exhausted = limited;
-    finalText = '独立验收未通过。' + reason;
+    finalText = (creation.decision ? '独立验收未通过。' : '方案预研未通过，尚未开始实施。') + reason;
     diagnostic(ctx, { type: 'quality', passed: false, reason, evidence: creation.evidence });
     record(ctx, { role: 'assistant', content: finalText });
     showAnswer(ctx, finalText);
@@ -2450,15 +2450,24 @@ async function runTurnBody(ctx, userText, { signal, origin = null, inbox: given 
       if (skill && !ctx.messages.some(m => m.content === skill)) record(ctx, { role: 'user', content: skill }, 'system');
       ctx.ui.note('· ' + (skill ? '已加载内置 visual-design，' : '') + '正在比较实施方案');
       if (creation.scene) creation.references = await sceneReferences(ctx,creation,signal);
-      const result = await callModel(ctx, [], signal, { phase: 'research', render: false, maxTokens: budget.research,
-        messages: researchRequest(creation, ctx.filesAtStart, skill) });
-      let decision = parseResearch(result, creation);
-      if (!decision && creation.scene && result.text?.includes('{') && !signal?.aborted && ctx.turnUsage.calls + 4 <= maxRounds) {
+      const research = async previousIssue => {
         const messages = researchRequest(creation, ctx.filesAtStart, skill);
-        messages[0].content += '上次缺少可验证的结构目标或路线。请补齐所有字段，特别是 geometry 和 objects，明确部件之间的空间关系。';
-        decision = parseResearch(await callModel(ctx, [], signal, { phase:'research', render:false, maxTokens:budget.research, messages }), creation);
+        if (previousIssue) messages[0].content += '上次检查结果：' + previousIssue + '重新生成完整 JSON，描述用短语，所有规定字段均需保留。';
+        const result = await callModel(ctx, [], signal, { phase: 'research', render: false, maxTokens: budget.research,
+          effort: previousIssue ? 'instant' : undefined, messages });
+        const checked = inspectResearch(result, creation);
+        if (checked.issue) diagnostic(ctx, { type: 'research_failure', issue: checked.issue, retry: !!previousIssue,
+          finishReason: result.finishReason, maxTokens: result.maxTokens, textChars: result.text.length, thoughtChars: result.thought.chars });
+        return checked;
+      };
+      let check = await research();
+      // 给实施、工具回执和验收留足轮数。只对补写请求关闭思考，避免再次耗尽正文预算。
+      if (check.retry && !signal?.aborted && ctx.turnUsage.calls + 4 <= maxRounds) {
+        ctx.ui.note('· ' + check.issue + '正在重新生成精简方案');
+        check = await research(check.issue);
       }
-      if (!decision) rejectCreation('预研缺少可比较的路线、资料、成本或降级影响。');
+      const { decision } = check;
+      if (!decision) rejectCreation(check.issue);
       else {
         creation.decision = decision;
         if (creation.scene) {

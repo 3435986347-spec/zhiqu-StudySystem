@@ -278,3 +278,28 @@ test('参考图上传授权与其他文件隔离，不能从上传日志推定�
   const refs=await read('允许上传参考图。另有 other.png 不参与');
   assert.deepEqual(refs.filter(r=>r.image).map(r=>r.source),['ref.png']);
 });
+
+const lighthouse = '用 Three.js 和手写 GLSL 做一个单文件 HTML，让灯塔所在的海面从黄昏转为暴风雨夜并循环，注意检查闪烁。';
+test('灯塔预研空正文或截断时仅补一次，实施恢复用户思考档位', async () => {
+  for (const first of [{reasoning:'仅有思考',finishReason:'length'}, {text:'   '}, {text:'{"routes":[',finishReason:'length'}]) {
+    const ctx=context([first,reply(decision),{text:'已完成'}]);
+    ctx.effort='max';
+    const result=await runTurn(ctx,lighthouse);
+    assert.equal(ctx.api.requests[1]?.reasoning,'instant');
+    assert.equal(ctx.api.requests[1].tools.length,0);
+    assert.equal(ctx.api.requests[2]?.reasoning,'max');
+    assert.ok(ctx.api.requests[2].tools.length);
+    assert.equal(result.stalled,true);
+  }
+});
+test('预研连续截断或轮数不够时不进入实施、不误报作品验收',async()=>{
+  for (const maxRounds of [4,8]) {
+    const ctx=context([{finishReason:'length',reasoning:'仅有思考'}]);
+    ctx.maxRounds=maxRounds;
+    const result=await runTurn(ctx,lighthouse);
+    assert.equal(ctx.api.requests.length,maxRounds===4?1:2);
+    assert.equal(result.stalled,true);
+    assert.match(result.finalText,/预研.*截断/);
+    assert.doesNotMatch(result.finalText,/独立验收/);
+  }
+});
