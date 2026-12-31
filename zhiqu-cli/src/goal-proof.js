@@ -19,7 +19,7 @@ function matches(page, target) {
   catch { return false; }
 }
 
-function pagePath(ctx, raw) {
+export function pagePath(ctx, raw) {
   const file = normalize(raw);
   if (/^https?:/.test(file)) return file;
   const rel = path.posix.normalize(file || '.');

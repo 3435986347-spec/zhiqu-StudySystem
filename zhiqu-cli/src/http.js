@@ -157,7 +157,7 @@ export function openStream(url, { method = 'POST', headers, body, signal, idleTi
     // finish 是本机写入套接字完成，不保证对端已收到。响应头与 SSE 心跳都不延长首输出期限。
     if (timing) {
       timing.uploadLimitMs = budget;
-      timing.firstLimitMs = Math.min(180_000, Math.max(1, firstTimeoutMs));
+      timing.firstLimitMs = Math.min(420_000, Math.max(1, firstTimeoutMs));
       req.once('finish', () => {
         timing.uploadMs = elapsed();
         if (!response) arm('first', timing.firstLimitMs);

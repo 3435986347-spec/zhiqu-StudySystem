@@ -200,3 +200,28 @@ test('允许指针穿透的浮层文字收到下方画布命中，不能当作�
   const r = await runTurn(ctx, '制作响应式交互网页');
   assert.equal(r.stalled, false, r.finalText);
 });
+
+test('同一成品反复执行相同检查，浮点差异不阻止转入独立验收，也不自动通过',async()=>{
+  const path='index.html';
+  const check={calls:[{name:'check_page',args:{path:'./'+path+'?t=21&pause=1#s',script:'return 1',screenshot:false}}]};
+  const ctx=setup([compare,{calls:[{name:'write_file',args:{path,content:'<html>3D</html>'}}]},check,check,check,{text:'完成'}]);
+  ctx.maxRounds=16;
+  let n=0;
+  ctx.local.checkPage=async()=>{
+    if (++n===3) ctx.checkDeclined=true;
+    return {content:'相邻亮度差 '+(1.78+n/10000),summary:'完成',errorCount:0};
+  };
+  const r=await runTurn(ctx,'用 Three.js 制作一个 30 秒循环的单文件 HTML 动画，连看两轮');
+  assert.deepEqual([n,ctx.api.requests[5]?.tools.length,r.stalled],[3,0,true]);
+  assert.match(r.finalText,/未授权页面检查/);
+});
+
+test('已有交付页时，同一截图连续回看也进入验收，不能把截图当通过',async()=>{
+  const view={calls:[{name:'view_shot',args:{file:'.zhiqu/shots/shot-1.png'}}]};
+  const ctx=setup([compare,{calls:[{name:'write_file',args:{path:'index.html',content:'<html>scene</html>'}}]},view,view,view,{text:'交付'}]);
+  ctx.maxRounds=16;
+  let n=0;
+  ctx.local.viewShot=()=>{if (++n===3) ctx.checkDeclined=true; return {content:'截图',summary:'完成'}};
+  await runTurn(ctx,'用 Three.js 制作一个 30 秒循环的单文件 HTML 动画，连看两轮');
+  assert.deepEqual([n,ctx.api.requests[5]?.tools.length],[3,0]);
+});

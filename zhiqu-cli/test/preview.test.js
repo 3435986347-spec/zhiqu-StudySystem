@@ -223,3 +223,18 @@ fs.writeFileSync(out, Buffer.from('${PNG.toString('base64')}', 'base64'));
   const shot = await screenshotPage({ root, rel: 'p.html', chrome, timeoutMs: 10_000 });
   assert.ok(shot.base64, JSON.stringify(shot));
 });
+
+test('预览分开处理本地 HTML 路径与查询、片段，仍拒绝工作区外文件',async()=>{
+  const {PreviewSession}=await import('../src/tools/preview.js');
+  const root=tmpdir(); write(root,'景 色/index.html','ok');
+  const preview=new PreviewSession({root});
+  try{
+    const result=await preview.pageUrl('景 色/index.html?t=1.0&pause=1#scene');
+    assert.ok(result.url,result.error);
+    const url=new URL(result.url);
+    assert.equal(decodeURIComponent(url.pathname),'/景 色/index.html');
+    assert.equal(url.search+url.hash,'?t=1.0&pause=1#scene');
+    assert.equal(await (await fetch(url)).text().then(t=>t.includes('ok')),true);
+    assert.ok((await preview.pageUrl('../outside.html?t=1')).error);
+  }finally{await preview.close();}
+});

@@ -14,7 +14,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { WorkspaceGuard, Reason, describe, within, DEFAULT_EXTENSIONS, DEFAULT_MAX_FILE_BYTES } from './guard.js';
 import { autorunReason } from '../autorun.js';
-import { cropPng, findChrome, forContext, isWebKitHelper, normalizeActions, pageErrorCount, portsFromJobs, previewAddress, PreviewSession, screenshotPage } from './preview.js';
+import { cropPng, findChrome, forContext, isWebKitHelper, normalizeActions, pageErrorCount, portsFromJobs, previewAddress, previewPath, PreviewSession, screenshotPage } from './preview.js';
 import { checkLocalCommand, describeRefusal, LOCAL_DEFAULT_COMMANDS, ExecRefusal, gitLaunch } from './execrules.js';
 import { planLaunch, resolveOnPath, runProcess } from './exec.js';
 import { browserInSandbox, describeBoundary, looksBlocked, plainLaunch, sandboxedLaunch, WORKSPACE_WRITE } from './sandbox.js';
@@ -530,7 +530,7 @@ export class LocalTools {
     if (!script.trim()) return { error: '没有给检查脚本（script）' };
     const address = previewAddress(rel, this.localPorts());
     if (address && address.error) return { error: address.error };
-    if (!address && this.draftOf(rel)) return { error: `${rel} 还只是草稿（没落盘），检查的是磁盘上的旧版本。先在草稿卡片上确认写入，再检查。` };
+    if (!address && this.draftOf(previewPath(rel))) return { error: `${rel} 还只是草稿（没落盘），检查的是磁盘上的旧版本。先在草稿卡片上确认写入，再检查。` };
     if (!this.previewSession) this.previewSession = new PreviewSession({ chrome: this.chrome, root: this.root });
     const started = Date.now();
     let r;
@@ -596,7 +596,7 @@ export class LocalTools {
       if (address) {
         return { error: '这个浏览器只能预览工作区里的 .html，不能打开本机端口。' };
       }
-      if (this.draftOf(rel)) return { error: `${rel} 还只是草稿（没落盘），预览看到的是磁盘上的旧版本。先在草稿卡片上确认写入，再看。` };
+      if (this.draftOf(previewPath(rel))) return { error: `${rel} 还只是草稿（没落盘），预览看到的是磁盘上的旧版本。先在草稿卡片上确认写入，再看。` };
       const shot = await screenshotPage({ root: this.root, rel, width: args.width, height: args.height, chrome: this.chrome,
         actions: actions || [], frames,
         timeoutMs: args.timeout_seconds ? Math.min(300, Math.max(15, Number(args.timeout_seconds) || 0)) * 1000 : undefined });
@@ -609,7 +609,7 @@ export class LocalTools {
         summary: `已截图 ${shot.width}×${shot.height}`, errorCount: shot.errorCount ?? null,
         observed: { grid: /亮度格/.test(String(shot.page || '')), frames: Number(shot.frames) || 1 } };
     }
-    if (!address && this.draftOf(rel)) return { error: `${rel} 还只是草稿（没落盘），预览看到的是磁盘上的旧版本。先在草稿卡片上确认写入，再看。` };
+    if (!address && this.draftOf(previewPath(rel))) return { error: `${rel} 还只是草稿（没落盘），预览看到的是磁盘上的旧版本。先在草稿卡片上确认写入，再看。` };
     if (!this.previewSession) this.previewSession = new PreviewSession({ chrome: this.chrome, root: this.root });
     let shot;
     try {

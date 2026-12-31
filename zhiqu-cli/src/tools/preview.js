@@ -114,6 +114,7 @@ export function compileWebKitHelper(dest = webKitHelperPath(), { exists = fs.exi
   return dest;
 }
 
+export const previewPath = rel => String(rel || '').split(/[?#]/,1)[0];
 const inside = (root, p) => p === root || p.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
 
 // ── 页面情况的文字版（第一百六十八轮，docs/agent-efficiency-plan.md 第 3 步）──
@@ -940,14 +941,14 @@ export class PreviewSession {
 
   async pageUrl(rel) {
     const realRoot = fs.realpathSync(this.root);
-    const file = path.resolve(realRoot, rel || '.');
+    const file = path.resolve(realRoot, previewPath(rel) || '.');
     if (!inside(realRoot, file)) return { error: '只能预览工作区里的文件' };
     const page = fs.existsSync(file) && fs.statSync(file).isDirectory() ? path.join(file, 'index.html') : file;
     if (!fs.existsSync(page)) return { error: `找不到要预览的文件：${rel}` };
     if (!/\.html?$/i.test(page)) return { error: '只支持预览 .html 文件（目录的话里面要有 index.html）' };
     if (!this.site) this.site = await serveDir(realRoot, { probe: true });
     const relUrl = path.relative(realRoot, page).split(path.sep).map(encodeURIComponent).join('/');
-    return { url: `http://127.0.0.1:${this.site.port}/${relUrl}`, reports: this.site.reports };
+    return { url: `http://127.0.0.1:${this.site.port}/${relUrl}${(rel || '').slice(previewPath(rel).length)}`, reports: this.site.reports };
   }
 
   // 相邻的 hold 是连续的阶段。只改变增减的键，避免每个阶段都松一次油门。
@@ -1207,7 +1208,7 @@ export class PreviewSession {
  */
 export async function screenshotPage({ root, rel, width = 1200, height = 900, chrome, timeoutMs, actions = [], frames = 1 }) {
   const realRoot = fs.realpathSync(root);
-  const file = path.resolve(realRoot, rel || '.');
+  const file = path.resolve(realRoot, previewPath(rel) || '.');
   if (!inside(realRoot, file)) return { error: '只能预览工作区里的文件' };
   const page = fs.existsSync(file) && fs.statSync(file).isDirectory() ? path.join(file, 'index.html') : file;
   if (!fs.existsSync(page)) return { error: `找不到要预览的文件：${rel}` };
@@ -1220,7 +1221,7 @@ export async function screenshotPage({ root, rel, width = 1200, height = 900, ch
   const site = await serveDir(realRoot, { probe: true });
   try {
     const relUrl = path.relative(realRoot, page).split(path.sep).map(encodeURIComponent).join('/');
-    const shot = await shoot({ chrome, url: `http://127.0.0.1:${site.port}/${relUrl}`, out, width: w, height: h, timeoutMs, actions, frames: n });
+    const shot = await shoot({ chrome, url: `http://127.0.0.1:${site.port}/${relUrl}${(rel || '').slice(previewPath(rel).length)}`, out, width: w, height: h, timeoutMs, actions, frames: n });
     if (shot.error) return { error: shot.error };
     const buf = fs.readFileSync(out);
     if (!buf.length) return { error: '截图是空的' };

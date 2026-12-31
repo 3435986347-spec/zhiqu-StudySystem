@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { createHash } from 'node:crypto';
 import { cropPng, decodePng, analyzePng, pixelDiff, pixelShimmer } from './tools/preview.js';
-import {assembly} from './scene-plan.js';
+import {assembly,cameraTargets} from './scene-plan.js';
 import {inspectAssembly,pageState,canvasPoint} from './scene-assembly.js';
 import { frameTimes, sceneReader, visibility, suspicions } from './tools/scene-metrics.js';
 
@@ -201,7 +201,7 @@ export async function inspectScene({browser,contextId,read,plan,local,width,heig
   }
   if (/漂移|驾驶|赛车|WASD|drift/i.test(plan.text)) await perform('加速转向','drive');
   if (width===1280) {
-    const close=plan.objects.filter(o=>o.role!=='background' && o.distance==='near').sort((a,b)=>Number(b.action!=='静态')-Number(a.action!=='静态'));
+    const close=cameraTargets(plan);
     for (const o of close.slice(0,plan.budget.closeups)) await perform(o.name,'camera');
     for (const o of close.slice(plan.budget.closeups)) visualUnknown.push(o.name+' 近景预算不足');
     if (/檐|侧视|侧面|连杆/.test(plan.text)) await perform('侧视','camera');

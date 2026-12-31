@@ -170,3 +170,31 @@ test('同一批独立的单行调色只计一次改动，重复改同一行仍�
   assert.equal(fs.readFileSync(ctx.root+'/'+path,'utf8').trim(),colors.map(k=>k==='sun'?'sun=3':k+'=1').join('\n'));
   assert.equal(kinds(ctx).filter(k=>k==='churn_block').length,1);
 });
+
+test('同批等行数的多段独立精修不误锁，回改重叠段仍然计数',async()=>{
+  const path='scene.js';
+  const lines=['sun','cloud','fog','rain'];
+  const edit=(k,a,b)=>({name:'edit_file',args:{path,old_string:k+'='+a+'\n'+k+'2='+a,new_string:k+'='+b+'\n'+k+'2='+b}});
+  const ctx=makeCtx([single('read_file',{path}),{calls:lines.map(k=>edit(k,0,1))},
+    {calls:[edit('sun',1,2),edit('sun',2,3),edit('sun',3,4)]},{text:'完成'}]);
+  write(ctx.root,path,lines.map(k=>k+'=0\n'+k+'2=0').join('\n'));
+  await runTurn(ctx,'调整着色器参数');
+  const result=fs.readFileSync(ctx.root+'/'+path,'utf8');
+  assert.match(result,/rain2=1/);
+  assert.match(result,/sun2=3/);
+  assert.equal(kinds(ctx).filter(k=>k==='churn_block').length,1);
+});
+
+test('同批增删行后按新行号识别独立修改和回改',async()=>{
+  const path='timeline.js';
+  const edit=(old_string,new_string)=>({name:'edit_file',args:{path,old_string,new_string}});
+  const ctx=makeCtx([single('read_file',{path}),{calls:[
+    edit('rain=0','rain=1'),edit('a=0','a=1\nb=1'),edit('c=0\nd=0','c=1'),
+    edit('sky=0','sky=1'),edit('fog=0','fog=1\nlamp=1'),
+    edit('rain=1','rain=2'),edit('rain=2','rain=3'),edit('rain=3','rain=4')
+  ]},{text:'完成'}]);
+  write(ctx.root,path,'a=0\nc=0\nd=0\nsky=0\nfog=0\nrain=0');
+  await runTurn(ctx,'调整时间轴');
+  assert.deepEqual([fs.readFileSync(ctx.root+'/'+path,'utf8').trim(),kinds(ctx).filter(k=>k==='churn_block').length],
+    ['a=1\nb=1\nc=1\nsky=1\nfog=1\nlamp=1\nrain=3',1]);
+});

@@ -303,3 +303,249 @@ test('预研连续截断或轮数不够时不进入实施、不误报作品验�
     assert.doesNotMatch(result.finalText,/独立验收/);
   }
 });
+
+test('预研可描述空间、光照、运动、状态关系，仍拒绝空泛目标、虚构参考和空对象',()=>{
+  const plan=creation.creationPlan(ctxFor(),lighthouse);
+  const effects=['波峰波谷运动、白沫沿波峰分布','雨丝倾斜方向、密度随夜晚增加','海面上随波面闪烁的夕阳亮带，随时间减弱','波峰处白色泡沫带、随波运动','重播后动画从黄昏重新开始，循环两次无闪烁'];
+  const objects=effects.map((visible,i)=>({...object,name:['海面','雨','倒影','泡沫','重播'][i],visible}));
+  const inspect=patch=>creation.inspectResearch(reply({...decision,objects,...patch}),plan);
+  assert.equal(inspect({}).decision?.objects.length,5);
+  assert.match(inspect({objects:[object,{...objects[1],visible:'画面很精致而且好看'}]}).issue,/objects\[1\]\.visible/);
+  assert.match(inspect({objects:[null]}).issue,/objects\[0\]/);
+  assert.match(inspect({references:[{source:'fake'}]}).issue,/references\[0\]/);
+  assert.match(inspect({routes:decision.routes.map(r=>({...r,geometry:'网格'}))}).issue,/geometry/);
+});
+
+test('截断恢复后仍可按字段修复一次，草稿不进入实施上下文',async()=>{
+  const bad=reply({...decision,objects:[{...object,visible:'未说明的草稿'}]});
+  const ctx=context([{finishReason:'length'},bad,reply(decision),{text:'好了'}]);
+  ctx.model={modelName:'deepseek-v4.1-flash'};
+  ctx.effort='max';
+  await runTurn(ctx,lighthouse);
+  assert.deepEqual(ctx.api.requests.slice(0,4).map(r=>r.reasoning),['instant','instant','instant','max']);
+  const repair=ctx.api.requests[2];
+  assert.equal(repair.tools.length,0);
+  assert.match(repair.messages[0].content,/objects\[0\]\.visible/);
+  assert.match(repair.messages.at(-1).content,/未说明的草稿/);
+  assert.doesNotMatch(JSON.stringify(ctx.api.requests[3].messages),/未说明的草稿/);
+  const invalid=context([bad]);
+  const result=await runTurn(invalid,lighthouse);
+  assert.equal(invalid.api.requests.length,2);
+  assert.match(result.finalText,/objects\[0\]\.visible/);
+});
+
+test('预研不依赖特定视觉词汇，短句、不同语言与程序化几何可通过，纯评价仍退修',()=>{
+  const plan=creation.creationPlan(ctxFor(),lighthouse);
+  const inspect=visible=>creation.inspectResearch(reply({...decision,objects:[{...object,visible}]}),plan);
+  for(const s of ['浪尖泛白','细雨自左上划向右下','八秒扫过一圈','The dial ticks once per second','按 R 归零']) assert.ok(inspect(s).decision,s);
+  for(const s of ['雪松很精致','画面很精致而且好看','未说明的草稿','效果非常逼真','TODO','looks very nice','......']) assert.ok(inspect(s).issue,s);
+  const routes=decision.routes.map((r,i)=>({...r,geometry:i?'SDF ray marching':'贝塞尔剖面旋转成型'}));
+  assert.ok(creation.parseResearch(reply({...decision,routes}),plan));
+});
+
+test('预研归一化无歧义的模型写法，拒绝多份方案、混合类型列表、无效下标和缺字段',()=>{
+  const plan=creation.creationPlan(ctxFor(),lighthouse);
+  const routes=decision.routes.map(r=>({...r,sources:['本地','程序生成'],cost:'中'}));
+  const objects=[{...object,parts:['塔身','灯室'],role:' Primary ',distance:'近景',action:'无'}];
+  const data={...decision,choice:'0',routes,objects};
+  const wrapped='方案如下\n```json\n'+JSON.stringify(data)+'\n```\n';
+  const parse=text=>creation.parseResearch({text,finishReason:'stop'},plan);
+  const normalized=parse(wrapped);
+  assert.equal(normalized?.choice,0);
+  assert.equal(normalized.objects[0].parts,'塔身、灯室');
+  assert.equal(normalized.objects[0].action,'静态');
+  assert.equal(normalized.routes[0].sources,'本地、程序生成');
+  assert.equal(parse(wrapped+wrapped),null);
+  for(const patch of [{choice:'00'},{choice:'9'},{objects:[{...objects[0],parts:['塔身',{}]}]},{objects:[{...objects[0],failure:null}]}])
+    assert.equal(parse(JSON.stringify({...data,...patch})),null);
+});
+
+test('预研先补字段再截断仍能恢复，两类补试均有上限',async()=>{
+  const ctx=context([{text:'{}'},{finishReason:'length'},reply(decision),{text:'好'}]);
+  await runTurn(ctx,lighthouse);
+  assert.ok(ctx.api.requests[3]?.tools.length);
+  const bad=context([{text:'{}'},{finishReason:'length'},{text:'{}'}]);
+  assert.equal((await runTurn(bad,lighthouse)).stalled,true);
+  assert.equal(bad.api.requests.length,3);
+});
+
+test('预研保留名称后的短动作，补正一次列出多个对象的缺项',()=>{
+  const plan=creation.creationPlan(ctxFor(),lighthouse);
+  const wave={...object,name:'浪尖',visible:'浪尖泛白'};
+  const inspect=objects=>creation.inspectResearch(reply({...decision,objects}),plan);
+  assert.ok(inspect([wave]).decision);
+  const invalid=inspect([{...wave,far:null},{...object,mid:null}]);
+  assert.match(invalid.issue,/objects\[0\]\.far.*objects\[1\]\.mid/);
+});
+
+test('保留点名远景和自然运动的景别，可操作主体仍优先取证',()=>{
+  const plan=creation.creationPlan(ctxFor(),'制作三维灯塔动画，远景云层缓慢飘动，点击铜钟');
+  const objects=[{...object,name:'灯塔',distance:'mid'},{...object,name:'云层',role:'background',distance:'far',action:'随风飘动'},{...object,name:'铜钟',role:'secondary',distance:'mid',action:'点击敲响'}];
+  const result=creation.parseResearch(reply({...decision,objects}),plan);
+  assert.deepEqual(result.objects.map(o=>[o.role,o.distance]),[['primary','mid'],['background','far'],['secondary','near']]);
+  assert.equal(result.phases.find(p=>p.object==='云层').name,'动画');
+});
+
+test('单一交付声明只消解已预览的同分成品，不能选未预览、过期或冲突入口',()=>{
+  const ctx=ctxFor(),log=creation.creationPlan(ctx,lighthouse).artifacts;
+  for(const f of ['a/index.html','b/index.html']) {write(ctx.root,f,'<canvas>');log.write(f);}
+  assert.ok(log.choose('','交付 a/index.html').issue);
+  for(const f of ['a/index.html','b/index.html']) log.preview(f,'check_page');
+  assert.equal(log.choose('','交付 a/index.html').file,'a/index.html');
+  assert.ok(log.choose('','a/index.html 和 b/index.html').issue);
+  assert.equal(log.choose('指定 b/index.html','交付 a/index.html').file,'b/index.html');
+  write(ctx.root,'a/index.html','修改后');
+  assert.ok(log.choose('','交付 a/index.html').issue);
+});
+
+test('播放验收区分自然播放、重播、明确禁止和交互取证',async()=>{
+  const {playbackIntent}=await import('../src/scene-plan.js');
+  assert.equal(typeof playbackIntent,'function');
+  for (const [request,expected] of [['自动播放并循环','auto'],['自动播放，提供重播按钮','restart'],['不要重播按钮，动画循环','auto'],['播放任务回放','replay'],['自动导览','tour'],['点击切换季节','none'],['点击按钮播放动画','play']])
+    assert.equal(playbackIntent(request),expected,request);
+  assert.ok(creation.creationPlan(ctxFor(),'制作三维灯塔，30 秒循环，提供重播按钮').motion);
+});
+
+test('真实三视口可核验自动动画和重播，空按钮不能靠背景动画通过',{skip},async()=>{
+  const ctx=ctxFor();
+  for(const mode of ['auto','restart','noop']){
+    const plan=creation.creationPlan(ctx,'制作单文件三维动画，自动播放'+(mode==='auto'?'':'，提供重播按钮'));
+    plan.objects=[];plan.budget=creation.budgetFor(plan,64000,20);
+    write(ctx.root,'index.html',`<!doctype html><meta charset=utf-8><style>body{margin:0;background:linear-gradient(red,blue);height:100vh}div{position:absolute;top:20%;height:60%;width:20%;background:white;animation:go 7s linear infinite}@keyframes go{to{transform:translateX(75vw)}}</style>
+      <div></div>${mode==='auto'?'':'<button onclick="'+(mode==='restart'?'document.getAnimations()[0].currentTime=0':'')+'">↻ 重播</button>'}`);
+    await visualAudit(ctx.local,'index.html',plan);
+    const views=plan.evidence.filter(e=>e.width);
+    assert.equal(views.length,3);
+    assert.ok(views.every(e=>!e.issues.length),JSON.stringify(views.map(e=>e.issues)));
+    const playback=plan.evidence.filter(e=>e.group==='functional');
+    assert.equal(playback.length,3);
+    assert.ok(playback.every(e=>e.grade===(mode==='noop'?'unknown':'observed')),JSON.stringify(playback));
+  }
+});
+
+test('跨循环验收只使用明确的循环周期，不能将灯束转速或单次播放当作循环证据',async()=>{
+  const {loopPeriod}=await import('../src/scene-plan.js');
+  assert.equal(typeof loopPeriod,'function');
+  assert.equal(loopPeriod('用 30 秒从黄昏转为暴风雨夜并循环。灯束每8秒转一圈，请连看两轮'),30000);
+  assert.equal(loopPeriod('8秒旋转一次，30 秒循环，连看两遍'),30000);
+  assert.equal(loopPeriod('30秒循环，检查首屏'),null);
+  assert.equal(loopPeriod('每8秒闪烁，连看两轮'),null);
+  assert.equal(loopPeriod('循环30秒，连看两轮'),30000);
+  const verdict={passed:true,structure:'轮廓',materials:'材质',iframe:'完整',defects:[],reason:'正常'};
+  const assess=extra=>creation.assessReview({text:'30秒循环，连看两轮',evidence:[
+    {label:'自动动画',group:'functional',grade:'observed'},{label:'首屏',group:'delivery',grade:'observed'},
+    {label:'独立核对',group:'visual',grade:'verified'}]}, {...verdict,...extra},true);
+  assert.equal(assess({}).passed,false);
+  assert.equal(assess({loop:{passed:true,reason:'正常'}}).passed,false);
+});
+
+test('双周期截图覆盖两次回绕，评审必须引用两处衔接',{skip},async()=>{
+  const ctx=ctxFor();
+  const plan=creation.creationPlan(ctx,'制作单文件三维动画，4秒循环，连看两轮');
+  plan.objects=[];plan.budget=creation.budgetFor(plan,64000,20);
+  write(ctx.root,'index.html',`<style>body{margin:0;background:linear-gradient(red,blue);height:100vh}div{position:absolute;top:20%;height:60%;width:20%;background:white;animation:go 4s linear infinite}@keyframes go{50%{transform:translateX(75vw)}}</style><div></div>`);
+  const result=await visualAudit(ctx.local,'index.html',plan);
+  const loop=plan.evidence.find(e=>e.width===1280)?.loop;
+  assert.equal(loop?.samples.length,24);
+  assert.equal(loop?.seams?.filter(s=>s.frames.length>=4 && s.frames.some(f=>f.ms<s.end) && s.frames.some(f=>f.ms>=s.end)).length,2);
+  assert.equal(result.details.filter(d=>d.ids?.length===12).length,2);
+  assert.ok(loop.samples.at(-1).ms>=8000);
+  plan.detailIds=result.details.flatMap(d=>d.ids||[d.id]);
+  assert.ok(loop.samples.every(s=>plan.detailIds.includes(s.id)));
+  const verdict={passed:true,structure:'轮廓',materials:'材质',iframe:'完整',defects:[],reason:'正常'};
+  const assess=ids=>creation.assessReview({...plan,evidence:[...plan.evidence,{label:'独立核对',group:'visual',grade:'verified'}]}, {...verdict,loop:{passed:true,reason:'两次接缝平滑',views:ids}},true);
+  assert.equal(assess([loop.samples[0].id]).passed,false);
+  const final=assess(plan.detailIds); assert.ok(final.passed,JSON.stringify({final,loop}));
+});
+
+test('实施空回复先恢复，不误入验收，补写后恢复 max，空消息不回放',async()=>{
+  for(const finishReason of ['stop','length']){
+    const ctx=context([reply(decision),{reasoning:'思考耗尽',finishReason},
+      {calls:[{name:'write_file',args:{path:'part.js',content:'// ok'}}]},{text:'待完成'}]);
+    ctx.effort='max'; ctx.model={modelName:'deepseek-v4.1-flash'};
+    await runTurn(ctx,lighthouse);
+    assert.equal(ctx.api.requests[2]?.reasoning,'instant');
+    assert.ok(!ctx.api.requests[2].messages.some(m=>m.role==='assistant'&&!m.content&&!m.tool_calls));
+    assert.equal(ctx.api.requests[3]?.reasoning,'max');
+    assert.equal(fs.readFileSync(ctx.root+'/part.js','utf8'),'// ok');
+  }
+});
+
+test('单文件独立验收识别 Three.js 控制台着色器编译错误，不把普通日志当失败',{skip},async()=>{
+  const ctx=ctxFor();
+  const plan=creation.creationPlan(ctx,'制作单文件三维灯塔');
+  plan.objects=[];plan.budget=creation.budgetFor(plan,64000,20);
+  write(ctx.root,'index.html',sample+`<script>
+  console.log('THREE.WebGLProgram: shader error: Fragment shader is not compiled.');
+  console.error('普通提示');
+  if(innerWidth===1280)console.error('THREE.WebGLProgram: shader error: ',0,'Fragment shader is not compiled.', 'ERROR: 0:174: bad types');
+  </script>`);
+  await visualAudit(ctx.local,'index.html',plan);
+  const views=plan.evidence.filter(e=>e.width);
+  assert.equal(views.length,3);
+  assert.match(views[0].issues.join(),/着色器.*174/);
+  assert.ok(views.slice(1).every(e=>!e.issues.length));
+});
+
+test('播放进度条有 id 也不属于加载遮罩，真正的加载条仍阻断',{skip},async()=>{
+  const ctx=ctxFor();
+  const plan=creation.creationPlan(ctx,'制作单文件三维灯塔');
+  plan.objects=[];plan.budget=creation.budgetFor(plan,64000,20);
+  write(ctx.root,'index.html',sample+`<div id="progressBar" role="progressbar" aria-label="30 秒循环进度" aria-valuenow="10" style="height:5px"></div>
+    <script>if(innerWidth===390)document.querySelector('#progressBar').setAttribute('aria-label','资源加载中')</script>`);
+  await visualAudit(ctx.local,'index.html',plan);
+  assert.deepEqual(plan.evidence.filter(e=>e.width).map(e=>e.width),[1280,960]);
+  assert.match(plan.evidence.find(e=>e.label==='窄屏').issues.join(),/加载遮罩/);
+});
+
+test('固定镜头动画不强求相机交互和按钮特写，明确的操作对象仍需响应',async()=>{
+  const {cameraTargets}=await import('../src/scene-plan.js');
+  assert.equal(typeof cameraTargets,'function');
+  const plan=creation.creationPlan(ctxFor(),lighthouse);
+  plan.objects=[{...object,name:'海面',action:'波浪抬高'},{...object,name:'重播按钮',action:'点击重播'},{...object,name:'铜钟',action:'点击敲响'}];
+  assert.deepEqual(cameraTargets(plan).map(o=>o.name),['铜钟']);
+  plan.text+='，提供近景镜头';
+  assert.deepEqual(cameraTargets(plan).map(o=>o.name).sort(),['海面','铜钟'].sort());
+});
+
+test('预研中多景别、数字距离、缺省景别不阻止实施，保留近景核验与三档策略',async()=>{
+  const plan=creation.creationPlan(ctxFor(),'制作三维灯塔，近景特写');
+  const objects=['近景到远景',['mid','far'],'100m',15,undefined,'foreground'].map((distance,i)=>({...object,name:'灯塔'+i,distance}));
+  const routes=decision.routes.map((r,i)=>({...r,geometry:i?'自适应四叉树细分水体':'参数方程沿轴扫掠成型'}));
+  const result=creation.inspectResearch(reply({...decision,objects,routes}),plan);
+  assert.ok(result.decision,result.issue);
+  assert.deepEqual(result.decision.objects.map(o=>o.distance),['near','mid','unknown','unknown','unknown','near']);
+  const {cameraTargets}=await import('../src/scene-plan.js');
+  assert.equal(cameraTargets({...plan,objects:result.decision.objects}).length,5);
+  assert.ok(creation.inspectResearch(reply({...decision,objects:[{...object,near:null}]}),plan).issue);
+  assert.ok(creation.inspectResearch(reply({...decision,routes:routes.map((r,i)=>({...r,geometry:i?'仅通过 CDN 下载资源':'本地打包为单文件'}))}),plan).issue);
+});
+
+test('循环中有独立旋转周期时额外取一圈连续帧',async()=>{
+  const {rotationPeriod,sceneReview}=await import('../src/scene-plan.js');
+  assert.equal(rotationPeriod?.('灯束每八秒转一圈'),8000);
+  assert.equal(rotationPeriod('30秒里循环，每 6.5 秒旋转一周'),6500);
+  assert.equal(rotationPeriod('八秒后旋转，30秒循环'),null);
+  assert.match(sceneReview,/原始要求/);
+});
+
+test('独立评审不接收预研推测的位置关系',{skip},async()=>{
+  const ctx=ctxFor(),plan=creation.creationPlan(ctx,'制作单文件三维雪松，右侧有山峰');
+  plan.objects=[{...object,requirement:'未指定的山顶位置',visible:'长在右侧山峰顶部'}];
+  plan.budget=creation.budgetFor(plan,64000,20);
+  write(ctx.root,'index.html',sample);
+  plan.files.add('index.html');plan.artifacts.write('index.html');
+  let input;
+  await creation.reviewCreation(ctx,plan,async req=>{
+    input=req.messages[1].content[0].text;
+    return {finishReason:'stop',text:'{}'};
+  });
+  assert.ok(input?.includes(plan.text)&&!input.includes('未指定的山顶位置')&&!input.includes('长在右侧山峰顶部'));
+});
+
+test('构建没变时也保留本次具体拒绝理由',()=>{
+  const plan={text:'三维雪松',entry:{digest:'same'},previous:{digest:'same',shots:[],blockers:1},
+    evidence:[{label:'独立核对',group:'visual',grade:'conflict',reason:'只看到圆锥'}]};
+  const result=creation.assessReview(plan,{passed:false,reason:'只看到圆锥'},true);
+  assert.match(result.reason,/新构建.*只看到圆锥/);
+});

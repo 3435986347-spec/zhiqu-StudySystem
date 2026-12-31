@@ -1,7 +1,7 @@
 // 普通创作的生命周期仅限本轮。只读、目标循环、内部重写及子任务不接管。
 import { BUILTIN_SKILLS_DIR, loadSkill } from './skills.js';
 import { ArtifactLog } from './artifacts.js';
-import { sceneRequest, sceneBudget, spatial, validateScene, acceptScene, assessReview, conclude, sceneReview, reviewRows } from './scene-plan.js';
+import { passiveMotion, playbackIntent, sceneRequest, sceneBudget, spatial, inspectScene, acceptScene, assessReview, conclude, sceneReview, reviewRows } from './scene-plan.js';
 export { acceptScene, assessReview, reviewRows };
 import { sourceEvidence,confirmMeasurement } from './scene-references.js';
 export { sceneReferences } from './scene-references.js';
@@ -27,7 +27,7 @@ export function creationPlan(ctx, text, origin) {
   const simulation = /模拟|仿真|悬挂|机械臂|行驶|驾驶|物理|simulation|suspension/i.test(text);
   const geo = /经纬|地理|景点|地标|真实地形|longitude/i.test(text) ||
     (!simulation && !/虚构|游戏|game|幻想|架空/i.test(text) && /地形|导览|旅行地图|terrain/i.test(text));
-  const motion = /回放|replay|自动导览|发光|闪烁|动画|动效|运动|动态|飞行|漫游|连续帧|animation|animated/i.test(intent);
+  const motion = playbackIntent(intent) !== 'none' || /(?:秒|s)内?(?:里|后)?[^。\n]{0,40}循环|发光|闪烁|动画|动效|运动|动态|飞行|漫游|连续帧|animation|animated/i.test(intent);
   // 去除参考用途的短语，仍检查同一要求中是否还需要交付图片。
   const deliverables = text.replace(/(?:参考|参照|对照|仿照|依据)[^，。；、\n]{0,24}?(?:实拍照片|实拍图|照片|实景图)|(?:reference photos?|photos? as reference)/gi, '');
   const photo = /照片|实拍|实景图|photo/i.test(deliverables);
@@ -76,25 +76,55 @@ export function parseResearch(result, plan) {
   return inspectResearch(result, plan).decision ?? null;
 }
 
+// 只归一化无歧义的表示。不能推断缺失字段、选择路线或补写来源。
+function description(value) {
+  if (typeof value === 'string') return value.trim();
+  if (Array.isArray(value) && value.length && value.every(v=>typeof v === 'string' && v.trim()))
+    return value.map(v=>v.trim()).join('、');
+  return value;
+}
+
+function responseJson(text) {
+  const raw = text.trim();
+  // 允许单个 JSON 围栏前后的说明，不从多份输出中挑选。
+  const fenced = /^[^`{}\[\]]*```(?:json)?([\s\S]*?)```[^`{}\[\]]*$/i.exec(raw);
+  return JSON.parse(fenced ? fenced[1] : raw);
+}
+
+function researchData(text) {
+  const data = responseJson(text);
+  if (!data || typeof data !== 'object') return data;
+  if (typeof data.choice === 'string' && /^[0-4]$/.test(data.choice.trim())) data.choice = Number(data.choice);
+  if (Array.isArray(data.routes)) for (const r of data.routes) {
+    if (!r || typeof r !== 'object') continue;
+    for (const k of ['sources','geometry','loss','cost']) r[k] = description(r[k]);
+  }
+  if (Array.isArray(data.objects)) for (const o of data.objects) {
+    if (!o || typeof o !== 'object') continue;
+    for (const k of ['parts','visible','requirement','action','failure','near','mid','far']) o[k] = description(o[k]);
+  }
+  return data;
+}
+
 export function inspectResearch(result, plan) {
-  if (result.finishReason === 'length') return { issue: '预研输出达到上限，已截断。', retry: true };
+  if (result.finishReason === 'length') return { issue: '预研输出达到上限，已截断。', retry: true, incomplete: true };
   if (result.finishReason !== 'stop') return { issue: '预研请求未正常结束。' };
-  if (!result.text?.trim()) return { issue: '预研未返回正文。', retry: true };
+  if (!result.text?.trim()) return { issue: '预研未返回正文。', retry: true, incomplete: true };
   let data;
   try {
-    data = JSON.parse(result.text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ''));
+    data = researchData(result.text);
   } catch { return { issue: '预研未返回完整 JSON。', retry: plan.scene && result.text.includes('{') }; }
   const { routes, choice, reason } = data ?? {};
   if (!Array.isArray(routes) || routes.length < 2 || routes.length > 5 || !Number.isInteger(choice) || !routes[choice] || !valid(reason))
     return { issue: '需要 2–5 条路线、有效的 choice 下标和选择理由。', retry: plan.scene };
-  if (!routes.every(r => ['method', 'sources', 'cost', 'loss'].every(key => valid(r?.[key]))) ||
+  if (!routes.every(r => ['method', 'sources', 'loss'].every(key => valid(r?.[key])) && (valid(r.cost) || ['低','中','高'].includes(r.cost))) ||
       new Set(routes.map(r => r.method.trim().toLowerCase())).size < 2)
     return { issue: '路线需要不同的 method，并分别说明 sources、cost 和 loss。', retry: plan.scene };
   if (plan.terrain && !routes.some((r, i) => /真实|DEM|高程|elevation/i.test(r.method) &&
     routes.some((s, j) => i !== j && /装饰|噪声|程序|noise|decorative/i.test(s.method))))
     return { issue: '需要比较真实高程与程序噪声地形。', retry: plan.scene };
-  const scene = plan.scene && validateScene(data, plan);
-  if (plan.scene && !scene) return { issue: '请核对不同的 geometry、objects 的完整字段与可见结构关系，以及 references 来源。', retry: true };
+  const {scene, issue} = plan.scene ? inspectScene(data, plan) : {};
+  if (issue) return { issue, retry: true };
   return { decision: { routes: routes.map(({ method, sources, cost, loss, geometry }) => ({ method, sources, cost, loss, ...(scene ? { geometry } : {}) })), choice, reason, ...scene } };
 }
 
@@ -159,7 +189,6 @@ export async function reviewCreation(ctx, plan, ask, signal) {
     for (const e of plan.evidence) {
       if (entry) e.digest=entry.digest;
     }
-    if (plan.scene && plan.evidence.some(e=>e.trigger && !e.motion?.issue)) plan.evidence.push({label:'实测播放',group:'functional',grade:'observed'});
     images = view.images;
     actions = view.actions;
     photos = view.photos;
@@ -194,8 +223,9 @@ export async function reviewCreation(ctx, plan, ask, signal) {
   if (plan.visual && (images.length !== (plan.scene && plan.probes ? 3 : 2) || ctx.model?.vision === false)) return fail(reason || '模型无法核验截图。');
   const sample = JSON.stringify({ request: plan.text, files:plan.entry ? [plan.entry.file] : files,
     evidence:plan.scene ? reviewRows(plan.evidence) : plan.evidence, checks: plan.scene ? undefined : plan.checks.slice(-4),
-    criteria:plan.criteria, phases:plan.decision?.phases, objects:plan.objects, references:plan.decision?.references, detailIds:details.map(d=>d.ids||d.id),
-    actionViews: plan.evidence.filter(e => e.trigger).map(e => e.label),
+    // 预研中的位置、组成与可见性是设计假设，不能当成用户要求送入独立评审。
+    criteria:plan.criteria, references:plan.decision?.references?.map(({source})=>source), detailIds:details.map(d=>d.ids||d.id),
+    actionViews: plan.evidence.filter(e => e.trigger || e.width && plan.scene && passiveMotion(plan)).map(e => e.label),
     photos: photos.map(({ source, target }) => ({ source, target })) });
   const content = probe ? [{ type: 'text', text: sample }, ...images, ...actions, ...details.map(d=>d.image), ...photoSheets(photos), probe.image] : sample;
   if (plan.scene && estimateMessages([{role:'user',content}])+plan.budget.review+1024 > (ctx.model?.effectiveContextWindow || 64000)) {
@@ -212,7 +242,7 @@ export async function reviewCreation(ctx, plan, ask, signal) {
     return fail(reason + ' 截图未能送达，视觉内容未核实。');
   }
   let verdict;
-  try { if (result.finishReason === 'stop') verdict = JSON.parse(result.text); } catch { /* 不可读即未知 */ }
+  try { if (result.finishReason === 'stop') verdict = responseJson(result.text); } catch { /* 不可读即未知 */ }
   const seen = !probe || (JSON.stringify(verdict?.colors) === JSON.stringify(probe.colors) && valid(verdict?.desktop) && valid(verdict?.narrow));
   const matched = photos.map(({ source }, i) => {
     const checked = verdict?.photos?.[i];

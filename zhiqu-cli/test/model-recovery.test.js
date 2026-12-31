@@ -58,3 +58,12 @@ test('首输出实际超时会有限延长，恢复等待中取消立即停止',
   await assert.rejects(runTurn(ctx, '你好', { signal: controller.signal }), { name: 'AbortError' });
   assert.deepEqual(seen, [90000, 135000, 180000, 180000]);
 });
+
+test('多图请求给视觉处理留出有界首输出时间',async()=>{
+  const root=tmpdir(), api=fakeApi([{text:'好'}]), send=api.stream;
+  let wait;
+  api.stream=async(...args)=>{wait=args[3].firstTimeoutMs; return send(...args)};
+  const messages=[{role:'user',content:Array.from({length:8},()=>({type:'image_url',image_url:{url:'data:image/png;base64,AA=='}}))}];
+  await runTurn({root,local:new LocalTools({root}),api,mode:'auto',ui:fakeUi(),system:{text:'系统'},messages,allow:{mcp:new Set()}},'看图');
+  assert.equal(wait,420000);
+});

@@ -108,8 +108,11 @@ export class ArtifactLog {
       candidates.push({ ...row, preview: seen ? preview : null, score: Number(!!build) * 4 + Number(seen) * 2, mentioned: hints.includes(file) });
     }
     candidates.sort((a,b) => b.score - a.score);
-    const [best, second] = candidates;
-    if (!best || best.missing || best.score === second?.score) return { issue: '没有唯一的本轮成品。请明确交付路径，用已授权的构建重新生成并预览同一文件。' };
+    // 声明只消解同分且已有本轮预览的歧义，不替代构建、来源或时效检查。
+    const tied = candidates.filter(c => c.score === candidates[0].score);
+    const explicit = tied.filter(c => c.mentioned && c.preview);
+    const best = tied.length === 1 ? tied[0] : explicit.length === 1 && tied.every(c=>c.preview) ? explicit[0] : null;
+    if (!best || best.missing) return { issue: '没有唯一的本轮成品。请明确交付路径，用已授权的构建重新生成并预览同一文件。' };
     const { file, stamp, digest, build, preview } = best;
     if (this.stamp(file) !== stamp || this.stamp(file, true) !== digest ||
         build?.inputs.some(([p,v]) => this.stamp(p) !== v)) return { issue: '成品或依赖已改变，构建过期，请重建并复测。' };
